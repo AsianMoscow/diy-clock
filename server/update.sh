@@ -43,7 +43,8 @@ journal() {
 # PID процессов сервера — по командной строке из /proc (не зависит от вида ps)
 server_pids() {
     for p in /proc/[0-9]*; do
-        tr '\0' ' ' <"$p/cmdline" 2>/dev/null | grep -qF "$DIR/server.py" && echo "${p#/proc/}"
+        # процесс мог завершиться, пока мы перебираем список — ошибки чтения прячем
+        { tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null | grep -qF "$DIR/server.py" && echo "${p#/proc/}"
     done
     return 0
 }

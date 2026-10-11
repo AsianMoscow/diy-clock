@@ -179,6 +179,84 @@ git branch -d hotfix/quotes
 | Жив ли сервер | `ps \| grep server.py \| grep -v grep` |
 | Что отдаёт сервер | `curl -s http://192.168.10.1:8080/api/v1/status` |
 
+### Полный цикл: пример
+
+Изменения и в прошивке, и в сервере — от ветки до релиза.
+
+1. **Ветка под изменение** (на компьютере):
+
+   ```powershell
+   git switch dev
+   git pull
+   git switch -c feature/test-cycle
+   ```
+
+2. **Правки.** Например: текст на экране загрузки (`firmware/src/main.cpp`), `__version__`
+   в `server/server.py`, номер в `firmware/VERSION`.
+
+3. **Сборка и прошивка часов из ветки фичи**, проверка на экране:
+
+   ```powershell
+   cd firmware
+   pio run                          # компиляция; ошибки видны здесь, до прошивки
+   pio run -e ota -t upload         # прошивка по воздуху
+   cd ..
+   ```
+
+4. **Коммит:**
+
+   ```powershell
+   git add -A
+   git status                       # нет secrets.h, server.conf, .pio
+   git commit -m "Тест полного цикла"
+   git push -u origin feature/test-cycle
+   ```
+
+5. **Проверка сервера из ветки фичи** — роутер временно на этой ветке:
+
+   ```sh
+   cd /root/diy-clock
+   git fetch
+   git switch feature/test-cycle
+   clock-update -f
+   curl -s http://192.168.10.1:8080/api/v1/status    # "version": новая
+   ```
+
+6. **Всё работает → в dev** (на компьютере):
+
+   ```powershell
+   git switch dev
+   git pull
+   git merge --no-ff feature/test-cycle -m "Фича: тест полного цикла"
+   git push
+   git branch -d feature/test-cycle
+   git push origin --delete feature/test-cycle
+   ```
+
+   Роутер — обратно на `dev` (иначе он так и будет смотреть на удалённую ветку):
+
+   ```sh
+   cd /root/diy-clock
+   git switch dev
+   git branch -D feature/test-cycle
+   clock-update -f
+   ```
+
+7. **Релиз в main** (на компьютере), когда всё проверено:
+
+   ```powershell
+   git switch main
+   git pull
+   git merge --no-ff dev -m "Релиз 2.7.2"
+   git tag v2.7.2
+   git push
+   git push --tags
+   git switch dev
+   ```
+
+8. **Проверка:** на часах при загрузке — «версия 2.7.2 · сборка N»; на роутере
+   `git log --oneline -1` и `cat /tmp/clock-update.log`; на GitHub — тег `v2.7.2` в списке тегов.
+
 ### Если что-то пошло не так
 
 | Симптом | Что делать |
