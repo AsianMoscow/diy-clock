@@ -5,6 +5,10 @@ Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд 
 
 ```
 diy-clock/
+├── README.md                 эта инструкция
+├── deploy.ps1                публикация одной командой (push + сервер + прошивка)
+├── diy-clock.code-workspace  открывать в VS Code (firmware + server + корень)
+├── .gitignore                секреты и служебные файлы не попадают в git
 ├── firmware/                 проект PlatformIO
 │   ├── platformio.ini
 │   ├── include/config.h      настройки (порт, интервалы, калибровка тача)
@@ -24,9 +28,172 @@ diy-clock/
     ├── requirements.txt
     ├── install.sh            создаёт venv и ставит зависимости
     ├── run.sh                запуск из venv (для автозагрузки)
+    ├── update.sh             обновление на роутере (cron раз в 5 мин, clock-update)
     ├── server.conf.example   -> server.conf (логин, пароль, адрес)
     └── quotes.txt            цитаты для читалки на часах
 ```
+
+## Шпаргалка
+
+### Где что лежит
+
+| Что | Где |
+|---|---|
+| Репозиторий на компьютере | `C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock` |
+| Репозиторий на GitHub | `https://github.com/AsianMoscow/diy-clock` (приватный) |
+| Сервер на роутере | `/root/diy-clock/server` (только папка `server`, sparse checkout) |
+| Лог сервера | `/tmp/clock-server.log` |
+| Журнал обновлений | `/tmp/clock-update.log` |
+| Секреты (не в git!) | `firmware/include/secrets.h` (Wi-Fi), `server/server.conf` (биллинг) |
+
+VS Code открывать через **File → Open Workspace from File → `diy-clock.code-workspace`**.
+Команды git можно запускать из любой подпапки — репозиторий один на весь `diy-clock`.
+Добавлять изменения всегда `git add -A` (а не `git add .` — из `firmware` он не увидит `server`).
+
+### Ветки
+
+```
+feature/имя ──●──●──●─┐                  новая, не тестированная возможность
+                      ↓ заработало
+dev        ──●────────●──●──┐            рабочая: на ней часы и роутер для проверки
+                            ↓ всё проверено
+main       ──●──────────────●            только проверенные версии, с тегами v2.7.0, v2.8.0…
+```
+
+- В `main` руками не коммитим — туда попадает только `merge` из `dev` (или `hotfix/...`).
+- Роутер обновляется из той ветки, на которой стоит (обычно `dev`).
+- Тег ставим на каждый релиз в `main` — по нему всегда можно вернуться к прошитой версии.
+
+### Каждый день
+
+| Хочу | Команды (PowerShell, корень репозитория) |
+|---|---|
+| Где я и что изменено | `git status` |
+| Сохранить работу | `git add -A` → `git commit -m "что сделал"` → `git push` |
+| Опубликовать сразу (push + сервер) | `.\deploy.ps1` |
+| …и прошить часы | `.\deploy.ps1 -Firmware` |
+| Только прошить часы | `cd firmware` → `pio run -e ota -t upload` |
+| Прошить по USB | `cd firmware` → `pio run -e usb -t upload` |
+| История | `git log --oneline --graph --all -20` |
+| Чем отличается от прошлой версии | `git diff v2.7.0 --stat` |
+
+Сервер обновится и сам: роутер проверяет GitHub раз в 5 минут. `deploy.ps1` — когда не хочется ждать.
+
+### Новая возможность
+
+```powershell
+git switch dev
+git pull
+git switch -c feature/battery          # имя — по смыслу
+# ...код, прошивка, проверка...
+git add -A
+git commit -m "Батарея: замер напряжения на A0"
+git push -u origin feature/battery     # первый push ветки; дальше просто git push
+```
+
+Пока работаете в `feature/...`, роутер стоит на `dev` и сервер не меняется. Если фича
+затрагивает сервер и его надо проверить — временно переключите роутер на эту ветку:
+`cd /root/diy-clock && git fetch && git switch feature/battery && clock-update -f`
+(обратно: `git switch dev && clock-update -f`).
+
+Не взлетело — выбросить ветку:
+
+```powershell
+git switch dev
+git branch -D feature/battery
+git push origin --delete feature/battery
+```
+
+### Возможность заработала → в dev
+
+```powershell
+git switch dev
+git pull
+git merge --no-ff feature/battery -m "Фича: батарея"
+git push                                 # роутер подхватит сам в течение 5 минут
+git branch -d feature/battery
+git push origin --delete feature/battery
+```
+
+Прошейте часы из `dev` и погоняйте: `.\deploy.ps1 -Firmware`.
+
+### Всё проверено → релиз в main
+
+1. В `dev` поднять версию в `firmware/VERSION` (например `2.8.0`) и, если менялся сервер,
+   `__version__` в `server/server.py`. Закоммитить и запушить.
+2. Перенести в `main` и поставить тег:
+
+```powershell
+git switch main
+git pull
+git merge --no-ff dev -m "Релиз 2.8.0"
+git tag v2.8.0
+git push
+git push --tags
+git switch dev                           # дальше работаем снова в dev
+```
+
+Номер версии: исправление — `2.8.1`, новая возможность — `2.9.0`, большая переделка — `3.0.0`.
+
+### Срочное исправление того, что уже в main
+
+```powershell
+git switch main
+git pull
+git switch -c hotfix/quotes
+# ...исправить, проверить, поднять VERSION до 2.8.1, закоммитить...
+git switch main
+git merge --no-ff hotfix/quotes -m "Исправление 2.8.1"
+git tag v2.8.1
+git push
+git push --tags
+git switch dev
+git merge main                           # чтобы исправление попало и в dev
+git push
+git branch -d hotfix/quotes
+```
+
+### Откат
+
+| Что | Команды |
+|---|---|
+| Прошить часы проверенной версией | `git switch --detach v2.7.0` → `cd firmware` → `pio run -e ota -t upload` → `cd ..` → `git switch dev` |
+| Вернуть сервер на последний релиз (на роутере) | `cd /root/diy-clock && git switch main && clock-update -f` |
+| Вернуть роутер на рабочую ветку | `cd /root/diy-clock && git switch dev && clock-update -f` |
+| Выбросить незакоммиченные правки файла | `git restore путь/к/файлу` |
+| Отменить последний коммит, оставив изменения | `git reset --soft HEAD~1` (только если ещё не делали push) |
+| Отменить запушенный коммит | `git revert <хеш>` → `git push` |
+
+Перед `git switch` всё закоммитьте или уберите в сторону: `git stash` (вернуть — `git stash pop`).
+
+### Роутер
+
+| Хочу | Команда (ssh root@192.168.10.1) |
+|---|---|
+| Обновить сервер сейчас | `clock-update` |
+| Перезапустить без обновлений (например, после правки `server.conf`) | `clock-update -f` |
+| Какая версия работает | `cd /root/diy-clock && git log --oneline -1` |
+| На какой ветке роутер | `cd /root/diy-clock && git branch` |
+| Журнал обновлений | `cat /tmp/clock-update.log` |
+| Лог сервера | `tail -f /tmp/clock-server.log` (выход — Ctrl+C) |
+| Жив ли сервер | `ps \| grep server.py \| grep -v grep` |
+| Что отдаёт сервер | `curl -s http://192.168.10.1:8080/api/v1/status` |
+
+### Если что-то пошло не так
+
+| Симптом | Что делать |
+|---|---|
+| `git push`: «Password authentication is not supported» | Нужен вход через браузер (`git config --global credential.helper manager`) или токен вместо пароля; логин — `AsianMoscow`, не почта |
+| «Repository not found» | Проверить адрес `git remote -v`; у токена должен быть доступ к `diy-clock` |
+| Конфликт в `firmware/version_state.json` при merge | Оставить больший номер `build`, затем `git add -A` → `git commit` |
+| Роутер: `git pull` ругается на локальные изменения | `cd /root/diy-clock && git status`, лишнее откатить: `git checkout -- server` |
+| Роутер: вывод git с мусором вида `[33m` и тильдами | `git config --global core.pager cat` |
+| Сервер не поднимается после обновления | `tail -n 30 /tmp/clock-server.log`; откатить: `git switch main && clock-update -f` |
+| `.\deploy.ps1`: «выполнение сценариев отключено» | Один раз: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` и `Unblock-File .\deploy.ps1` |
+| `deploy.ps1` спрашивает пароль роутера | Не настроен SSH-ключ — см. «Сервер на роутере с нуля», шаг 7 |
+| OTA не проходит | Прошить по USB: `pio run -e usb -t upload`; проверить IP часов в `upload_port` |
+| Не собирается: нет `secrets.h` | Скопировать `firmware/include/secrets.example.h` → `secrets.h` и вписать Wi-Fi |
+| Перед коммитом — проверка, что секреты не уходят | `git status` не должен показывать `secrets.h`, `server.conf`, `.pio`, `.vscode` |
 
 ## Прошивка
 
@@ -241,33 +408,77 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 
 Все удобные пины заняты; свободны только RX/TX.
 
-## Сервер
+## Сервер на роутере с нуля
 
-Работает из venv, автозапуск настраивается отдельно (команда: `run.sh`).
+Делается один раз (OpenWrt 24.x, роутер 192.168.10.1).
 
-```sh
-# OpenWrt: python и pip из пакетов
-opkg update
-opkg install python3-light python3-venv python3-pip
+1. **Пакеты:**
 
-cp -r server /root/clock-server
-cd /root/clock-server
-./install.sh          # создаст venv/, поставит aiohttp, создаст server.conf
-vi server.conf        # логин, пароль, HOST, PORT
-./run.sh              # запуск на переднем плане, логи в консоль
-```
+   ```sh
+   opkg update
+   opkg install python3-light python3-venv python3-pip git git-http ca-bundle
+   git config --global core.pager cat
+   git config --global credential.helper store
+   ```
 
-`run.sh` читает конфиг из `server.conf` рядом со скриптом; другой путь можно задать
-переменной `CLOCK_SERVER_CONF`. Процесс не уходит в фон — удобно для procd, systemd,
-supervisor и т.п.
+2. **Токен для чтения репозитория.** GitHub → Settings → Developer settings → Fine-grained tokens →
+   Generate: Repository access — только `diy-clock`, Permissions → Contents — **Read-only**.
 
-NTP-сервер на роутере для часов:
+3. **Только папка `server` из репозитория** (на запрос пароля — вставить токен; он запомнится):
 
-```sh
-uci set system.ntp.enable_server='1' && uci commit system && /etc/init.d/sysntpd restart
-```
+   ```sh
+   cd /root
+   git clone --filter=blob:none --sparse -b dev https://AsianMoscow@github.com/AsianMoscow/diy-clock.git
+   cd diy-clock
+   git sparse-checkout set server
+   ```
 
-Чтобы пережить sysupgrade, добавьте `/root/clock-server/` в `/etc/sysupgrade.conf`.
+4. **Настройки и окружение:**
+
+   ```sh
+   cd /root/diy-clock/server
+   cp server.conf.example server.conf && chmod 600 server.conf
+   vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.1, PORT=8080
+   ./install.sh            # venv + aiohttp
+   ./run.sh                # проверка вручную, выход — Ctrl+C
+   ```
+
+   `server.conf` и `history.json` живут только на роутере и в git не попадают.
+
+5. **Автозапуск** — System → Startup → Local Startup, строка перед `exit 0`:
+
+   ```sh
+   /root/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
+   ```
+
+6. **Автообновление и сторож** (раз в 5 минут) и короткая команда `clock-update`:
+
+   ```sh
+   ln -sf /root/diy-clock/server/update.sh /usr/bin/clock-update
+   echo '*/5 * * * * /root/diy-clock/server/update.sh -q' >> /etc/crontabs/root
+   /etc/init.d/cron enable && /etc/init.d/cron restart
+   ```
+
+   Задание видно в System → Scheduled Tasks.
+
+7. **Вход с компьютера без пароля** (нужен для `deploy.ps1`), в PowerShell:
+
+   ```powershell
+   ssh-keygen -t ed25519
+   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@192.168.10.1 "cat >> /etc/dropbear/authorized_keys"
+   ```
+
+8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:
+   добавить `/root/diy-clock/`. Ссылку `/usr/bin/clock-update` после sysupgrade создать заново (шаг 6).
+
+9. **NTP-сервер на роутере для часов** (часы берут время с роутера, даже без интернета):
+
+   ```sh
+   uci set system.ntp.enable_server='1' && uci commit system && /etc/init.d/sysntpd restart
+   ```
+
+`run.sh` читает `server.conf` рядом со скриптом (другой путь — переменная `CLOCK_SERVER_CONF`)
+и не уходит в фон сам, поэтому в автозапуске нужен `&`.
 
 ### Эндпоинты (порт 8080)
 
