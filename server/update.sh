@@ -5,7 +5,8 @@
 #         update.sh -f   — перезапустить, даже если обновлений нет
 set -e
 
-DIR="$(cd "$(dirname "$0")" && pwd)"
+# readlink -f: через ссылку /usr/bin/clock-update тоже находим настоящую папку
+DIR="$(dirname "$(readlink -f "$0")")"
 REPO="$(cd "$DIR/.." && pwd)"
 LOG=/tmp/clock-server.log
 
