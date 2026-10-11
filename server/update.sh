@@ -48,7 +48,8 @@ if [ -n "$PIDS" ]; then
 fi
 
 echo ">> Запускаю"
-"$DIR/run.sh" >"$LOG" 2>&1 &
+# trap '' HUP: сервер не завершится, когда закроется SSH-сессия, из которой его перезапустили
+( trap '' HUP; exec "$DIR/run.sh" ) >"$LOG" 2>&1 &
 sleep 4
 
 if [ -n "$(server_pids)" ]; then
