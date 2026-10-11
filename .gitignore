@@ -1,0 +1,13 @@
+# PlatformIO и VS Code
+.pio/
+.vscode/
+# секреты — никогда не в git
+firmware/include/secrets.h
+server/server.conf
+# генерируется при сборке
+firmware/include/build_info.h
+# сервер: окружение и данные
+server/venv/
+server/history.json
+server/history.json.tmp
+__pycache__/

@@ -1,0 +1,70 @@
+#pragma once
+#include "secrets.h"   // WIFI_SSID, WIFI_PASS, SERVER_HOST — см. secrets.example.h
+
+// --- Сервер ---
+#define SERVER_PORT  8080
+#define API_PATH     "/api/v1/clock"
+
+// --- Время ---
+#define TZ_INFO      "MSK-3"
+#define NTP_PRIMARY  SERVER_HOST      // NTP на роутере, работает без интернета
+#define NTP_FALLBACK "pool.ntp.org"
+
+#define OTA_HOSTNAME "ESP8266-Clock-Display"
+
+// --- Тайминги ---
+constexpr unsigned long FETCH_INTERVAL_MS  = 60UL * 1000;  // сервер отдаёт из кэша — можно часто
+constexpr unsigned long FETCH_RETRY_MS     = 15UL * 1000;
+constexpr unsigned long HTTP_TIMEOUT_MS    = 3000;
+constexpr unsigned long SCREEN_TIMEOUT_MS  = 60UL * 1000;  // возврат на главный экран
+constexpr unsigned long TOUCH_DEBOUNCE_MS  = 400;
+constexpr unsigned long AGE_REDRAW_MS      = 30UL * 1000;  // обновление подписей "Xm ago"
+
+// --- Когда данные считаются устаревшими, сек ---
+constexpr long STALE_BALANCE_SEC = 3L * 3600;
+constexpr long STALE_WEATHER_SEC = 2L * 3600;
+constexpr long STALE_RATES_SEC   = 4L * 86400;   // ЦБ не публикует курсы в выходные
+constexpr long STALE_MARKETS_SEC = 1L * 3600;
+constexpr long STALE_LOSSES_SEC  = 2L * 86400;
+
+// --- Датчик в комнате DHT22 ---
+#define DHT_PIN 5                                          // D1
+constexpr unsigned long DHT_INTERVAL_MS   = 10UL * 1000;   // DHT22 нельзя опрашивать чаще 2 с
+constexpr unsigned long STALE_INDOOR_MS   = 60UL * 1000;
+
+// --- Графики: часы раз в минуту отправляют показания на сервер, он хранит сутки ---
+constexpr unsigned long SENSORS_POST_MS   = 60UL * 1000;
+constexpr unsigned long HISTORY_REFRESH_MS = 5UL * 60 * 1000;  // обновлять график, пока он открыт
+constexpr float INDOOR_TEMP_OFFSET = 0.0f;   // поправка, если датчик подогревается от платы, напр. -1.5
+
+// --- Барометр BMP280 ---
+// SPI (по умолчанию): 6-контактный модуль сидит на общей шине с дисплеем, CSB -> D4.
+// I2C: для 4-контактных модулей, SDA -> D4, SCL -> D1; DHT22 тогда перенести на D0 (DHT_PIN 16),
+//      а RESET дисплея — на RST платы (TFT_RST=-1 в platformio.ini).
+#define BMP_USE_SPI 1
+#define BMP_CS_PIN  2          // D4 (SPI)
+#define BMP_SDA_PIN 2          // D4 (I2C)
+#define BMP_SCL_PIN 5          // D1 (I2C)
+constexpr unsigned long BMP_INTERVAL_MS = 10UL * 1000;
+constexpr uint32_t PRESSURE_SAMPLE_SEC  = 600;   // шаг истории давления для прогноза
+constexpr float ALTITUDE_M = 30.0f;              // высота над уровнем моря, м (для прогноза)
+
+// --- Баланс ---
+constexpr float DAILY_CHARGE_RUB = 29.35f;       // списание каждый день около полуночи
+constexpr int BALANCE_WARN_DAYS = 7;             // жёлтый, если хватит на столько дней или меньше
+constexpr int BALANCE_BAD_DAYS  = 3;             // красный
+
+// --- Оформление ---
+// 1 — карточки с заливкой (как в Windows 11), 0 — только контур на чёрном фоне.
+// Если на тёмной заливке всё равно заметна рябь (особенность TN-матрицы), поставьте 0.
+#define CARDS_FILLED 1
+
+// --- Семисегментные часы ---
+#define SEG_COLOR   0x60CDFF   // цвет цифр HH:MM (RGB), например 0x5AF078 — классический зелёный
+#define SEG_GHOST   1          // 1 — погасшие сегменты чуть подсвечены, как у настоящего индикатора
+#define CLOCK_ANIM  1          // 1 — анимация смены цифр "змейка", 0 — мгновенно
+
+// --- Калибровка тача: замените строкой из env:touch_cal ---
+// Последнее число — флаги ориентации: 1 — поменять оси X/Y, 2 — отразить X, 4 — отразить Y.
+// Если касания путают верх и низ — прибавьте или вычтите 4 (7 <-> 3), лево и право — 2.
+#define TOUCH_CALIBRATION { 450, 3400, 350, 3400, 3 }

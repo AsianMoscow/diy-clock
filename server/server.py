@@ -1,0 +1,570 @@
+"""Бэкенд для DIY-часов: собирает данные в фоне и отдаёт их из кэша.
+
+Эндпоинты:
+  GET /api/v1/clock   — всё для часов, компактный JSON
+  GET /api/v1/status  — версия сервера, состояние источников, какие часы подключались
+  GET /api/balance    — старый формат для прежней прошивки
+  GET /api/v1/quote   — одна цитата из quotes.txt: ?i=N (по номеру) или ?random=1
+  POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
+  GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
+"""
+import os
+import re
+import json
+import time
+import random
+import asyncio
+import logging
+
+import aiohttp
+from aiohttp import web
+
+__version__ = "2.3.0"
+
+# ---------- Настройки (через переменные окружения, см. server.conf) ----------
+def required_env(name):
+    value = os.environ.get(name)
+    if not value:
+        raise SystemExit(f"Не задана переменная окружения {name} (см. server.conf)")
+    return value
+
+
+BILL_URL = os.environ.get("BILL_URL", "https://bill.annex.pro/login/")
+LOGIN = required_env("BILL_LOGIN")
+PASSWORD = required_env("BILL_PASSWORD")
+
+LATITUDE = float(os.environ.get("LAT", 45.0245))
+LONGITUDE = float(os.environ.get("LON", 37.5022))
+LOW_BALANCE = float(os.environ.get("LOW_BALANCE", 100))
+
+HOST = os.environ.get("HOST", "0.0.0.0")   # на роутере — LAN-адрес
+PORT = int(os.environ.get("PORT", 8080))
+
+# Интервалы обновления источников, сек
+INTERVALS = {
+    "balance": 3600,
+    "weather": 900,
+    "rates": 3 * 3600,
+    "commodities": 900,
+    "crypto": 300,
+    "losses": 3600,
+}
+RETRY_AFTER_ERROR = 120
+
+WEATHER_URL = (
+    "https://api.open-meteo.com/v1/forecast"
+    f"?latitude={LATITUDE}&longitude={LONGITUDE}"
+    "&current=temperature_2m,weather_code,is_day"
+    "&timezone=auto"
+)
+CBR_URL = "https://www.cbr-xml-daily.ru/daily_json.js"
+WAR_LOSSES_URL = "https://russianwarship.rip/api/v2/statistics/latest"
+
+DEFAULT_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+}
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("clock")
+
+
+# ---------- Вспомогательное ----------
+def pct_change(curr, prev):
+    return round((curr - prev) / prev * 100, 2) if prev else 0.0
+
+
+def parse_money(raw: str) -> float:
+    raw = raw.replace("&nbsp;", " ").replace("\u2212", "-")
+    m = re.search(r"-?\d[\d\s]*(?:[.,]\d+)?", raw)
+    if not m:
+        raise ValueError(f"cannot parse money: {raw!r}")
+    return float(re.sub(r"\s", "", m.group(0)).replace(",", "."))
+
+
+async def gather_dict(keys_to_coros: dict) -> dict:
+    """Параллельные запросы; возвращает то, что получилось."""
+    keys = list(keys_to_coros)
+    results = await asyncio.gather(*keys_to_coros.values(), return_exceptions=True)
+    out, errors = {}, []
+    for k, r in zip(keys, results):
+        if isinstance(r, Exception):
+            errors.append(f"{k}: {r or type(r).__name__}")
+        else:
+            out[k] = r
+    if errors:
+        log.warning("partial errors: %s", "; ".join(errors))
+    if not out:
+        raise RuntimeError("all requests failed")
+    return out
+
+
+# ---------- Источники ----------
+CSRF_RE = re.compile(r'name="csrfmiddlewaretoken"\s+value="([^"]+)"')
+BALANCE_RE = re.compile(r'class="lk-balance__value lk-money">([^<]+)')
+
+
+async def fetch_balance(_session):
+    # Для биллинга — отдельная сессия: свежие куки на каждый вход
+    timeout = aiohttp.ClientTimeout(total=25)
+    headers = {**DEFAULT_HEADERS, "Referer": BILL_URL}
+    async with aiohttp.ClientSession(headers=headers, timeout=timeout) as s:
+        async with s.get(BILL_URL) as r:
+            r.raise_for_status()
+            html = await r.text()
+        m = CSRF_RE.search(html)
+        if not m:
+            raise ValueError("CSRF token not found")
+        payload = {"csrfmiddlewaretoken": m.group(1), "identifier": LOGIN, "password": PASSWORD}
+        async with s.post(BILL_URL, data=payload) as r:
+            r.raise_for_status()
+            html = await r.text()
+
+    m = BALANCE_RE.search(html)
+    if not m:
+        if "csrfmiddlewaretoken" in html:
+            raise ValueError("login failed (login form returned)")
+        raise ValueError("balance not found on page")
+    return round(parse_money(m.group(1)), 2)
+
+
+# Код погоды WMO -> (иконка, описание). Описания короткие: влезают в карточку часов (до ~124 px)
+WMO = {
+    0: ("sun", "ясно"), 1: ("sun", "малооблачно"), 2: ("cloud", "облачно"), 3: ("cloud", "пасмурно"),
+    45: ("fog", "туман"), 48: ("fog", "изморозь"),
+    51: ("rain", "морось"), 53: ("rain", "морось"), 55: ("rain", "морось"),
+    56: ("rain", "гололёд"), 57: ("rain", "гололёд"),
+    61: ("rain", "дождик"), 63: ("rain", "дождь"), 65: ("rain", "ливень"),
+    66: ("rain", "гололёд"), 67: ("rain", "гололёд"),
+    71: ("snow", "слабый снег"), 73: ("snow", "снег"), 75: ("snow", "снегопад"), 77: ("snow", "снег, крупа"),
+    80: ("rain", "ливень"), 81: ("rain", "ливень"), 82: ("rain", "ливень"),
+    85: ("snow", "снегопад"), 86: ("snow", "снегопад"),
+    95: ("storm", "гроза"), 96: ("storm", "гроза, град"), 99: ("storm", "гроза, град"),
+}
+
+
+async def fetch_weather(session):
+    """Погода прямо сейчас: температура, иконка (ночью ясно — луна) и описание."""
+    async with session.get(WEATHER_URL) as r:
+        r.raise_for_status()
+        data = await r.json()
+
+    cur = data["current"]
+    code = int(cur["weather_code"])
+    icon, desc = WMO.get(code, ("cloud", "облачно"))
+    if icon == "sun" and not cur.get("is_day", 1):
+        icon = "moon"
+    return {"temp": int(round(cur["temperature_2m"])), "icon": icon, "desc": desc, "code": code}
+
+
+async def fetch_currency_rates(session):
+    async with session.get(CBR_URL) as r:
+        r.raise_for_status()
+        data = json.loads(await r.text())   # ЦБ отдаёт application/javascript
+    valute = data["Valute"]
+
+    def unit(code):
+        item = valute[code]
+        return item["Value"] / item["Nominal"], item["Previous"] / item["Nominal"]
+
+    rates = {}
+    for code in ("USD", "EUR", "CNY"):
+        if code in valute:
+            c, p = unit(code)
+            rates[code.lower()] = {"val": round(c, 2), "chg": round(c - p, 2), "pct": pct_change(c, p)}
+
+    if all(k in valute for k in ("USD", "EUR", "CNY")):
+        usd_c, usd_p = unit("USD")
+        eur_c, eur_p = unit("EUR")
+        cny_c, cny_p = unit("CNY")
+        rates["eur_usd"] = {"val": round(eur_c / usd_c, 4), "pct": pct_change(eur_c / usd_c, eur_p / usd_p)}
+        rates["usd_cny"] = {"val": round(usd_c / cny_c, 4), "pct": pct_change(usd_c / cny_c, usd_p / cny_p)}
+
+    if not rates:
+        raise ValueError("no rates in response")
+    return rates
+
+
+async def _yahoo(session, ticker):
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=1d"
+    async with session.get(url) as r:
+        r.raise_for_status()
+        data = await r.json()
+    meta = data["chart"]["result"][0]["meta"]
+    price = float(meta["regularMarketPrice"])
+    prev = meta.get("chartPreviousClose") or meta.get("previousClose")
+    return {"val": round(price, 2), "pct": pct_change(price, float(prev)) if prev else 0.0}
+
+
+async def fetch_commodities(session):
+    symbols = {"brent": "BZ=F", "wti": "CL=F", "gas": "NG=F", "heating": "HO=F"}
+    return await gather_dict({k: _yahoo(session, t) for k, t in symbols.items()})
+
+
+async def _binance(session, symbol):
+    url = f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}"
+    async with session.get(url) as r:
+        r.raise_for_status()
+        item = await r.json()
+    price = float(item["lastPrice"])
+    return {"val": round(price, 2 if price < 1000 else 1), "pct": round(float(item["priceChangePercent"]), 2)}
+
+
+async def fetch_crypto(session):
+    pairs = {"btc": "BTCUSDT", "eth": "ETHUSDT", "sol": "SOLUSDT", "ton": "TONUSDT"}
+    return await gather_dict({k: _binance(session, s) for k, s in pairs.items()})
+
+
+async def fetch_losses(session):
+    async with session.get(WAR_LOSSES_URL) as r:
+        r.raise_for_status()
+        raw = await r.json(content_type=None)
+    data = raw["data"]
+    stats, inc = data.get("stats", {}), data.get("increase", {})
+
+    def pair(key):
+        return {"total": stats.get(key, 0), "inc": inc.get(key, 0)}
+
+    return {
+        "day": data.get("day", 0),
+        "personnel": pair("personnel_units"),
+        "tanks": pair("tanks"),
+        "apv": pair("armoured_fighting_vehicles"),
+        "artillery": pair("artillery_systems"),
+        "uav": pair("uav_systems"),
+    }
+
+
+# ---------- Кэш и фоновые обновления ----------
+class Source:
+    def __init__(self, name, fetch, merge=False):
+        self.name = name
+        self.fetch = fetch
+        self.merge = merge          # частичный успех не стирает старые значения
+        self.interval = INTERVALS[name]
+        self.data = None
+        self.updated = None
+        self.error = None
+
+    def age(self):
+        return int(time.time() - self.updated) if self.updated else None
+
+
+SOURCES = {
+    "balance": Source("balance", fetch_balance),
+    "weather": Source("weather", fetch_weather),
+    "rates": Source("rates", fetch_currency_rates),
+    "commodities": Source("commodities", fetch_commodities, merge=True),
+    "crypto": Source("crypto", fetch_crypto, merge=True),
+    "losses": Source("losses", fetch_losses),
+}
+
+
+async def run_source(src: Source, session):
+    while True:
+        try:
+            result = await src.fetch(session)
+            if src.merge and isinstance(src.data, dict):
+                result = {**src.data, **result}
+            src.data, src.updated, src.error = result, time.time(), None
+            log.info("[%s] ok", src.name)
+            delay = src.interval
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            src.error = str(e) or type(e).__name__
+            log.warning("[%s] error: %s", src.name, src.error)
+            delay = RETRY_AFTER_ERROR
+        await asyncio.sleep(delay)
+
+
+def section(name, transform=None):
+    """{"ok": последняя попытка удалась, "age": сек с обновления, "data": ...}"""
+    src = SOURCES[name]
+    data = src.data
+    if transform is not None and data is not None:
+        data = transform(data)
+    return {"ok": src.error is None and src.data is not None, "age": src.age(), "data": data}
+
+
+# ---------- Цитаты ----------
+# Файл quotes.txt рядом с server.py (или путь в QUOTES_FILE). Формат:
+#   # комментарий
+#   @author Имя Автора        — автор для следующих цитат (можно менять по ходу файла)
+#   текст цитаты, можно в несколько строк (стихи)
+#   <пустая строка>           — разделитель цитат
+#   — Другой автор            — строка с тире в конце цитаты задаёт автора только ей
+# Файл перечитывается автоматически, если изменился.
+QUOTES_FILE = os.environ.get("QUOTES_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "quotes.txt"))
+QUOTE_MAX = 900                       # байт текста одной цитаты — с запасом для часов
+_quotes = {"mtime": None, "items": []}
+
+# Символы, которых нет в шрифте часов, — заменяем на близкие
+_QUOTE_FIX = str.maketrans({"’": "'", "‘": "'",
+                            "\u00a0": " ", "\u202f": " ", "\u2009": " ", "‑": "-", "−": "-"})
+
+
+_QUOTE_MARKS = "“”„‟\""
+
+
+def fix_quotes(text):
+    """Любые кавычки -> «ёлочки». Направление — по месту, а не по символу: на сайтах
+    встречаются „…“, “…” и "…", и один и тот же символ бывает то открывающим, то закрывающим."""
+    out = []
+    for i, ch in enumerate(text):
+        if ch in _QUOTE_MARKS:
+            prev = text[i - 1] if i else " "
+            out.append("«" if prev.isspace() or prev in "([{«—–-/" else "»")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def load_quotes():
+    try:
+        mtime = os.path.getmtime(QUOTES_FILE)
+    except OSError:
+        _quotes.update(mtime=None, items=[])
+        return _quotes["items"]
+    if mtime == _quotes["mtime"]:
+        return _quotes["items"]
+
+    items, author, block = [], "", []
+
+    def flush():
+        lines = [ln.rstrip() for ln in block]
+        while lines and not lines[-1]:
+            lines.pop()
+        if not lines:
+            return
+        own = author
+        if lines[-1].lstrip().startswith(("— ", "-- ", "– ")):
+            own = lines.pop().lstrip("—–- ").strip()
+        text = fix_quotes("\n".join(lines).translate(_QUOTE_FIX)).strip()
+        if text:
+            items.append({"text": text.encode()[:QUOTE_MAX].decode(errors="ignore"), "author": own})
+
+    with open(QUOTES_FILE, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.rstrip("\n")
+            if line.startswith("#"):
+                continue
+            if line.startswith("@author"):
+                flush()
+                block = []
+                author = line[len("@author"):].strip()
+                continue
+            if not line.strip():
+                flush()
+                block = []
+            else:
+                block.append(line)
+    flush()
+    _quotes.update(mtime=mtime, items=items)
+    log.info("цитаты: загружено %d из %s", len(items), QUOTES_FILE)
+    return items
+
+
+async def quote_handler(request):
+    items = load_quotes()
+    if not items:
+        return web.json_response({"count": 0, "i": 0, "text": "", "author": ""})
+    if request.query.get("random"):
+        i = random.randrange(len(items))
+    else:
+        try:
+            i = int(request.query.get("i", "0")) % len(items)
+        except ValueError:
+            i = 0
+    q = items[i]
+    return web.json_response({"count": len(items), "i": i, "text": q["text"], "author": q["author"]})
+
+
+# ---------- История датчиков (графики) ----------
+# Минутные показания часов: {минута_unix: {"t": °C, "h": %, "p": гПа}}. Храним 25 часов,
+# раз в 10 минут и при остановке сохраняем в файл (не в /tmp — там оперативная память).
+HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json"))
+HISTORY_KEEP_MIN = 25 * 60
+HISTORY_SAVE_SEC = 600
+SENSORS = {}
+
+
+def history_load():
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+        SENSORS.update({int(k): v for k, v in raw.items()})
+        history_prune()
+        log.info("история: загружено %d минут из %s", len(SENSORS), HISTORY_FILE)
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        log.warning("история: не удалось прочитать %s: %s", HISTORY_FILE, e)
+
+
+def history_save():
+    tmp = HISTORY_FILE + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(SENSORS, f, separators=(",", ":"))
+        os.replace(tmp, HISTORY_FILE)   # атомарно: файл не испортится при сбое питания
+    except Exception as e:
+        log.warning("история: не удалось сохранить: %s", e)
+
+
+def history_prune():
+    edge = int(time.time() // 60) - HISTORY_KEEP_MIN
+    for k in [k for k in SENSORS if k < edge]:
+        del SENSORS[k]
+
+
+async def history_saver():
+    while True:
+        await asyncio.sleep(HISTORY_SAVE_SEC)
+        history_prune()
+        history_save()
+
+
+def _num(v, lo, hi):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if lo <= v <= hi else None
+
+
+async def sensors_handler(request):
+    note_client(request)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad json"}, status=400)
+    rec = {k: x for k, x in (("t", _num(data.get("t"), -40, 80)),
+                             ("h", _num(data.get("h"), 0, 100)),
+                             ("p", _num(data.get("p"), 300, 1200))) if x is not None}
+    if not rec:
+        return web.json_response({"ok": False, "error": "no values"}, status=400)
+    SENSORS[int(time.time() // 60)] = rec
+    return web.json_response({"ok": True})
+
+
+async def history_handler(request):
+    def arg(name, default, lo, hi):
+        try:
+            return max(lo, min(hi, int(request.query.get(name, default))))
+        except ValueError:
+            return default
+
+    hours = arg("hours", 24, 1, 24)
+    points = arg("points", 144, 12, 288)
+    fields = [f for f in request.query.get("fields", "t,h,p").split(",") if f in ("t", "h", "p")]
+    step = max(1, hours * 60 // points)             # минут в одной точке
+    end = int(time.time() // 60) + 1                # следующая минута — правая граница
+    start = end - step * points
+
+    out = {f: [] for f in fields}
+    for i in range(points):
+        sums = {f: [0.0, 0] for f in fields}
+        for m in range(start + i * step, start + (i + 1) * step):
+            rec = SENSORS.get(m)
+            if not rec:
+                continue
+            for f in fields:
+                if f in rec:
+                    sums[f][0] += rec[f]
+                    sums[f][1] += 1
+        for f in fields:
+            s_, n = sums[f]
+            if not n:
+                out[f].append(None)
+            elif f == "p":
+                out[f].append(round(s_ / n * 0.750062, 1))   # гПа -> мм рт. ст.
+            else:
+                out[f].append(round(s_ / n, 1))
+    return web.json_response({"end": end * 60, "step": step * 60, "points": points, **out})
+
+
+# ---------- Клиенты (часы) ----------
+STARTED = time.time()
+CLIENTS = {}   # ip -> {"agent": "DIYClock/2.0.0+17", "last_seen": unixtime}
+
+
+def note_client(request):
+    ip = request.remote or "?"
+    agent = request.headers.get("User-Agent", "?")
+    prev = CLIENTS.get(ip)
+    if prev is None or prev["agent"] != agent:
+        log.info("клиент %s: %s", ip, agent)
+    CLIENTS[ip] = {"agent": agent, "last_seen": time.time()}
+
+
+# ---------- HTTP ----------
+async def clock_handler(request):
+    note_client(request)
+    return web.json_response({
+        "ts": int(time.time()),
+        "balance": section("balance", lambda b: {"val": b, "low": b < LOW_BALANCE}),
+        "weather": section("weather"),
+        "rates": section("rates"),
+        "commodities": section("commodities"),
+        "crypto": section("crypto"),
+        "losses": section("losses"),
+    })
+
+
+async def status_handler(request):
+    now = time.time()
+    return web.json_response({
+        "version": __version__,
+        "uptime": int(now - STARTED),
+        "sources": {
+            name: {"age": s.age(), "error": s.error, "interval": s.interval}
+            for name, s in SOURCES.items()
+        },
+        "history_minutes": len(SENSORS),
+        "clients": {
+            ip: {"agent": c["agent"], "seen_ago": int(now - c["last_seen"])}
+            for ip, c in CLIENTS.items()
+        },
+    })
+
+
+async def legacy_handler(request):
+    note_client(request)
+    b = SOURCES["balance"].data
+    return web.json_response({"status": "ok" if b is not None else "error",
+                              "balance": b if b is not None else 0.0})
+
+
+async def on_startup(app):
+    app["session"] = aiohttp.ClientSession(
+        headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=15)
+    )
+    app["tasks"] = [asyncio.create_task(run_source(src, app["session"])) for src in SOURCES.values()]
+    history_load()
+    app["tasks"].append(asyncio.create_task(history_saver()))
+
+
+async def on_cleanup(app):
+    for t in app["tasks"]:
+        t.cancel()
+    await asyncio.gather(*app["tasks"], return_exceptions=True)
+    await app["session"].close()
+    history_prune()
+    history_save()
+
+
+app = web.Application()
+app.router.add_get("/api/v1/clock", clock_handler)
+app.router.add_get("/api/v1/status", status_handler)
+app.router.add_get("/api/balance", legacy_handler)
+app.router.add_get("/api/v1/quote", quote_handler)
+app.router.add_post("/api/v1/sensors", sensors_handler)
+app.router.add_get("/api/v1/history", history_handler)
+app.on_startup.append(on_startup)
+app.on_cleanup.append(on_cleanup)
+
+if __name__ == "__main__":
+    log.info("clock server v%s on http://%s:%d", __version__, HOST, PORT)
+    web.run_app(app, host=HOST, port=PORT, print=None)
