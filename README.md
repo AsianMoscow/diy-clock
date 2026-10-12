@@ -1,7 +1,7 @@
 # DIY-часы
 
 Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на роутере
-(Raspberry Pi 4B, OpenWrt 24.x, 192.168.10.1).
+(Raspberry Pi 4B, OpenWrt 24.x, 192.168.10.10).
 
 ```
 diy-clock/
@@ -168,7 +168,7 @@ git branch -d hotfix/quotes
 
 ### Роутер
 
-| Хочу | Команда (ssh root@192.168.10.1) |
+| Хочу | Команда (ssh root@192.168.10.10) |
 |---|---|
 | Обновить сервер сейчас | `clock-update` |
 | Перезапустить без обновлений (например, после правки `server.conf`) | `clock-update -f` |
@@ -177,7 +177,7 @@ git branch -d hotfix/quotes
 | Журнал обновлений | `cat /tmp/clock-update.log` |
 | Лог сервера | `tail -f /tmp/clock-server.log` (выход — Ctrl+C) |
 | Жив ли сервер | `ps \| grep server.py \| grep -v grep` |
-| Что отдаёт сервер | `curl -s http://192.168.10.1:8080/api/v1/status` |
+| Что отдаёт сервер | `curl -s http://192.168.10.10:8080/api/v1/status` |
 
 ### Полный цикл
 
@@ -205,7 +205,7 @@ git branch -d hotfix/quotes
 Подробная версия шпаргалки: от идеи до релиза, каждый шаг — что делает, зачем,
 что должно получиться и что делать, если нет. Команды для компьютера — PowerShell
 в корне репозитория (`C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock`),
-для роутера — по SSH (`ssh root@192.168.10.1`).
+для роутера — по SSH (`ssh root@192.168.10.10`).
 
 ### Как ходит код
 
@@ -327,7 +327,7 @@ cd /root/diy-clock
 git fetch
 git switch feature/battery
 clock-update -f
-curl -s http://192.168.10.1:8080/api/v1/status | head -c 120; echo
+curl -s http://192.168.10.10:8080/api/v1/status | head -c 120; echo
 ```
 
 - Успех: `clock-update` пишет «сервер работает: <последний коммит>», в `status` — новая
@@ -663,7 +663,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 
 ## Сервер на роутере с нуля
 
-Делается один раз (OpenWrt 24.x, роутер 192.168.10.1).
+Делается один раз (OpenWrt 24.x, роутер 192.168.10.10).
 
 1. **Пакеты:**
 
@@ -691,7 +691,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
    ```sh
    cd /root/diy-clock/server
    cp server.conf.example server.conf && chmod 600 server.conf
-   vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.1, PORT=8080
+   vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.10, PORT=8080
    ./install.sh            # venv + aiohttp
    ./run.sh                # проверка вручную, выход — Ctrl+C
    ```
@@ -718,7 +718,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 
    ```powershell
    ssh-keygen -t ed25519
-   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@192.168.10.1 "cat >> /etc/dropbear/authorized_keys"
+   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@192.168.10.10 "cat >> /etc/dropbear/authorized_keys"
    ```
 
 8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:
