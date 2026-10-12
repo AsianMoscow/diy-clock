@@ -1,7 +1,7 @@
 # DIY-часы
 
 Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на роутере
-(Raspberry Pi 4B, OpenWrt 24.x, 192.168.10.1).
+(Raspberry Pi 4B, OpenWrt 24.x, 192.168.10.10).
 
 ```
 diy-clock/
@@ -168,7 +168,7 @@ git branch -d hotfix/quotes
 
 ### Роутер
 
-| Хочу | Команда (ssh root@192.168.10.1) |
+| Хочу | Команда (ssh root@192.168.10.10) |
 |---|---|
 | Обновить сервер сейчас | `clock-update` |
 | Перезапустить без обновлений (например, после правки `server.conf`) | `clock-update -f` |
@@ -177,7 +177,12 @@ git branch -d hotfix/quotes
 | Журнал обновлений | `cat /tmp/clock-update.log` |
 | Лог сервера | `tail -f /tmp/clock-server.log` (выход — Ctrl+C) |
 | Жив ли сервер | `ps \| grep server.py \| grep -v grep` |
-| Что отдаёт сервер | `curl -s http://192.168.10.1:8080/api/v1/status` |
+| Что отдаёт сервер | `curl -s http://192.168.10.10:8080/api/v1/status` |
+
+### Полный цикл
+
+Подробно, по шагам, с проверками и чек-листами — раздел
+[«Полный цикл разработки — по шагам»](#полный-цикл-разработки--по-шагам) ниже.
 
 ### Если что-то пошло не так
 
@@ -194,6 +199,254 @@ git branch -d hotfix/quotes
 | OTA не проходит | Прошить по USB: `pio run -e usb -t upload`; проверить IP часов в `upload_port` |
 | Не собирается: нет `secrets.h` | Скопировать `firmware/include/secrets.example.h` → `secrets.h` и вписать Wi-Fi |
 | Перед коммитом — проверка, что секреты не уходят | `git status` не должен показывать `secrets.h`, `server.conf`, `.pio`, `.vscode` |
+
+## Полный цикл разработки — по шагам
+
+Подробная версия шпаргалки: от идеи до релиза, каждый шаг — что делает, зачем,
+что должно получиться и что делать, если нет. Команды для компьютера — PowerShell
+в корне репозитория (`C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock`),
+для роутера — по SSH (`ssh root@192.168.10.10`).
+
+### Как ходит код
+
+```
+ Компьютер (VS Code + PIO)          GitHub                 Роутер (OpenWrt)
+ ─────────────────────────          ──────                 ────────────────
+ правка → commit ─── git push ───▶  dev / main / feature ◀── git pull раз в 5 мин (cron)
+      │                                                     → если менялся server/ —
+      │                                                       перезапуск сервера
+      │
+      └── pio run -e ota -t upload ──────────────────────▶  Часы (ESP8266)
+```
+
+- **Прошивка** идёт с компьютера прямо в часы по Wi-Fi. GitHub в этом не участвует:
+  в часах то, что лежало в папке на компьютере в момент прошивки.
+- **Сервер** идёт через GitHub: компьютер → `git push` → роутер забирает сам
+  (или сразу по `.\deploy.ps1`). Роутер берёт код из **той ветки, на которой стоит**.
+- Поэтому «какая версия где» = на какой ветке был компьютер при прошивке
+  и на какой ветке стоит роутер.
+
+### Шаг 0. Исходное состояние
+
+Начинать всегда с чистого и свежего `dev`:
+
+```powershell
+git switch dev
+git pull
+git status                      # nothing to commit, working tree clean
+```
+
+На роутере проверить, что он тоже на `dev`:
+
+```sh
+cd /root/diy-clock && git branch          # * dev
+```
+
+Если `git status` показывает изменения — это незаконченная прошлая работа: закоммитить её
+(см. шаг 5) или выбросить `git restore .`. Часто это просто `firmware/version_state.json`
+после сборки — его можно закоммитить.
+
+### Шаг 1. Ветка под изменение
+
+```powershell
+git switch -c feature/battery
+```
+
+- Ветка создаётся **от текущей** — поэтому шаг 0 обязателен.
+- Имена: `feature/что-добавляю` — новое, `fix/что-чиню` — исправление в `dev`,
+  `hotfix/что-чиню` — срочная починка релиза (от `main`, см. шпаргалку). Латиница, через дефис.
+- Незакоммиченные правки при создании ветки переезжают в неё — можно сначала начать
+  править, а ветку создать потом.
+
+### Шаг 2. Правки — что где лежит
+
+| Меняю | Файлы | Учесть |
+|---|---|---|
+| Экраны, логику часов | `firmware/src/main.cpp` | |
+| Настройки часов (интервалы, цвета, пороги) | `firmware/include/config.h` | |
+| Праздники | `firmware/include/holidays.h` | |
+| Шрифт или набор символов | `firmware/tools/make_fonts.py` → `python tools/make_fonts.py` | сгенерированные `include/fonts/*.h` тоже коммитить |
+| Сервер | `server/server.py` | |
+| Новая библиотека Python | `server/requirements.txt` | роутер сам переустановит venv |
+| Обмен часы ↔ сервер (новое поле, новый адрес API) | и `main.cpp`, и `server.py` | сервер должен понимать и старые часы: сначала обновляется сервер, потом прошиваются часы |
+| Цитаты | `server/quotes.txt` | сервер перечитывает сам, перезапуск не нужен |
+| Настройки сервера с паролями | `server/server.conf` **на роутере** | в git не хранится; после правки — `clock-update -f` |
+
+### Шаг 3. Компиляция
+
+```powershell
+cd firmware
+pio run
+```
+
+- Успех: в конце `[SUCCESS]`. Ошибки компиляции видны здесь — до прошивки, часы не пострадают.
+- Номер сборки вырастет сам (`firmware/version_state.json` изменится — это нормально).
+- Если ругается на `secrets.h` — его нет: скопировать `include/secrets.example.h` → `include/secrets.h`.
+
+### Шаг 4. Прошивка часов
+
+```powershell
+pio run -e ota -t upload        # по воздуху
+cd ..
+```
+
+- Успех: `Result: OK` и `[SUCCESS]`, часы перезагружаются. На экране загрузки —
+  «версия X · сборка N» с новым номером сборки.
+- Не проходит OTA: часы выключены или сменили IP (закрепить адрес в DHCP роутера,
+  проверить `upload_port` в `platformio.ini`), либо прошить по USB: `pio run -e usb -t upload`.
+- Часы не запускаются после прошивки — шаг «Откат» в шпаргалке: прошить предыдущую версию.
+
+### Шаг 5. Коммит
+
+```powershell
+git add -A
+git status
+```
+
+Проверить список перед коммитом:
+
+- [ ] нет `secrets.h`, `server.conf`, `.pio`, `.vscode`, `history.json`;
+- [ ] нет случайно удалённых файлов (`deleted:`) — особенно `*.example*`;
+- [ ] только то, что относится к этой фиче.
+
+```powershell
+git commit -m "Батарея: замер напряжения на A0"
+git push -u origin feature/battery      # первый раз; дальше просто git push
+```
+
+- Сообщение — что сделано, по-русски, коротко: «Календарь: прокрутка описаний».
+- Коммитить можно часто, даже незаконченное: ветка фичи никому не мешает.
+- `-u` связывает ветку с GitHub — после этого `git push` и `git pull` без параметров.
+
+### Шаг 6. Проверка сервера (если менялся `server/`)
+
+Роутер временно переводится на ветку фичи:
+
+```sh
+cd /root/diy-clock
+git fetch
+git switch feature/battery
+clock-update -f
+curl -s http://192.168.10.10:8080/api/v1/status | head -c 120; echo
+```
+
+- Успех: `clock-update` пишет «сервер работает: <последний коммит>», в `status` — новая
+  версия, часы показывают данные (зелёная точка связи в углу).
+- Сервер не поднялся: `tail -n 30 /tmp/clock-server.log` — там ошибка Python.
+  Быстро вернуть рабочий: `git switch dev && clock-update -f`.
+- Пока роутер на ветке фичи, cron обновляет его из неё — новые `git push` в фичу
+  приедут сами (или сразу: `.\deploy.ps1` с компьютера).
+
+### Шаг 7. Нашёл ошибку — чиню в той же ветке
+
+Повторить шаги 2–6 сколько нужно: правка → сборка → прошивка → коммит → `git push` →
+проверка. Новую ветку под исправление фичи заводить не надо.
+
+### Шаг 8. Фича готова → в dev
+
+Порядок важен: **сначала слить, проверить, и только потом удалять ветку.**
+
+```powershell
+git switch dev
+git pull
+git merge --no-ff feature/battery -m "Фича: батарея"
+git log --oneline -3            # сверху «Фича: батарея» — слияние прошло
+git push
+git branch -d feature/battery   # маленькая -d: откажется, если ветка не влита
+git push origin --delete feature/battery
+```
+
+Роутер — обратно на `dev`:
+
+```sh
+cd /root/diy-clock
+git switch dev
+git pull
+git branch -D feature/battery
+clock-update -f
+```
+
+- `--no-ff` оставляет в истории отдельный узел «Фича: …» — видно, что во что вливалось.
+- Конфликт при слиянии (`CONFLICT`) — см. «Что делать, если…» ниже.
+- Часы перепрашивать не нужно: код в `dev` тот же, что вы прошили из фичи.
+
+### Шаг 9. Релиз → main
+
+Когда в `dev` накопилось то, что проверено и хочется зафиксировать как версию.
+Перед релизом:
+
+- [ ] часы и сервер поработали на `dev` хотя бы день без проблем;
+- [ ] поднят номер в `firmware/VERSION` (правила ниже);
+- [ ] если менялся сервер — поднят `__version__` в `server/server.py`.
+
+```powershell
+Set-Content -NoNewline -Encoding ascii firmware\VERSION "2.8.0"
+git add -A
+git commit -m "Версия 2.8.0"
+git push
+
+git switch main
+git pull
+git merge --no-ff dev -m "Релиз 2.8.0"
+git tag v2.8.0
+git push
+git push --tags
+```
+
+Прошить часы из `main`, чтобы в них была ровно отмеченная тегом версия, и вернуться в `dev`:
+
+```powershell
+cd firmware
+pio run -e ota -t upload
+cd ..
+git switch dev
+```
+
+- `-Encoding ascii` — иначе PowerShell допишет в начало файла невидимую метку BOM.
+- В `main` руками ничего не правим и не коммитим — только `merge` из `dev`.
+- Релиз можно сделать и на сайте GitHub (Pull request `dev` → `main`), но тег всё равно
+  ставится командами выше, после `git pull` в `main`.
+
+### Номера версий
+
+| Что изменилось | Было | Стало |
+|---|---|---|
+| Исправление, мелочь, скрипты, README | 2.7.1 | 2.7.2 |
+| Новая возможность (экран, датчик) | 2.7.2 | 2.8.0 |
+| Большая переделка, несовместимость с прошлым сервером | 2.8.0 | 3.0.0 |
+
+Номер сборки (`сборка N` на экране) растёт сам при каждой компиляции изменённого кода —
+его не трогаем.
+
+### Несколько фич одновременно
+
+```powershell
+git switch dev
+git switch -c feature/a          # ...работа, коммиты...
+git switch dev
+git switch -c feature/b          # ...работа, коммиты...
+git switch feature/a             # вернуться к первой
+```
+
+- Перед `git switch` — закоммитить (или `git stash`, вернуть — `git stash pop`).
+- Прошивка в часах — из той ветки, на которой вы были при `pio run ... upload`.
+- Роутер может стоять только на одной ветке — сервер проверять по очереди.
+- Влили `feature/a` в `dev` — подтянуть это в `feature/b`, чтобы не разойтись:
+  `git switch feature/b` → `git merge dev`.
+
+### Что делать, если…
+
+| Ситуация | Что делать |
+|---|---|
+| Удалил ветку до слияния | Коммиты живы ещё 30 дней. Найти номер: `git reflog` (или на роутере `git log --oneline -1`), восстановить: `git branch feature/имя <номер>` и слить |
+| `CONFLICT` при `merge` | `git status` покажет файлы. Не хочется разбираться — `git merge --abort`, всё вернётся как было |
+| Конфликт в `version_state.json` | Взять версию с большим `build`: `git checkout --theirs firmware/version_state.json` → `git add -A` → `git commit` |
+| Закоммитил в `main` напрямую, ещё не запушил | `git switch main` → `git reset --hard origin/main` (локальный коммит пропадёт — сначала перенесите нужное в `dev`) |
+| `git status` после сборки показывает `version_state.json` | Нормально. Закоммитить вместе с работой или выбросить: `git restore firmware/version_state.json` |
+| Роутер на удалённой ветке, `clock-update`: «git pull не удался» | `cd /root/diy-clock && git switch dev && clock-update -f` |
+| «Your branch and 'origin/…' have diverged» | Локально и на GitHub разные коммиты. Не делать `push --force` — прислать вывод `git log --oneline -5` обеих веток и разобраться |
+| Не уверен, где я и что происходит | `git status` и `git log --oneline --graph --all -15` — они всегда безопасны |
+
 
 ## Прошивка
 
@@ -410,7 +663,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 
 ## Сервер на роутере с нуля
 
-Делается один раз (OpenWrt 24.x, роутер 192.168.10.1).
+Делается один раз (OpenWrt 24.x, роутер 192.168.10.10).
 
 1. **Пакеты:**
 
@@ -438,7 +691,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
    ```sh
    cd /root/diy-clock/server
    cp server.conf.example server.conf && chmod 600 server.conf
-   vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.1, PORT=8080
+   vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.10, PORT=8080
    ./install.sh            # venv + aiohttp
    ./run.sh                # проверка вручную, выход — Ctrl+C
    ```
@@ -465,7 +718,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 
    ```powershell
    ssh-keygen -t ed25519
-   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@192.168.10.1 "cat >> /etc/dropbear/authorized_keys"
+   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@192.168.10.10 "cat >> /etc/dropbear/authorized_keys"
    ```
 
 8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:

@@ -4,7 +4,7 @@
 
 #define WIFI_SSID   "NoHopeNetwork"
 #define WIFI_PASS   "********"
-#define SERVER_HOST "192.168.10.1"
+#define SERVER_HOST "192.168.10.10"
 
 // Необязательно: пароль для OTA (тогда в platformio.ini раскомментируйте upload_flags)
 // #define OTA_PASSWORD "change-me"

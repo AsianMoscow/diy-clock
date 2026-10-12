@@ -5,7 +5,7 @@
 # Для входа на роутер без пароля нужен SSH-ключ — см. README, раздел «Обновление».
 param(
     [switch]$Firmware,
-    [string]$Router = "root@192.168.10.1"
+    [string]$Router = "root@192.168.10.10"
 )
 
 $ErrorActionPreference = "Stop"

@@ -2528,7 +2528,7 @@ void setup() {
     logoStage(1, WiFi.status() == WL_CONNECTED ? "Синхронизация времени…" : "Нет Wi-Fi, ждём время…");
     waitWhile([] { return !timeValid(); }, 15000UL);
 
-    logoStage(2, "Загрузка данных…");
+    logoStage(2, "Загружаю данные…");
     readIndoor();
     readBaro();
     linkOk = fetchData();

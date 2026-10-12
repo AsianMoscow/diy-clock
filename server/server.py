@@ -19,7 +19,7 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.3.0"
+__version__ = "2.3.1"
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):
