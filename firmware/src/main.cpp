@@ -2460,6 +2460,8 @@ void drawSpeedStatus() {
     const char* err = speedTab ? ookla.err : sp.err;
     if (err[0]) {
         snprintf(b, sizeof(b), "%s", err);
+    } else if (!(speedTab ? (ookla.running || ookla.done) : (sp.running || sp.done))) {
+        snprintf(b, sizeof(b), "Нажмите «Старт»");
     } else if (speedTab == 0) {
         if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
         else if (sp.done) {
@@ -2476,9 +2478,11 @@ void drawSpeedStatus() {
 
 void drawSpeedButtons() {
     bool run = speedTab ? ookla.running : sp.running;
+    bool was = speedTab ? ookla.done : sp.done;
     calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
-    calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, run ? "Идёт тест…" : "Ещё раз",
-              C_BTN, run ? C_TEXT2 : C_TEXT, F_S);
+    if (run) calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, "Идёт тест…", C_BTN, C_TEXT2, F_S);
+    else calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, was ? "Ещё раз" : "▶ Старт",
+                   was ? C_BTN : C_GOOD, was ? C_TEXT : C_BG, F_S);
     calButton(S_CLOSE_X, N_BTN_Y, W - 16 - S_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
@@ -2593,13 +2597,11 @@ void speedStart() {
     drawSpeedButtons();
 }
 
-// Переключение вкладки: если на новой вкладке теста ещё не было — запускаем
+// Переключение вкладки — только показать её; тест запускается кнопкой «Старт»
 void speedTabSelect(uint8_t tab) {
     speedTab = tab;
     ga.shown = 0;
     drawCurrent(true);
-    bool fresh = tab ? !(ookla.running || ookla.done) : !(sp.running || sp.done);
-    if (fresh) speedStart();
 }
 
 // ---------- перезагрузка сервера: только через диалог подтверждения ----------
@@ -2746,10 +2748,9 @@ void netTouch(int x, int y) {
         return;
     }
     if (x >= N_SP_X - 4) {
-        nw.speed = true;                           // открыли «Скорость» — тест на текущей вкладке сразу
+        nw.speed = true;                           // открыли «Скорость» — тест запускается кнопкой «Старт»
         ga.shown = 0;
         drawCurrent(true);
-        if (!(speedTab ? ookla.running : sp.running)) speedStart();
         return;
     }
     if (x >= N_QR_X - 4) {
