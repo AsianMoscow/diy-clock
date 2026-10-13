@@ -1223,13 +1223,14 @@ void drawCurrent(bool full);
 //  Календарь — отдельное окно, открывается касанием часов.
 //  Слева сетка (дни месяца или 12 месяцев года), справа панель с выбранной датой.
 // ---------------------------------------------------------------------
-enum CalView : uint8_t { CV_DAYS, CV_MONTHS };
+enum CalView : uint8_t { CV_DAYS, CV_MONTHS, CV_YEARS };   // как в Google: дни → месяцы → годы
 
 struct CalState {
     CalView view = CV_DAYS;
     int year = 2000, month = 1;   // показываемый месяц (1..12)
     int sel = 0;                  // выбранный день в показываемом месяце, 0 — не выбран
     int drawnDay = -1;
+    bool calc = false;            // открыт калькулятор дат
 } cal;
 
 // Где на экране прокручиваемый текст (календарь или читалка цитат — одновременно только одно)
@@ -1253,6 +1254,10 @@ constexpr int PNL_W = W - 8 - PNL_X, PNL_H = H - 16;
 constexpr int PNL_PAD = 14, PNL_IN = PNL_W - 2 * PNL_PAD;
 constexpr int PNL_BTN_Y = PNL_Y + PNL_H - 50, PNL_BTN_H = 38;
 constexpr int PNL_HOL_Y = PNL_Y + 88;          // начало блока праздника в панели
+constexpr int CALC_S = 40;                     // пиктограмма калькулятора дат в углу панели
+constexpr int CALC_X = PNL_X + PNL_W - PNL_PAD - CALC_S + 4, CALC_Y = PNL_Y + 10;
+constexpr int YEAR_MIN = 1970, YEAR_MAX = 2099;
+int yearBlock(int y) { return YEAR_MIN + ((y - YEAR_MIN) / 12) * 12; }   // первый год плитки из 12
 constexpr int PNL_FACTS_Y = PNL_BTN_Y - PNL_BTN_H - 6;   // кнопка «Факты дня» над нижними
 
 
@@ -1443,8 +1448,9 @@ void drawCalHeader() {
     calButton(CAL_X0 + CAL_GW - CAL_BTN_W, CAL_HDR_Y, CAL_BTN_W, CAL_HDR_H, "▶", C_BTN, C_TEXT, F_S);
     char title[32];
     if (cal.view == CV_DAYS) snprintf(title, sizeof(title), "%s %d", monthsNom[cal.month - 1], cal.year);
-    else snprintf(title, sizeof(title), "%d", cal.year);
-    // заголовок — тоже кнопка: дни <-> месяцы
+    else if (cal.view == CV_MONTHS) snprintf(title, sizeof(title), "%d", cal.year);
+    else snprintf(title, sizeof(title), "%d – %d", yearBlock(cal.year), min(yearBlock(cal.year) + 11, YEAR_MAX));
+    // заголовок — тоже кнопка: дни → месяцы → годы → дни
     calButton(CAL_X0 + CAL_BTN_W + 4, CAL_HDR_Y, CAL_GW - 2 * CAL_BTN_W - 8, CAL_HDR_H, title, C_CARD, C_TEXT);
 }
 
@@ -1513,6 +1519,128 @@ void drawMonthsGrid() {
     }
 }
 
+// ---------- сетка лет: 12 лет плиткой ----------
+void drawYearsGrid() {
+    int ty, tm_, td;
+    todayYMD(ty, tm_, td);
+    const int b = yearBlock(cal.year);
+    for (int i = 0; i < 12 && b + i <= YEAR_MAX; i++) {
+        int yr = b + i, x = CAL_X0 + (i % 3) * MG_W, y = MG_Y + (i / 3) * (MG_H + 4);
+        bool cur = yr == ty, shown = yr == cal.year;
+        uint16_t bg = cur ? C_ACCENT : C_BG;
+        if (cur) tft.fillRoundRect(x + 3, y, MG_W - 6, MG_H, 10, C_ACCENT);
+        else if (shown) {
+            tft.drawRoundRect(x + 3, y, MG_W - 6, MG_H, 10, C_ACCENT);
+            tft.drawRoundRect(x + 4, y + 1, MG_W - 8, MG_H - 2, 9, C_ACCENT);
+        }
+        char ys[6];
+        snprintf(ys, sizeof(ys), "%d", yr);
+        txt(ys, x + MG_W / 2, y + 11, F_M, cur ? C_BG : C_TEXT, bg, TC_DATUM, 0, false);
+    }
+}
+
+// ---------- калькулятор дат ----------
+// Пиктограмма: листок календаря с песочными часами внутри
+void drawCalcIcon() {
+    const int x = CALC_X, y = CALC_Y, s = CALC_S;
+    tft.fillRoundRect(x, y, s, s, 9, C_BTN);
+    const int px = x + 8, py = y + 10, pw = s - 16, ph = s - 16;
+    const uint16_t fg = C_ACCENT;
+    tft.drawRoundRect(px, py, pw, ph, 3, fg);
+    tft.fillRect(px, py, pw, 6, fg);                         // шапка листка
+    tft.fillRect(px + 5, py - 4, 3, 7, fg);                  // кольца
+    tft.fillRect(px + pw - 8, py - 4, 3, 7, fg);
+    const int cx = px + pw / 2, top = py + 9, bot = py + ph - 4, mid = (top + bot) / 2, hw = 5;
+    tft.drawFastHLine(cx - hw, top, 2 * hw + 1, fg);         // песочные часы
+    tft.drawFastHLine(cx - hw, bot, 2 * hw + 1, fg);
+    tft.drawLine(cx - hw, top, cx + hw, bot, fg);
+    tft.drawLine(cx + hw, top, cx - hw, bot, fg);
+    tft.fillTriangle(cx - hw + 2, top + 1, cx + hw - 2, top + 1, cx, mid - 1, fg);   // песок сверху
+    tft.fillTriangle(cx, mid + 2, cx - 2, bot - 1, cx + 2, bot - 1, fg);            // и струйка внизу
+}
+
+// Разница двух дат (вторая не раньше первой) в годах, месяцах и днях — как считают люди
+void ymdDiff(int y1, int m1, int d1, int y2, int m2, int d2, int& yy, int& mm, int& dd) {
+    int months = (y2 - y1) * 12 + (m2 - m1);
+    if (d2 < d1) months--;
+    if (months < 0) months = 0;
+    int ay = y1 + (m1 - 1 + months) / 12, am = (m1 - 1 + months) % 12 + 1;
+    int ad = min(d1, getDaysInMonth(am - 1, ay));
+    dd = (int)(dayIndex(y2, m2, d2) - dayIndex(ay, am, ad));
+    yy = months / 12;
+    mm = months % 12;
+}
+
+void appendPart(char* out, size_t n, int v, const char* one, const char* few, const char* many) {
+    if (!v) return;
+    char b[32];
+    snprintf(b, sizeof(b), "%s%d %s", out[0] ? " " : "", v, plural(v, one, few, many));
+    strlcat(out, b, n);
+}
+
+constexpr int CC_X = 50, CC_Y = 30, CC_W = W - 100, CC_H = H - 60;
+
+void drawCalcDialog() {
+    int ty, tm_, td;
+    todayYMD(ty, tm_, td);
+    const long diff = dayIndex(cal.year, cal.month, cal.sel) - dayIndex(ty, tm_, td);
+    const long n = labs(diff);
+    const int cx = CC_X + CC_W / 2;
+
+    tft.fillRoundRect(CC_X - 3, CC_Y - 3, CC_W + 6, CC_H + 6, 16, C_BG);
+    tft.fillRoundRect(CC_X, CC_Y, CC_W, CC_H, 14, C_CARD);
+    tft.drawRoundRect(CC_X, CC_Y, CC_W, CC_H, 14, C_ACCENT);
+
+    char b[64];
+    snprintf(b, sizeof(b), "%d %s %d", cal.sel, monthsGen[cal.month - 1], cal.year);
+    txt(b, cx, CC_Y + 14, F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt(dayNames[weekdayOf(cal.year, cal.month, cal.sel)], cx, CC_Y + 48, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    tft.drawFastHLine(CC_X + 20, CC_Y + 78, CC_W - 40, C_LINE);
+
+    if (diff == 0) {
+        txt("Это сегодня", cx, CC_Y + 104, F_T, C_ACCENT, C_CARD, TC_DATUM);
+    } else {
+        txt(diff > 0 ? "осталось" : "прошло", cx, CC_Y + 88, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        snprintf(b, sizeof(b), "%ld %s", n, plural(n, "день", "дня", "дней"));
+        txt(b, cx, CC_Y + 112, F_T, C_ACCENT, C_CARD, TC_DATUM);
+
+        // те же дни по-человечески: годы, месяцы, дни
+        int yy, mm, dd;
+        if (diff > 0) ymdDiff(ty, tm_, td, cal.year, cal.month, cal.sel, yy, mm, dd);
+        else ymdDiff(cal.year, cal.month, cal.sel, ty, tm_, td, yy, mm, dd);
+        int line = CC_Y + 154;
+        if (yy || mm) {
+            char p[64] = "";
+            appendPart(p, sizeof(p), yy, "год", "года", "лет");
+            appendPart(p, sizeof(p), mm, "месяц", "месяца", "месяцев");
+            appendPart(p, sizeof(p), dd, "день", "дня", "дней");
+            txt(p, cx, line, F_S, C_TEXT, C_CARD, TC_DATUM);
+            line += 24;
+        }
+        if (n >= 7) {
+            char p[64] = "";
+            appendPart(p, sizeof(p), (int)(n / 7), "неделя", "недели", "недель");
+            if (n % 7) {
+                strlcat(p, " и", sizeof(p));
+                appendPart(p, sizeof(p), (int)(n % 7), "день", "дня", "дней");
+            }
+            txt(p, cx, line, F_S, C_TEXT, C_CARD, TC_DATUM);
+            line += 24;
+        }
+        // будние дни (пн–пт) после начальной даты до конечной включительно
+        int sy = diff > 0 ? ty : cal.year, sm = diff > 0 ? tm_ : cal.month, sd = diff > 0 ? td : cal.sel;
+        int w0 = weekdayOf(sy, sm, sd);
+        long work = n / 7 * 5;
+        for (int r = 1; r <= n % 7; r++) {
+            int wd = (w0 + r) % 7;
+            if (wd != 0 && wd != 6) work++;
+        }
+        snprintf(b, sizeof(b), "будних %ld, выходных %ld", work, n - work);
+        txt(b, cx, line, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    }
+    txt("коснитесь, чтобы закрыть", cx, CC_Y + CC_H - 28, F_S, C_DIM, C_CARD, TC_DATUM);
+}
+
 // ---------- правая панель ----------
 // Подробности выбранной даты
 void drawDayDetails() {
@@ -1540,6 +1668,7 @@ void drawDayDetails() {
         strlcpy(rel, r2, sizeof(rel));
     }
     txt(rel, x, PNL_Y + 52, F_S, diff == 0 ? C_ACCENT : C_TEXT2, C_CARD);
+    drawCalcIcon();
     tft.drawFastHLine(x, PNL_Y + 80, PNL_IN, C_LINE);
 
     HolidayEntry e[4];
@@ -1602,6 +1731,12 @@ void drawCalPanel() {
         txt("Выберите", x, PNL_Y + 10, F_M, C_TEXT, C_CARD);
         txt("месяц", x, PNL_Y + 40, F_M, C_TEXT, C_CARD);
         txt("◀ ▶ — другой год", x, PNL_Y + 84, F_S, C_TEXT2, C_CARD);
+        txt("год сверху — все годы", x, PNL_Y + 108, F_S, C_TEXT2, C_CARD);
+    } else if (cal.view == CV_YEARS) {
+        const int x = PNL_X + PNL_PAD;
+        txt("Выберите", x, PNL_Y + 10, F_M, C_TEXT, C_CARD);
+        txt("год", x, PNL_Y + 40, F_M, C_TEXT, C_CARD);
+        txt("◀ ▶ — ещё 12 лет", x, PNL_Y + 84, F_S, C_TEXT2, C_CARD);
     } else if (cal.sel) {
         drawDayDetails();
     } else {
@@ -1618,25 +1753,29 @@ void drawCalendar(struct tm* t, bool full) {
     tft.fillScreen(C_BG);
     drawCalHeader();
     if (cal.view == CV_DAYS) drawDaysGrid();
-    else drawMonthsGrid();
+    else if (cal.view == CV_MONTHS) drawMonthsGrid();
+    else drawYearsGrid();
     drawCalPanel();
+    if (cal.calc) drawCalcDialog();
 }
 
 void openCalendar() {
     calOpen = true;
+    cal.calc = false;
     calendarToday();
     drawCurrent(true);
 }
 
 void closeCalendar() {
     calOpen = false;
+    cal.calc = false;
     current = homeScreen();
     drawCurrent(true);
 }
 
 void calShift(int months) {
     int m = cal.year * 12 + (cal.month - 1) + months;
-    if (m / 12 < 1970 || m / 12 > 2099) return;
+    if (m / 12 < YEAR_MIN || m / 12 > YEAR_MAX) return;
     cal.year = m / 12;
     cal.month = m % 12 + 1;
     int ty, tm_, td;
@@ -2098,9 +2237,19 @@ bool dayViewPoll() {
 }
 
 void calendarTouch(int x, int y) {
+    if (cal.calc) {                       // калькулятор дат: любое касание закрывает
+        cal.calc = false;
+        drawCurrent(true);
+        return;
+    }
     // Кнопки панели
     if (x >= PNL_X) {
         bool day = cal.view == CV_DAYS && cal.sel;
+        if (day && x >= CALC_X - 8 && y < CALC_Y + CALC_S + 8) {
+            cal.calc = true;              // пиктограмма калькулятора — сколько дней до даты
+            drawCalcDialog();
+            return;
+        }
         if (day && ((y >= PNL_FACTS_Y - 4 && y < PNL_FACTS_Y + PNL_BTN_H + 2) || y < PNL_Y + 78)) {
             return openDayView();         // кнопка «Факты дня» или шапка с датой — на весь экран
         }
@@ -2114,11 +2263,21 @@ void calendarTouch(int x, int y) {
     }
     // Шапка: ◀ заголовок ▶
     if (y < CAL_HDR_Y + CAL_HDR_H + 6) {
-        int step = cal.view == CV_DAYS ? 1 : 12;
+        int step = cal.view == CV_DAYS ? 1 : (cal.view == CV_MONTHS ? 12 : 144);
         if (x < CAL_X0 + CAL_BTN_W + 4) calShift(-step);
         else if (x > CAL_X0 + CAL_GW - CAL_BTN_W - 4) calShift(step);
-        else cal.view = cal.view == CV_DAYS ? CV_MONTHS : CV_DAYS;
+        else cal.view = cal.view == CV_DAYS ? CV_MONTHS : (cal.view == CV_MONTHS ? CV_YEARS : CV_DAYS);
         drawCurrent(true);
+        return;
+    }
+    if (cal.view == CV_YEARS) {            // выбор года → его месяцы
+        int col = (x - CAL_X0) / MG_W, row = (y - MG_Y) / (MG_H + 4);
+        int yr = yearBlock(cal.year) + row * 3 + col;
+        if (col >= 0 && col < 3 && row >= 0 && row < 4 && y >= MG_Y && yr <= YEAR_MAX) {
+            cal.year = yr;
+            cal.view = CV_MONTHS;
+            drawCurrent(true);
+        }
         return;
     }
     if (cal.view == CV_MONTHS) {           // выбор месяца
