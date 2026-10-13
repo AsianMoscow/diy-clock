@@ -8,6 +8,8 @@
   POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
   GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
   GET /api/v1/net     — пробив интернета по контрольным точкам: ?force=1 — проверить сейчас
+                        (+ аптайм и нагрузка роутера)
+  POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
 """
 import os
 import re
@@ -15,6 +17,8 @@ import json
 import time
 import random
 import shutil
+import hmac
+import subprocess
 import ipaddress
 import asyncio
 import logging
@@ -22,7 +26,7 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):
@@ -312,6 +316,8 @@ YouTube через туннель|http|https://www.youtube.com@awg3pl
 Instagram через туннель|http|https://www.instagram.com@awg3pl
 """
 NET_INTERVAL = int(os.environ.get("NET_INTERVAL", 120))
+REBOOT_TOKEN = os.environ.get("REBOOT_TOKEN", "")      # пусто — перезагрузка с часов выключена
+REBOOT_CMD = os.environ.get("REBOOT_CMD", "reboot")
 NET_MAX_CHECKS = 8          # больше на экран часов не поместится
 NET_DOH = "https://1.1.1.1/dns-query"
 
@@ -700,14 +706,44 @@ async def clock_handler(request):
     })
 
 
+def host_info():
+    """Аптайм и нагрузка роутера, на котором работает сервер."""
+    info = {"uptime": None, "load": None}
+    try:
+        with open("/proc/uptime") as f:
+            info["uptime"] = int(float(f.read().split()[0]))
+        with open("/proc/loadavg") as f:
+            info["load"] = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    return info
+
+
 async def net_handler(request):
     """Результаты пробива. ?force=1 — проверить заново прямо сейчас (несколько секунд)."""
     note_client(request)
     if request.query.get("force") == "1" and time.time() - NetState.updated > 5:
         await net_refresh(request.app["session"])
-    return web.json_response({**net_summary(), "checks": [
+    return web.json_response({**net_summary(), "host": host_info(), "checks": [
         {"name": r["name"], "ok": r["ok"], "ms": r["ms"], "err": r["err"]} for r in NetState.results
     ]})
+
+
+async def reboot_handler(request):
+    """Перезагрузка роутера с часов. Только POST с заголовком X-Token = REBOOT_TOKEN из server.conf;
+    без REBOOT_TOKEN перезагрузка выключена (иначе её мог бы дёрнуть любой гость в сети)."""
+    note_client(request)
+    if not REBOOT_TOKEN:
+        return web.json_response({"ok": False, "err": "Перезагрузка выключена на сервере"}, status=403)
+    if not hmac.compare_digest(request.headers.get("X-Token", "").encode("utf-8", "replace"),
+                               REBOOT_TOKEN.encode("utf-8")):
+        log.warning("перезагрузка: неверный токен от %s", request.remote)
+        return web.json_response({"ok": False, "err": "Неверный токен"}, status=403)
+    log.warning("перезагрузка роутера по запросу %s (%s)", request.remote,
+                request.headers.get("User-Agent", "?"))
+    # ответить часам и только потом перезагрузиться
+    asyncio.get_running_loop().call_later(2, lambda: subprocess.Popen(REBOOT_CMD.split()))
+    return web.json_response({"ok": True})
 
 
 async def status_handler(request):
@@ -761,6 +797,7 @@ app.router.add_get("/api/v1/quote", quote_handler)
 app.router.add_post("/api/v1/sensors", sensors_handler)
 app.router.add_get("/api/v1/history", history_handler)
 app.router.add_get("/api/v1/net", net_handler)
+app.router.add_post("/api/v1/reboot", reboot_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 

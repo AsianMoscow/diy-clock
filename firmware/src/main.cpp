@@ -1970,19 +1970,26 @@ struct NetWin {
     bool open = false;
     bool busy = false;
     bool qr = false;               // вместо списка показан QR-код Wi-Fi
+    bool confirm = false;          // открыт диалог «Перезагрузить малинку?»
+    long uptime = -1;              // аптайм роутера в момент запроса, сек
+    float load = -1;
     int count = 0;
     NetLevel level = NL_UNKNOWN;
     int okCnt = 0;
     long age = -1;                 // возраст результатов на сервере в момент запроса, сек
     unsigned long fetchedAt = 0;
-    char err[48] = "";
+    char err[120] = "";
+    bool info = false;             // err — не ошибка, а сообщение (перезагрузка пошла)
     NetCheck checks[NET_MAX];
 } nw;
 
 constexpr int N_CARD_X = 16, N_CARD_Y = 48, N_CARD_W = W - 32, N_CARD_H = 210;   // 8 строк по 24 px
 constexpr int N_BTN_Y = 264, N_BTN_H = 40;
 constexpr int N_CLOSE_X = 318;
-constexpr int N_QR_X = 214, N_QR_W = N_CLOSE_X - 8 - N_QR_X;   // кнопка «QR» между «Проверить» и «Закрыть»
+// Кнопки внизу: «Проверить» | «QR» | «Перезагрузить» | «Закрыть»
+constexpr int N_CHECK_W = 104;
+constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 48;
+constexpr int N_RB_X = N_QR_X + N_QR_W + 8, N_RB_W = N_CLOSE_X - 8 - N_RB_X;
 
 bool fetchNet(bool force) {
     if (WiFi.status() != WL_CONNECTED) {
@@ -2017,6 +2024,9 @@ bool fetchNet(bool force) {
     nw.okCnt = doc["ok"] | 0;
     nw.age = doc["age"].isNull() ? -1L : doc["age"].as<long>();
     nw.fetchedAt = millis();
+    nw.uptime = doc["host"]["uptime"].isNull() ? -1L : doc["host"]["uptime"].as<long>();
+    nw.load = doc["host"]["load"] | -1.0f;
+    nw.info = false;
     nw.count = 0;
     for (JsonVariantConst c : doc["checks"].as<JsonArrayConst>()) {
         if (nw.count >= NET_MAX) break;
@@ -2034,18 +2044,36 @@ bool fetchNet(bool force) {
     return true;
 }
 
+// «3 дн 4 ч», «5 ч 12 мин», «12 мин»
+void fmtUptime(long s, char* out, size_t n) {
+    long d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60;
+    if (d) snprintf(out, n, "%ld дн %ld ч", d, h);
+    else if (h) snprintf(out, n, "%ld ч %ld мин", h, m);
+    else snprintf(out, n, "%ld мин", m);
+}
+
 void drawNetHeader() {
-    char a[40], ag[32];
-    if (nw.err[0] || nw.age < 0) {
-        a[0] = '\0';
-        ag[0] = '\0';
-    } else {
-        snprintf(a, sizeof(a), "%d из %d", nw.okCnt, nw.count);
+    char a[80], up[80];
+    a[0] = up[0] = '\0';
+    if (!nw.err[0] && nw.age >= 0) {
+        char ag[32];
         fmtAge(nw.age + (long)((millis() - nw.fetchedAt) / 1000), ag, sizeof(ag));
+        snprintf(a, sizeof(a), "%d из %d · %s", nw.okCnt, nw.count, ag);
+    }
+    if (!nw.err[0] && nw.uptime >= 0) {
+        char u[32];
+        fmtUptime(nw.uptime + (long)((millis() - nw.fetchedAt) / 1000), u, sizeof(u));
+        if (nw.load >= 0) {
+            char l[16];
+            fmtNum(l, sizeof(l), nw.load, 2);
+            snprintf(up, sizeof(up), "малинка: %s, нагр. %s", u, l);
+        } else {
+            snprintf(up, sizeof(up), "малинка: %s", u);
+        }
     }
     drawGlobe(30, 26, 13, netColor(nw.err[0] ? NL_UNKNOWN : nw.level), C_BG);
-    txt(a, W - 16, 6, F_S, netColor(nw.level), C_BG, TR_DATUM, 150);
-    txt(ag, W - 16, 28, F_S, C_TEXT2, C_BG, TR_DATUM, 150);
+    txt(a, W - 16, 4, F_S, netColor(nw.level), C_BG, TR_DATUM, 300);
+    txt(up, W - 16, 25, F_S, C_TEXT2, C_BG, TR_DATUM, 300);
 }
 
 void drawNetBody() {
@@ -2060,7 +2088,7 @@ void drawNetBody() {
         sa.center = true;
         sa.scroll = 0;
         plCount = 0;
-        plWrap(msg, nw.err[0] ? C_WARN : C_TEXT2, F_M, N_CARD_W - 54, 33);
+        plWrap(msg, nw.info ? C_TEXT : (nw.err[0] ? C_WARN : C_TEXT2), F_M, N_CARD_W - 54, 33);
         drawScrollArea();
         return;
     }
@@ -2094,9 +2122,10 @@ void drawNetBody() {
 }
 
 void drawNetButtons() {
-    calButton(16, N_BTN_Y, N_QR_X - 8 - 16, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
+    calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
               C_BTN, nw.busy ? C_TEXT2 : C_TEXT, F_S);
     calButton(N_QR_X, N_BTN_Y, N_QR_W, N_BTN_H, "QR", C_BTN, C_TEXT, F_S);
+    calButton(N_RB_X, N_BTN_Y, N_RB_W, N_BTN_H, "Перезагрузить", C_BTN, C_BAD, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
@@ -2207,6 +2236,55 @@ void drawWifiQr() {
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
+// ---------- перезагрузка малинки: только через диалог подтверждения ----------
+constexpr int D_X = 50, D_Y = 64, D_W = W - 100, D_H = 180;
+constexpr int D_BTN_Y = D_Y + D_H - 58, D_BTN_H = 42;
+constexpr int D_CANCEL_X = D_X + 18, D_OK_X = D_X + D_W / 2 + 6, D_BTN_W = D_W / 2 - 24;
+
+void drawRebootDialog() {
+    tft.fillRoundRect(D_X - 3, D_Y - 3, D_W + 6, D_H + 6, 16, C_BG);      // тень-рамка
+    tft.fillRoundRect(D_X, D_Y, D_W, D_H, 14, C_CARD);
+    tft.drawRoundRect(D_X, D_Y, D_W, D_H, 14, C_LINE);
+    txt("Перезагрузить малинку?", D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt("Интернет и часы пропадут", D_X + D_W / 2, D_Y + 58, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    txt("примерно на 1–2 минуты.", D_X + D_W / 2, D_Y + 80, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    calButton(D_CANCEL_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Отмена", C_BTN, C_TEXT, F_S);
+    calButton(D_OK_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Перезагрузить", C_BAD, C_BG, F_S);
+}
+
+bool postReboot() {
+    if (!REBOOT_TOKEN[0]) {
+        strlcpy(nw.err, "Перезагрузка не настроена: задайте REBOOT_TOKEN в secrets.h и server.conf", sizeof(nw.err));
+        return false;
+    }
+    if (WiFi.status() != WL_CONNECTED) {
+        strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
+        return false;
+    }
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/reboot")) {
+        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
+        return false;
+    }
+    http.setUserAgent("DIYClock/" FW_FULL);
+    http.addHeader("X-Token", REBOOT_TOKEN);
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST("{}");
+    http.end();
+    if (code == HTTP_CODE_OK) {
+        strlcpy(nw.err, "Малинка перезагружается. Связь вернётся через 1–2 минуты.", sizeof(nw.err));
+        nw.info = true;
+        return true;
+    }
+    if (code == 403) strlcpy(nw.err, "Сервер отказал: проверьте REBOOT_TOKEN", sizeof(nw.err));
+    else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
+    else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
+    else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
+    return false;
+}
+
 void drawNet(bool full) {
     static unsigned long lastHdr = 0;
     if (nw.qr) {
@@ -2215,12 +2293,13 @@ void drawNet(bool full) {
     }
     if (full) {
         tft.fillScreen(C_BG);
-        txt("Пробив интернета", 54, 8, F_T, C_TEXT);
+        txt("Пробив", 54, 8, F_T, C_TEXT);
         drawNetHeader();
         drawNetBody();
         drawNetButtons();
+        if (nw.confirm) drawRebootDialog();
         lastHdr = millis();
-    } else if (millis() - lastHdr > AGE_REDRAW_MS) {   // «N мин назад» идёт само
+    } else if (!nw.confirm && millis() - lastHdr > AGE_REDRAW_MS) {   // «N мин назад» идёт само
         lastHdr = millis();
         drawNetHeader();
     }
@@ -2239,6 +2318,7 @@ void netRecheck() {
 void openNet() {
     nw.open = true;
     nw.qr = false;
+    nw.confirm = false;
     fetchNet(false);
     drawCurrent(true);
 }
@@ -2256,8 +2336,23 @@ void netTouch(int x, int y) {
         drawCurrent(true);
         return;
     }
+    if (nw.confirm) {                              // диалог: «Перезагрузить» или что угодно — отмена
+        nw.confirm = false;
+        bool ok = y >= D_BTN_Y - 6 && y < D_BTN_Y + D_BTN_H + 6 && x >= D_OK_X - 4 && x < D_OK_X + D_BTN_W + 4;
+        if (ok) {
+            postReboot();
+            nw.count = 0;                          // список устарел — вместо него сообщение
+        }
+        drawCurrent(true);
+        return;
+    }
     if (y < N_BTN_Y - 6) return;
     if (x >= N_CLOSE_X) return closeNet();
+    if (x >= N_RB_X - 4) {
+        nw.confirm = true;
+        drawRebootDialog();
+        return;
+    }
     if (x >= N_QR_X - 4) {
         nw.qr = true;
         drawCurrent(true);
