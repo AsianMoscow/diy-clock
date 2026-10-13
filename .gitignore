@@ -3,9 +3,11 @@
 .vscode/
 # секреты — никогда не в git
 firmware/include/secrets.h
+firmware/include/local.h
 server/server.conf
 # генерируется при сборке
 firmware/include/build_info.h
+firmware/version_state.json
 # сервер: окружение и данные
 server/venv/
 server/history.json

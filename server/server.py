@@ -7,7 +7,12 @@
   GET /api/v1/quote   — одна цитата из quotes.txt: ?i=N (по номеру) или ?random=1
   POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
   GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
-  GET /api/v1/net     — пробив интернета по контрольным точкам: ?force=1 — проверить сейчас
+  GET /api/v1/net     — Internet checker: проверка контрольных точек: ?force=1 — проверить сейчас
+                        (+ аптайм и нагрузка роутера)
+  POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
+  POST /api/v1/speed  — запустить тест скорости (GET — текущее состояние)
+  POST /api/v1/ookla  — Speedtest by Ookla: пинг, джиттер, загрузка, отдача (GET — состояние)
+  GET /api/v1/day     — факты о дне из Википедии: ?m=10&d=13[&fmt=txt] (кэш в facts/)
 """
 import os
 import re
@@ -15,6 +20,8 @@ import json
 import time
 import random
 import shutil
+import hmac
+import subprocess
 import ipaddress
 import asyncio
 import logging
@@ -22,7 +29,36 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.4.0"
+__version__ = "3.0.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
+
+
+def git_version(default):
+    """Версия как у прошивки: старший тег vX.Y.Z + число коммитов: «2.9.0+31»,
+    ровно на теге — «2.9.0». Теги на роутер приносит update.sh (git fetch --tags)."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+
+    def git(*args):
+        try:
+            r = subprocess.run(["git", *args], cwd=here, capture_output=True, text=True, timeout=5)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except Exception:
+            return None
+
+    best = None
+    for t in (git("tag", "-l", "v*") or "").split():
+        m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", t)
+        if m and (best is None or tuple(map(int, m.groups())) > best[0]):
+            best = (tuple(map(int, m.groups())), t)
+    count = git("rev-list", "--count", "HEAD")
+    if not best or count is None:
+        return default
+    if best[1] in (git("tag", "--points-at", "HEAD") or "").split():
+        return best[1][1:]
+    return f"{best[1][1:]}+{count}"
+
+
+__version__ = git_version(__version__)
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):
@@ -291,7 +327,7 @@ def section(name, transform=None):
     return {"ok": src.error is None and src.data is not None, "age": src.age(), "data": data}
 
 
-# ---------- Пробив интернета ----------
+# ---------- Internet checker ----------
 # Роутер раз в NET_INTERVAL секунд проверяет контрольные точки, часы показывают итог шариком
 # в углу главного экрана, а касание шарика открывает список точек.
 # NET_CHECKS в server.conf — свои точки, по одной на строку (или через «;»):
@@ -312,6 +348,8 @@ YouTube через туннель|http|https://www.youtube.com@awg3pl
 Instagram через туннель|http|https://www.instagram.com@awg3pl
 """
 NET_INTERVAL = int(os.environ.get("NET_INTERVAL", 120))
+REBOOT_TOKEN = os.environ.get("REBOOT_TOKEN", "")      # пусто — перезагрузка с часов выключена
+REBOOT_CMD = os.environ.get("REBOOT_CMD", "reboot")
 NET_MAX_CHECKS = 8          # больше на экран часов не поместится
 NET_DOH = "https://1.1.1.1/dns-query"
 
@@ -464,6 +502,188 @@ async def net_loop(session):
         await asyncio.sleep(NET_INTERVAL)
 
 
+# ---------- Тест скорости ----------
+# Роутер качает файл (по умолчанию 100 МБ с speedtest.selectel.ru) и считает скорость;
+# часы раз в ~0,4 с спрашивают текущее значение и двигают стрелку.
+SPEED_URL = os.environ.get("SPEED_URL", "https://speedtest.selectel.ru/100MB")
+SPEED_MAX_SEC = float(os.environ.get("SPEED_MAX_SEC", 15))   # дольше не качаем, даже если файл не кончился
+SPEED_WINDOW = 1.0                                          # текущая скорость — за последнюю секунду
+
+
+class Speed:
+    running = False
+    task = None
+    t0 = 0.0
+    elapsed = 0.0
+    bytes = 0
+    cur = 0.0           # Мбит/с за последнюю секунду
+    avg = 0.0           # Мбит/с за весь тест
+    err = ""
+    done = False
+    finished_at = 0.0
+
+
+async def speed_run(session):
+    Speed.running, Speed.done, Speed.err = True, False, ""
+    Speed.bytes, Speed.cur, Speed.avg, Speed.elapsed = 0, 0.0, 0.0, 0.0
+    Speed.t0 = time.monotonic()
+    window = []                                   # (время, байт всего)
+    try:
+        timeout = aiohttp.ClientTimeout(total=SPEED_MAX_SEC + 20, sock_connect=10, sock_read=10)
+        async with session.get(SPEED_URL, timeout=timeout) as r:
+            if r.status != 200:
+                raise RuntimeError(f"HTTP {r.status}")
+            t_start = time.monotonic()            # считаем от первого байта ответа, без рукопожатия
+            window.append((t_start, 0))
+            async for chunk in r.content.iter_chunked(64 * 1024):
+                now = time.monotonic()
+                Speed.bytes += len(chunk)
+                window.append((now, Speed.bytes))
+                while len(window) > 2 and now - window[1][0] >= SPEED_WINDOW:
+                    window.pop(0)
+                dt = now - window[0][0]
+                if dt > 0.05:
+                    Speed.cur = (Speed.bytes - window[0][1]) * 8 / dt / 1e6
+                Speed.elapsed = now - t_start
+                if Speed.elapsed > 0:
+                    Speed.avg = Speed.bytes * 8 / Speed.elapsed / 1e6
+                if Speed.elapsed >= SPEED_MAX_SEC:
+                    break
+    except asyncio.CancelledError:
+        raise
+    except asyncio.TimeoutError:
+        Speed.err = "таймаут"
+    except Exception as e:
+        Speed.err = (str(e) or type(e).__name__)[:60]
+    finally:
+        Speed.running, Speed.done = False, True
+        Speed.finished_at = time.time()
+        log.info("[speed] %.1f Мбит/с, %.1f МБ за %.1f с%s", Speed.avg, Speed.bytes / 1e6,
+                 Speed.elapsed, f", ошибка: {Speed.err}" if Speed.err else "")
+
+
+def speed_state():
+    return {"running": Speed.running, "done": Speed.done, "cur": round(Speed.cur, 1),
+            "avg": round(Speed.avg, 1), "mb": round(Speed.bytes / 1e6, 1),
+            "sec": round(Speed.elapsed, 1), "err": Speed.err}
+
+
+# ---------- Speedtest by Ookla (вкладка «Speedtest» на часах) ----------
+# Официальный консольный speedtest: пинг, джиттер, загрузка, отдача, потери, сервер, провайдер.
+# Ставится на роутер отдельно (см. README). Прогресс читаем построчно: -f jsonl -p yes.
+OOKLA_BIN = os.environ.get("OOKLA_BIN") or shutil.which("speedtest") or "/usr/bin/speedtest"
+OOKLA_SERVER = os.environ.get("OOKLA_SERVER", "")           # id сервера; пусто — выберет сам
+OOKLA_TIMEOUT = 120
+
+
+class Ookla:
+    running = False
+    done = False
+    phase = ""          # start / ping / download / upload / done
+    progress = 0.0      # 0..1 текущей фазы
+    ping = None
+    jitter = None
+    dl = None           # Мбит/с
+    ul = None
+    loss = None         # %
+    server = ""
+    isp = ""
+    url = ""
+    err = ""
+    task = None
+
+
+def _mbps(bw):
+    return round(bw * 8 / 1e6, 1) if isinstance(bw, (int, float)) else None
+
+
+def ookla_line(ev):
+    t = ev.get("type")
+    if t == "testStart":
+        srv = ev.get("server") or {}
+        Ookla.server = ", ".join(x for x in (srv.get("name"), srv.get("location")) if x)[:60]
+        Ookla.isp = (ev.get("isp") or "")[:40]
+        Ookla.phase = "start"
+    elif t == "ping":
+        p = ev.get("ping") or {}
+        Ookla.phase, Ookla.progress = "ping", p.get("progress", 0) or 0
+        Ookla.ping, Ookla.jitter = p.get("latency"), p.get("jitter")
+    elif t in ("download", "upload"):
+        d = ev.get(t) or {}
+        Ookla.phase, Ookla.progress = t, d.get("progress", 0) or 0
+        if t == "download":
+            Ookla.dl = _mbps(d.get("bandwidth"))
+        else:
+            Ookla.ul = _mbps(d.get("bandwidth"))
+    elif t == "result":
+        p = ev.get("ping") or {}
+        Ookla.ping, Ookla.jitter = p.get("latency", Ookla.ping), p.get("jitter", Ookla.jitter)
+        Ookla.dl = _mbps((ev.get("download") or {}).get("bandwidth")) or Ookla.dl
+        Ookla.ul = _mbps((ev.get("upload") or {}).get("bandwidth")) or Ookla.ul
+        Ookla.loss = ev.get("packetLoss")
+        Ookla.url = ((ev.get("result") or {}).get("url") or "")[:80]
+        Ookla.phase, Ookla.progress = "done", 1.0
+    elif t == "log" and ev.get("level") == "error":
+        Ookla.err = (ev.get("message") or "ошибка")[:60]
+
+
+async def ookla_run():
+    Ookla.running, Ookla.done, Ookla.err = True, False, ""
+    Ookla.phase, Ookla.progress = "start", 0.0
+    Ookla.ping = Ookla.jitter = Ookla.dl = Ookla.ul = Ookla.loss = None
+    Ookla.server = Ookla.isp = Ookla.url = ""
+    if not os.path.exists(OOKLA_BIN):
+        Ookla.err = "Нет speedtest на роутере"
+        Ookla.running, Ookla.done = False, True
+        return
+    args = [OOKLA_BIN, "--accept-license", "--accept-gdpr", "-f", "jsonl", "-p", "yes"]
+    if OOKLA_SERVER:
+        args += ["-s", OOKLA_SERVER]
+    env = {**os.environ, "HOME": os.environ.get("HOME") or "/root"}   # туда speedtest пишет согласие с лицензией
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE, env=env)
+
+        async def read():
+            async for raw in proc.stdout:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("{"):
+                    try:
+                        ookla_line(json.loads(line))
+                    except ValueError:
+                        pass
+            await proc.wait()
+
+        await asyncio.wait_for(read(), OOKLA_TIMEOUT)
+        if proc.returncode and not Ookla.err:
+            tail = (await proc.stderr.read()).decode("utf-8", "replace").strip().splitlines()
+            Ookla.err = (tail[-1] if tail else f"код {proc.returncode}")[:60]
+    except asyncio.TimeoutError:
+        Ookla.err = "таймаут"
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        Ookla.err = (str(e) or type(e).__name__)[:60]
+    finally:
+        if proc and proc.returncode is None:
+            proc.kill()
+        Ookla.running, Ookla.done = False, True
+        log.info("[ookla] пинг %s мс, джиттер %s, ↓%s ↑%s Мбит/с, потери %s%s", Ookla.ping, Ookla.jitter,
+                 Ookla.dl, Ookla.ul, Ookla.loss, f", ошибка: {Ookla.err}" if Ookla.err else "")
+
+
+def _r(x, n=1):
+    return round(x, n) if isinstance(x, (int, float)) else None
+
+
+def ookla_state():
+    return {"running": Ookla.running, "done": Ookla.done, "phase": Ookla.phase,
+            "progress": _r(Ookla.progress, 2) or 0, "ping": _r(Ookla.ping), "jitter": _r(Ookla.jitter),
+            "dl": Ookla.dl, "ul": Ookla.ul, "loss": _r(Ookla.loss), "server": Ookla.server,
+            "isp": Ookla.isp, "url": Ookla.url, "err": Ookla.err}
+
+
 def net_summary():
     res = NetState.results
     if not NetState.updated:
@@ -550,6 +770,239 @@ def load_quotes():
     _quotes.update(mtime=mtime, items=items)
     log.info("цитаты: загружено %d из %s", len(items), QUOTES_FILE)
     return items
+
+
+
+# ---------- Факты о дне (полноэкранная карточка даты в календаре) ----------
+# Роутер берёт статью «13 октября» из русской Википедии (разделы «Праздники и памятные дни»,
+# «События», «Родились», «Приметы»), чистит вики-разметку, отбирает самое интересное и
+# кэширует на диск: facts/MM-DD.json рядом с server.py. Часы спрашивают /api/v1/day?m=10&d=13.
+FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts"))
+FACTS_MAX_AGE = 60 * 86400                 # раз в два месяца освежать кэш
+FACTS_VER = 2                              # меняется формат/порядок — старый кэш пересобирается
+FACTS_LIMIT = 4600                         # байт текста на день — столько часы держат в памяти
+WIKI_API = "https://ru.wikipedia.org/w/api.php"
+MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
+              "сентября", "октября", "ноября", "декабря"]
+WIKI_HEADERS = {"User-Agent": "DIYClock/1.0 (home clock; https://github.com/AsianMoscow/diy-clock)"}
+
+# шаблоны, которые на странице дают текст: берём первый (или нужный) параметр
+_TPL_FIRST = {"нп", "нп1", "нп2", "нп3", "нп4", "нп5", "iw", "comment", "s", "nobr", "nowrap", "не переводить",
+              "abbr", "ст", "с", "unicode", "sic", "w", "d", "anchor", "термин", "кавычки"}
+_BOLD = "'" * 3
+_ITAL = "'" * 2
+
+
+def _tpl(m):
+    parts = [p.strip() for p in m.group(1).split("|")]
+    name = parts[0].lower()
+    pos = [p for p in parts[1:] if "=" not in p]
+    if name in ("lang", "langi", "iw2"):
+        return pos[1] if len(pos) > 1 else ""
+    if name.startswith("нп"):                  # {{нп|Статья|как показать|язык|оригинал}}
+        return pos[1] if len(pos) > 1 and pos[1] else (pos[0] if pos else "")
+    if name in _TPL_FIRST or name.startswith("lang-"):
+        return pos[0] if pos else ""
+    if name in ("--", "—", "-"):
+        return "—"
+    if name in ("°", "градус"):
+        return "°"
+    return ""                                  # флаги, сноски, оформление — выбросить
+
+
+def wiki_clean(t):
+    import html as _html
+    t = re.sub(r"<!--.*?-->", "", t, flags=re.S)
+    t = re.sub(r"<ref[^>/]*/>", "", t)
+    t = re.sub(r"<ref[^>]*>.*?</ref>", "", t, flags=re.S)
+    t = re.sub(r"<[^>]+>", "", t)
+    for _ in range(8):                          # шаблоны бывают вложенными — снимаем изнутри
+        t, n = re.subn(r"\{\{([^{}]*)\}\}", _tpl, t)
+        if not n:
+            break
+    t = re.sub(r"\[\[(?:Файл|File|Изображение|Image|Категория|Category):[^\]]*\]\]", "", t, flags=re.I)
+    t = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", t)
+    t = re.sub(r"\[https?://\S+ ([^\]]*)\]", r"\1", t)
+    t = re.sub(r"\[https?://[^\]]*\]", "", t)
+    t = t.replace(_BOLD, "").replace(_ITAL, "")
+    t = _html.unescape(t).replace("\xa0", " ")
+    t = re.sub(r"\s+", " ", t).strip(" :;,")
+    t = re.sub(r"\s+([,.;:])", r"\1", t)
+    return t
+
+
+# В шрифтах часов только ASCII, кириллица и пара десятков значков — остальное заменяем
+_FONT_OK = set(range(0x20, 0x7F)) | {0x401, 0x451} | set(range(0x410, 0x450)) | {
+    0xB0, 0xAB, 0xBB, 0xB7, 0x2013, 0x2014, 0x2026, 0x2116, 0x2212, 0x20BD, 0x20AC, 0xA5}
+_FONT_MAP = {"‘": "'", "’": "'", "‚": "'", "“": "«", "”": "»", "„": "«", "‑": "-", "‐": "-",
+             "−": "-", "×": "x", "½": "1/2", "¼": "1/4", "²": "2", "³": "3", "і": "i", "І": "I",
+             "ї": "i", "Ї": "I", "є": "е", "Є": "Е", "ґ": "г", "Ґ": "Г", "ў": "у", "Ў": "У",
+             "π": "пи", "ß": "ss", "æ": "ae", "Æ": "AE", "ø": "o", "Ø": "O",
+             "œ": "oe", "ł": "l", "Ł": "L", "đ": "d", "ı": "i"}
+
+
+def fit_font(t):
+    import unicodedata
+    out = []
+    for ch in t:
+        if ord(ch) in _FONT_OK:
+            out.append(ch)
+            continue
+        ch = _FONT_MAP.get(ch, ch)
+        if all(ord(c) in _FONT_OK for c in ch):
+            out.append(ch)
+            continue
+        base = "".join(c for c in unicodedata.normalize("NFKD", ch) if ord(c) in _FONT_OK)
+        if base and base != " ":
+            out.append(base)                    # é → e, ü → u, ǎ → a
+    t = "".join(out).replace("( ", "(").replace(" )", ")").replace("()", "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _short(t, n=240):
+    if len(t) <= n:
+        return t
+    cut = t[:n].rsplit(" ", 1)[0].rstrip(",;:—- ")
+    return cut + "…"
+
+
+def wiki_sections(wikitext):
+    """{'holidays': [...], 'events': [...], 'births': [...], 'omens': [...]} из вики-текста статьи о дне."""
+    out = {"holidays": [], "events": [], "births": [], "omens": []}
+    sec, year = None, None
+    for raw in wikitext.splitlines():
+        line = raw.strip()
+        h = re.match(r"^(=+)\s*(.+?)\s*=+$", line)
+        if h:
+            if len(h.group(1)) == 2:
+                name = h.group(2).lower()
+                sec = ("holidays" if name.startswith("праздник") else
+                       "events" if name.startswith("событи") else
+                       "births" if name.startswith("родил") else
+                       "omens" if ("примет" in name or name.startswith("народн")) else None)
+            year = None
+            continue
+        if not sec or not line.startswith("*"):
+            continue
+        depth = len(line) - len(line.lstrip("*"))
+        text = wiki_clean(line.lstrip("*: "))
+        if not text or len(text) < 3:
+            continue
+        if sec in ("events", "births"):
+            hdr = re.match(r"^(\d{1,4}(?: год)?(?: до н\. ?э\.)?)\s*:?$", text)
+            if hdr:                                         # «* 1958:» — дальше пункты этого года
+                year = re.sub(r" год$", "", hdr.group(1))
+                continue
+            lead = re.match(r"^(\d{1,4}(?: до н\. ?э\.)?)(?: год)?\s*[—–-]\s*(.+)$", text)
+            if lead:
+                year = lead.group(1)
+                text = f"{lead.group(1)} — {lead.group(2)}"
+            elif depth >= 2 and year:
+                text = f"{year} — {text}"
+        text = fit_font(text)
+        if len(text) >= 3:
+            out[sec].append(_short(text))
+    return out
+
+
+def _spread(items, n):
+    """n пунктов, равномерно по списку — чтобы были разные века, а не только первые строки."""
+    if len(items) <= n:
+        return items
+    step = len(items) / n
+    return [items[int(i * step)] for i in range(n)]
+
+
+def _year_key(item):
+    """Год пункта «1961 — …» / «54 до н. э. — …»; пункты без года — в конец."""
+    m = re.match(r"^(\d{1,4})( до н\. ?э\.)?\s+—", item)
+    if not m:
+        return -10 ** 6
+    y = int(m.group(1))
+    return -y if m.group(2) else y
+
+
+def day_payload(sec):
+    plan = [("Памятные дни", "holidays", 6), ("Этот день в истории", "events", 16),
+            ("Родились", "births", 6), ("Народные приметы", "omens", 3)]
+    while True:
+        sections = []
+        for title, key, n in plan:
+            if not sec[key]:
+                continue
+            items = _spread(sec[key], n)
+            if key in ("events", "births"):            # сверху новее, дальше вглубь веков
+                items = sorted(items, key=_year_key, reverse=True)
+            sections.append({"t": title, "items": items})
+        size = len(json.dumps(sections, ensure_ascii=False).encode())
+        if size <= FACTS_LIMIT or all(n <= 2 for _, _, n in plan):
+            return sections
+        plan = [(t, k, max(2, n - (2 if k == "events" else 1))) for t, k, n in plan]   # не влезло — меньше
+
+
+async def fetch_day(session, month, day):
+    title = f"{day} {MONTHS_GEN[month - 1]}"
+    params = {"action": "parse", "page": title, "prop": "wikitext", "format": "json",
+              "formatversion": "2", "redirects": "1"}
+    async with session.get(WIKI_API, params=params, headers=WIKI_HEADERS,
+                           timeout=aiohttp.ClientTimeout(total=15)) as r:
+        r.raise_for_status()
+        data = await r.json(content_type=None)
+    wikitext = (data.get("parse") or {}).get("wikitext") or ""
+    if not wikitext:
+        raise RuntimeError("пустая статья")
+    return {"v": FACTS_VER, "title": title, "src": "Википедия", "sections": day_payload(wiki_sections(wikitext))}
+
+
+def day_text(p):
+    """Простой текст для часов: «# Раздел», дальше по пункту в строке. Парсить JSON на ESP8266 — дорого."""
+    if p.get("err") and not p.get("sections"):
+        return "!" + p["err"] + "\n"
+    out = []
+    for sec in p.get("sections", []):
+        out.append("# " + sec["t"])
+        out += [i.replace("\n", " ") for i in sec["items"]]
+    return "\n".join(out) + "\n"
+
+
+async def day_handler(request):
+    note_client(request)
+    txt = request.query.get("fmt") == "txt"
+
+    def reply(p):
+        if txt:
+            return web.Response(text=day_text(p), content_type="text/plain", charset="utf-8")
+        return web.json_response(p)
+
+    try:
+        m, d = int(request.query.get("m", 0)), int(request.query.get("d", 0))
+        if not (1 <= m <= 12 and 1 <= d <= 31):
+            raise ValueError
+    except ValueError:
+        return web.json_response({"err": "нужны m и d"}, status=400)
+    os.makedirs(FACTS_DIR, exist_ok=True)
+    path = os.path.join(FACTS_DIR, f"{m:02d}-{d:02d}.json")
+    cached = None
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            cached = None
+    if cached and cached.get("v") == FACTS_VER and time.time() - os.path.getmtime(path) < FACTS_MAX_AGE:
+        return reply(cached)
+    try:
+        fresh = await fetch_day(request.app["session"], m, d)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(fresh, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return reply(fresh)
+    except Exception as e:
+        log.warning("[day] %02d-%02d: %s", m, d, e)
+        if cached:                                   # старый кэш лучше, чем ничего
+            return reply(cached)
+        return reply({"err": "Нет связи с Википедией", "sections": []})
 
 
 async def quote_handler(request):
@@ -700,14 +1153,62 @@ async def clock_handler(request):
     })
 
 
+def host_info():
+    """Аптайм и нагрузка роутера, на котором работает сервер."""
+    info = {"uptime": None, "load": None}
+    try:
+        with open("/proc/uptime") as f:
+            info["uptime"] = int(float(f.read().split()[0]))
+        with open("/proc/loadavg") as f:
+            info["load"] = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    return info
+
+
 async def net_handler(request):
-    """Результаты пробива. ?force=1 — проверить заново прямо сейчас (несколько секунд)."""
+    """Результаты Internet checker. ?force=1 — проверить заново прямо сейчас (несколько секунд)."""
     note_client(request)
     if request.query.get("force") == "1" and time.time() - NetState.updated > 5:
         await net_refresh(request.app["session"])
-    return web.json_response({**net_summary(), "checks": [
+    return web.json_response({**net_summary(), "host": host_info(), "checks": [
         {"name": r["name"], "ok": r["ok"], "ms": r["ms"], "err": r["err"]} for r in NetState.results
     ]})
+
+
+async def speed_handler(request):
+    """GET — состояние теста скорости; POST — запустить (если уже идёт — просто состояние)."""
+    note_client(request)
+    if request.method == "POST" and not Speed.running:
+        Speed.running = True                      # сразу, чтобы второй POST не запустил ещё один
+        Speed.task = asyncio.create_task(speed_run(request.app["session"]))
+    return web.json_response(speed_state())
+
+
+async def ookla_handler(request):
+    """GET — состояние Speedtest by Ookla; POST — запустить (если уже идёт — просто состояние)."""
+    note_client(request)
+    if request.method == "POST" and not Ookla.running:
+        Ookla.running = True
+        Ookla.task = asyncio.create_task(ookla_run())
+    return web.json_response(ookla_state())
+
+
+async def reboot_handler(request):
+    """Перезагрузка роутера с часов. Только POST с заголовком X-Token = REBOOT_TOKEN из server.conf;
+    без REBOOT_TOKEN перезагрузка выключена (иначе её мог бы дёрнуть любой гость в сети)."""
+    note_client(request)
+    if not REBOOT_TOKEN:
+        return web.json_response({"ok": False, "err": "Перезагрузка выключена на сервере"}, status=403)
+    if not hmac.compare_digest(request.headers.get("X-Token", "").encode("utf-8", "replace"),
+                               REBOOT_TOKEN.encode("utf-8")):
+        log.warning("перезагрузка: неверный токен от %s", request.remote)
+        return web.json_response({"ok": False, "err": "Неверный токен"}, status=403)
+    log.warning("перезагрузка роутера по запросу %s (%s)", request.remote,
+                request.headers.get("User-Agent", "?"))
+    # ответить часам и только потом перезагрузиться
+    asyncio.get_running_loop().call_later(2, lambda: subprocess.Popen(REBOOT_CMD.split()))
+    return web.json_response({"ok": True})
 
 
 async def status_handler(request):
@@ -761,6 +1262,12 @@ app.router.add_get("/api/v1/quote", quote_handler)
 app.router.add_post("/api/v1/sensors", sensors_handler)
 app.router.add_get("/api/v1/history", history_handler)
 app.router.add_get("/api/v1/net", net_handler)
+app.router.add_post("/api/v1/reboot", reboot_handler)
+app.router.add_get("/api/v1/speed", speed_handler)
+app.router.add_post("/api/v1/speed", speed_handler)
+app.router.add_get("/api/v1/ookla", ookla_handler)
+app.router.add_get("/api/v1/day", day_handler)
+app.router.add_post("/api/v1/ookla", ookla_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 

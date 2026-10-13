@@ -1,6 +1,12 @@
 #pragma once
 #include "secrets.h"   // WIFI_SSID, WIFI_PASS, SERVER_HOST — см. secrets.example.h
 
+// Личные переключатели для проверок (NY_FESTIVE_TEST, DECOR_TEST, …) — в include/local.h.
+// Его нет в git, поэтому git pull на него не ругается. Образец — local.example.h.
+#if __has_include("local.h")
+#include "local.h"
+#endif
+
 // --- Сервер ---
 #define SERVER_PORT  8080
 #define API_PATH     "/api/v1/clock"
@@ -16,7 +22,9 @@
 constexpr unsigned long FETCH_INTERVAL_MS  = 60UL * 1000;  // сервер отдаёт из кэша — можно часто
 constexpr unsigned long FETCH_RETRY_MS     = 15UL * 1000;
 constexpr unsigned long HTTP_TIMEOUT_MS    = 3000;
-constexpr unsigned long SCREEN_TIMEOUT_MS  = 60UL * 1000;  // возврат на главный экран
+constexpr unsigned long SCREEN_TIMEOUT_MS  = 15UL * 1000;  // возврат на главный экран без касаний
+constexpr unsigned long COUNTDOWN_MS       = 3UL * 1000;   // последние секунды — отсчёт в правом нижнем углу
+constexpr unsigned long DAY_VIEW_TIMEOUT_MS = 90UL * 1000; // карточка дня в календаре: время на чтение
 constexpr unsigned long TOUCH_DEBOUNCE_MS  = 400;
 constexpr unsigned long AGE_REDRAW_MS      = 30UL * 1000;  // обновление подписей "Xm ago"
 
@@ -68,3 +76,58 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 // Последнее число — флаги ориентации: 1 — поменять оси X/Y, 2 — отразить X, 4 — отразить Y.
 // Если касания путают верх и низ — прибавьте или вычтите 4 (7 <-> 3), лево и право — 2.
 #define TOUCH_CALIBRATION { 450, 3400, 350, 3400, 3 }
+
+// --- QR-код для подключения к Wi-Fi (окно Internet checker → «QR») ---
+// По умолчанию — сеть, к которой подключены сами часы (secrets.h). Для гостевой сети задайте
+// в secrets.h QR_WIFI_SSID и QR_WIFI_PASS (пустой пароль — открытая сеть).
+#ifndef QR_WIFI_SSID
+#define QR_WIFI_SSID WIFI_SSID
+#define QR_WIFI_PASS WIFI_PASS
+#endif
+#ifndef QR_SHOW_PASS
+#define QR_SHOW_PASS 0   // 1 — пароль виден текстом рядом с кодом, 0 — только код
+#endif
+
+// --- Перезагрузка роутера из окна Internet checker ---
+// Токен должен совпадать с REBOOT_TOKEN в server.conf; задаётся в secrets.h.
+#ifndef REBOOT_TOKEN
+#define REBOOT_TOKEN ""
+#endif
+
+// --- Праздничная страница «Сегодня Новый год!» (салют, ёлка, подарки, снег) ---
+// Показывается вместо обратного отсчёта 31 декабря и 1 января.
+// Для проверки в любой день: 1 — как 31 декабря (отсчёт до полуночи), 2 — как 1 января.
+// После проверки верните 0!
+#ifndef NY_FESTIVE_TEST
+#define NY_FESTIVE_TEST 0
+#endif
+// 1 — в эти два дня часы сами возвращаются на праздничную страницу (вместо главного экрана)
+#ifndef NY_FESTIVE_AUTO
+#define NY_FESTIVE_AUTO 1
+#endif
+
+// --- Праздничные украшения главного экрана ---
+// Рождество (гирлянда, шар, звезда), 8 Марта (цветы, тюльпаны), 1 Мая (флажки, шарики),
+// 9 Мая (георгиевская лента, звезда, гвоздика), 12 июня — День России (триколор),
+// 24 августа — День независимости Украины (сине-жёлтые флаги). Поздравление — в строке состояния.
+// Какие праздники украшать (сложить): 1 Рождество, 2 — 8 Марта, 4 — 1 Мая, 8 — 9 Мая,
+// 16 — День России, 32 — День независимости Украины, 64 — шуточные праздники
+// (38 штук: снеговик, кошки, число Пи, НЛО, тельняшка, Дед Мороз, варежка…). 127 — все.
+#ifndef DECOR_ENABLED
+#define DECOR_ENABLED 127
+#endif
+// Рождество: 1 — 7 января (православное), 2 — 25 декабря, 3 — оба дня
+#ifndef XMAS_DATES
+#define XMAS_DATES 1
+#endif
+// Проверка в любой день (лучше задавать в local.h): 0 — по календарю, 1 — Рождество,
+// 2 — 8 Марта, 3 — 1 Мая, 4 — 9 Мая, 5 — День России, 6 — День независимости Украины
+#ifndef DECOR_TEST
+#define DECOR_TEST 0
+#endif
+// Отладка праздников (лучше в local.h): 1 — на главном экране касание строки состояния внизу
+// листает подряд: по календарю → Рождество → 8 Марта → 1 Мая → 9 Мая → День России →
+// День независимости Украины → 31 декабря → 1 января → снова по календарю.
+#ifndef HOLIDAY_DEBUG
+#define HOLIDAY_DEBUG 0
+#endif
