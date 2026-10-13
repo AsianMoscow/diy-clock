@@ -10,6 +10,8 @@
 #include <Wire.h>
 #include <stddef.h>
 #include <time.h>
+#include <qrcode.h>
+#include <EEPROM.h>
 
 #include "config.h"
 #include "fonts/font_s.h"
@@ -61,7 +63,7 @@ struct Model {
     Section lossesS;   long day = 0; Loss personnel, tanks, apv, artillery, uav;
 } M;
 
-// Пробив интернета: итог, который сервер присылает вместе с остальными данными
+// Internet checker: итог, который сервер присылает вместе с остальными данными
 enum NetLevel : uint8_t { NL_UNKNOWN, NL_OK, NL_PARTIAL, NL_DOWN };
 struct NetSummary {
     NetLevel level = NL_UNKNOWN;
@@ -378,23 +380,46 @@ void readIndoor() {
 // Обычный RGB(0x24,0x24,0x24) даёт заметный зелёный оттенок на тёмных тонах.
 #define GREY5(r5) (uint16_t)(((r5) << 11) | (((((r5) * 63 + 15) / 31)) << 5) | (r5))
 
-constexpr uint16_t C_BG     = 0x0000;
-#if CARDS_FILLED
-constexpr uint16_t C_CARD   = GREY5(4);    // ~#212021
-#else
-constexpr uint16_t C_CARD   = C_BG;
-#endif
-constexpr uint16_t C_LINE   = GREY5(6);    // разделители и контуры
-constexpr uint16_t C_TEXT   = 0xFFFF;
-constexpr uint16_t C_TEXT2  = GREY5(20);   // вторичный текст
-constexpr uint16_t C_DIM    = GREY5(11);   // устаревшие данные
-constexpr uint16_t C_CLOUD  = GREY5(26);
-constexpr uint16_t C_ACCENT = RGB(0x60, 0xCD, 0xFF);
-constexpr uint16_t C_GOOD   = RGB(0x6C, 0xCB, 0x5F);
-constexpr uint16_t C_BAD    = RGB(0xFF, 0x99, 0xA4);
-constexpr uint16_t C_WARN   = RGB(0xFC, 0xE1, 0x00);
-constexpr uint16_t C_HOLIDAY = RGB(0xFF, 0x4D, 0x4D);  // государственные праздники и выходные
-constexpr uint16_t C_OBS     = RGB(0xFF, 0xA6, 0x3D);  // церковные, народные, памятные даты
+#define HEX565(x) RGB(((x) >> 16) & 0xFF, ((x) >> 8) & 0xFF, (x) & 0xFF)
+
+// Темы оформления: выбираются в настройках (шестерёнка в правом нижнем углу главного экрана),
+// номер темы хранится в EEPROM и переживает перезагрузку.
+struct Theme {
+    const char* name;
+    bool light;
+    uint16_t bg, card, line, text, text2, dim, cloud, accent, good, bad, warn, holiday, obs, btn, seg;
+};
+
+const Theme THEMES[] = {
+    // name            light  bg               card             line             text             text2            dim              cloud            accent           good             bad              warn             holiday          obs              btn              seg (цифры часов)
+    {"Тёмная",         false, 0x0000,          GREY5(4),        GREY5(6),        0xFFFF,          GREY5(20),       GREY5(11),       GREY5(26),       HEX565(0x60CDFF), HEX565(0x6CCB5F), HEX565(0xFF99A4), HEX565(0xFCE100), HEX565(0xFF4D4D), HEX565(0xFFA63D), GREY5(8),        HEX565(SEG_COLOR)},
+    {"Светлая",        true,  HEX565(0xF3F3F3), HEX565(0xFFFFFF), HEX565(0xD5D5D5), HEX565(0x1A1A1A), HEX565(0x5F5F5F), HEX565(0xA0A0A0), HEX565(0x8A8A8A), HEX565(0x005FB8), HEX565(0x0F7B0F), HEX565(0xC42B1C), HEX565(0x9D5D00), HEX565(0xD13438), HEX565(0xCA5010), HEX565(0xE2E2E2), HEX565(0x005FB8)},
+    {"Dracula",        false, HEX565(0x282A36), HEX565(0x343746), HEX565(0x44475A), HEX565(0xF8F8F2), HEX565(0xC0C3D4), HEX565(0x6272A4), HEX565(0xBFBFD0), HEX565(0xBD93F9), HEX565(0x50FA7B), HEX565(0xFF5555), HEX565(0xF1FA8C), HEX565(0xFF5555), HEX565(0xFFB86C), HEX565(0x44475A), HEX565(0xBD93F9)},
+    {"Nord",           false, HEX565(0x2E3440), HEX565(0x3B4252), HEX565(0x434C5E), HEX565(0xECEFF4), HEX565(0xA5AEBF), HEX565(0x616E88), HEX565(0xD8DEE9), HEX565(0x88C0D0), HEX565(0xA3BE8C), HEX565(0xBF616A), HEX565(0xEBCB8B), HEX565(0xBF616A), HEX565(0xD08770), HEX565(0x4C566A), HEX565(0x88C0D0)},
+    {"Monokai",        false, HEX565(0x272822), HEX565(0x34352F), HEX565(0x49483E), HEX565(0xF8F8F2), HEX565(0xCFCFC2), HEX565(0x75715E), HEX565(0xCFCFC2), HEX565(0x66D9EF), HEX565(0xA6E22E), HEX565(0xF92672), HEX565(0xE6DB74), HEX565(0xF92672), HEX565(0xFD971F), HEX565(0x49483E), HEX565(0xA6E22E)},
+    {"Solarized",      false, HEX565(0x002B36), HEX565(0x073642), HEX565(0x0E4B59), HEX565(0xEEE8D5), HEX565(0x93A1A1), HEX565(0x586E75), HEX565(0x93A1A1), HEX565(0x268BD2), HEX565(0x859900), HEX565(0xDC322F), HEX565(0xB58900), HEX565(0xDC322F), HEX565(0xCB4B16), HEX565(0x0E4B59), HEX565(0x2AA198)},
+    {"Solarized светлая", true, HEX565(0xFDF6E3), HEX565(0xEEE8D5), HEX565(0xD9D2BC), HEX565(0x073642), HEX565(0x586E75), HEX565(0x93A1A1), HEX565(0x657B83), HEX565(0x268BD2), HEX565(0x859900), HEX565(0xDC322F), HEX565(0xB58900), HEX565(0xDC322F), HEX565(0xCB4B16), HEX565(0xE4DDC8), HEX565(0x268BD2)},
+    {"GitHub светлая", true,  HEX565(0xFFFFFF), HEX565(0xF6F8FA), HEX565(0xD0D7DE), HEX565(0x1F2328), HEX565(0x59636E), HEX565(0x8C959F), HEX565(0x8C959F), HEX565(0x0969DA), HEX565(0x1A7F37), HEX565(0xCF222E), HEX565(0x9A6700), HEX565(0xCF222E), HEX565(0xBC4C00), HEX565(0xEAEEF2), HEX565(0x0969DA)},
+};
+constexpr int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
+Theme theme = THEMES[0];
+uint8_t themeIdx = 0;
+
+// Цвета — из текущей темы (раньше были константами; имена прежние)
+#define C_BG      (theme.bg)
+#define C_CARD    (theme.card)
+#define C_LINE    (theme.line)       // разделители и контуры
+#define C_TEXT    (theme.text)
+#define C_TEXT2   (theme.text2)      // вторичный текст
+#define C_DIM     (theme.dim)        // устаревшие данные
+#define C_CLOUD   (theme.cloud)
+#define C_ACCENT  (theme.accent)
+#define C_GOOD    (theme.good)
+#define C_BAD     (theme.bad)
+#define C_WARN    (theme.warn)
+#define C_HOLIDAY (theme.holiday)    // государственные праздники и выходные
+#define C_OBS     (theme.obs)        // церковные, народные, памятные даты
+#define C_BTN     (theme.btn)
 
 // =====================================================================
 //  Шрифты
@@ -506,6 +531,7 @@ void staleLine(char* out, size_t n, const Section& s, long limit) {
 enum Screen : uint8_t { S_CLOCK, S_NEWYEAR, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_COUNT };
 bool calOpen = false;   // окно календаря открыто поверх экранов (касание часов)
 Screen current = S_CLOCK;
+Screen homeScreen();    // главный экран, а 31 декабря и 1 января — праздничная страница
 
 const char* dayNames[] = {"воскресенье", "понедельник", "вторник", "среда",
                           "четверг", "пятница", "суббота"};
@@ -520,6 +546,7 @@ const char* monthsNom[] = {"Январь", "Февраль", "Март", "Апр
 const char* calDays[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
 
 constexpr int FOOTER_Y = 284;
+constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 30;   // касание: угол 56x48
 
 // Фон и точки навигации внизу
 void drawNavDots() {
@@ -766,7 +793,7 @@ SegDigit digs[6];   // H H M M S S
 uint16_t segOn, segOff;
 
 void clockLayout() {
-    segOn = RGBHEX(SEG_COLOR);
+    segOn = theme.seg;
     segOff = SEG_GHOST ? lerp565(C_BG, segOn, 22) : C_BG;
     uint16_t secOn = C_TEXT2;
     uint16_t secOff = SEG_GHOST ? lerp565(C_BG, secOn, 22) : C_BG;
@@ -964,7 +991,7 @@ void drawOutdoorCard() {
 void drawStatusBar() {
     char buf[96] = "";
     if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
-    txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 456);
+    txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
 }
 
 // Дата под часами: день недели красный в выходные, число — красное в государственный праздник
@@ -999,6 +1026,44 @@ void drawQuoteIcon(int x, int y, uint16_t c, uint16_t bg) {
 }
 
 constexpr int QUOTE_ICON_X = 10, QUOTE_ICON_Y = 10;   // касание в углу 56x56 открывает цитаты
+
+// ---------- Тема оформления: выбор, хранение в EEPROM ----------
+constexpr int EE_SIZE = 16, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1;
+constexpr uint8_t EE_MAGIC = 0xC7;
+
+void clockLayout();
+
+void applyTheme(uint8_t i) {
+    themeIdx = i < THEME_COUNT ? i : 0;
+    theme = THEMES[themeIdx];
+#if !CARDS_FILLED
+    theme.card = theme.bg;                 // карточки — только контуром на фоне
+#endif
+    clockLayout();                         // цвета цифр часов зависят от темы
+}
+
+void loadTheme() {
+    EEPROM.begin(EE_SIZE);
+    applyTheme(EEPROM.read(EE_MAGIC_ADDR) == EE_MAGIC ? EEPROM.read(EE_THEME_ADDR) : 0);
+}
+
+void saveTheme() {
+    EEPROM.write(EE_MAGIC_ADDR, EE_MAGIC);
+    EEPROM.write(EE_THEME_ADDR, themeIdx);
+    EEPROM.commit();
+}
+
+// Шестерёнка: зубцы, колесо и отверстие
+void drawGear(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+    for (int k = 0; k < 8; k++) {
+        float a = k * PI / 4;
+        tft.drawWideLine(cx + r * 0.55f * cosf(a), cy + r * 0.55f * sinf(a),
+                         cx + r * cosf(a), cy + r * sinf(a), r * 0.42f, c, bg);
+    }
+    tft.fillSmoothCircle(cx, cy, r * 3 / 4, c, bg);
+    tft.fillSmoothCircle(cx, cy, r * 3 / 10, bg, c);
+}
+
 
 // Шарик интернета: окружность, меридианы и параллели
 void drawGlobe(int cx, int cy, int r, uint16_t c, uint16_t bg) {
@@ -1040,7 +1105,9 @@ void drawClock(struct tm* t, bool full) {
         drawChrome();
         tft.fillRoundRect(6, 8, 44, 36, 8, C_CARD);                 // кнопка "цитаты"
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_TEXT2, C_CARD);
-        tft.fillRoundRect(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H, 8, C_CARD);   // кнопка "пробив"
+        tft.fillRoundRect(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H, 8, C_CARD);   // кнопка Internet checker
+        tft.fillRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 8, C_CARD);   // кнопка «Настройки»
+        drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
 #if CARDS_FILLED
             tft.fillRoundRect(CARD_X[i], CARD_Y, CARD_W, CARD_H, 10, C_CARD);
@@ -1075,7 +1142,7 @@ void drawClock(struct tm* t, bool full) {
 
     uint32_t prevVer = ver;
     if (needsUpdate(full, ver, lastAge)) {
-        drawNetButton();   // шарик: связь с сервером и итог пробива интернета
+        drawNetButton();   // шарик: связь с сервером и итог Internet checker
         drawBalanceCard();
         drawStatusBar();
 
@@ -1133,7 +1200,6 @@ constexpr int PNL_PAD = 14, PNL_IN = PNL_W - 2 * PNL_PAD;
 constexpr int PNL_BTN_Y = PNL_Y + PNL_H - 50, PNL_BTN_H = 38;
 constexpr int PNL_HOL_Y = PNL_Y + 88;          // начало блока праздника в панели
 
-constexpr uint16_t C_BTN = GREY5(8);
 
 void todayYMD(int& y, int& m, int& d) {
     time_t now = time(nullptr);
@@ -1508,7 +1574,7 @@ void openCalendar() {
 
 void closeCalendar() {
     calOpen = false;
-    current = S_CLOCK;
+    current = homeScreen();
     drawCurrent(true);
 }
 
@@ -1933,7 +1999,7 @@ void openQuotes() {
 
 void closeQuotes() {
     qs.open = false;
-    current = S_CLOCK;
+    current = homeScreen();
     drawCurrent(true);
 }
 
@@ -1952,7 +2018,7 @@ void quotesTouch(int x, int y) {
 }
 
 // =====================================================================
-//  Пробив интернета: окно со списком контрольных точек, открывается шариком
+//  Internet checker: окно со списком контрольных точек, открывается шариком
 //  в правом верхнем углу главного экрана. Проверяет роутер: /api/v1/net
 // =====================================================================
 constexpr int NET_MAX = 8;
@@ -1968,18 +2034,29 @@ struct NetCheck {
 struct NetWin {
     bool open = false;
     bool busy = false;
+    bool qr = false;               // вместо списка показан QR-код Wi-Fi
+    bool speed = false;            // вместо списка — тест скорости со стрелкой
+    bool confirm = false;          // открыт диалог «Перезагрузить сервер?»
+    long uptime = -1;              // аптайм роутера в момент запроса, сек
+    float load = -1;
     int count = 0;
     NetLevel level = NL_UNKNOWN;
     int okCnt = 0;
     long age = -1;                 // возраст результатов на сервере в момент запроса, сек
     unsigned long fetchedAt = 0;
-    char err[48] = "";
+    char err[120] = "";
+    bool info = false;             // err — не ошибка, а сообщение (перезагрузка пошла)
     NetCheck checks[NET_MAX];
 } nw;
 
 constexpr int N_CARD_X = 16, N_CARD_Y = 48, N_CARD_W = W - 32, N_CARD_H = 210;   // 8 строк по 24 px
 constexpr int N_BTN_Y = 264, N_BTN_H = 40;
-constexpr int N_CLOSE_X = 318;
+// Кнопки внизу: «Проверить» | «QR» | «Скорость» | «Перезагрузить» | «Закрыть»
+constexpr int N_CHECK_W = 90;
+constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 42;
+constexpr int N_SP_X = N_QR_X + N_QR_W + 8, N_SP_W = 84;
+constexpr int N_RB_X = N_SP_X + N_SP_W + 8, N_RB_W = 120;
+constexpr int N_CLOSE_X = N_RB_X + N_RB_W + 8;   // до правого края (W - 16)
 
 bool fetchNet(bool force) {
     if (WiFi.status() != WL_CONNECTED) {
@@ -2014,6 +2091,9 @@ bool fetchNet(bool force) {
     nw.okCnt = doc["ok"] | 0;
     nw.age = doc["age"].isNull() ? -1L : doc["age"].as<long>();
     nw.fetchedAt = millis();
+    nw.uptime = doc["host"]["uptime"].isNull() ? -1L : doc["host"]["uptime"].as<long>();
+    nw.load = doc["host"]["load"] | -1.0f;
+    nw.info = false;
     nw.count = 0;
     for (JsonVariantConst c : doc["checks"].as<JsonArrayConst>()) {
         if (nw.count >= NET_MAX) break;
@@ -2031,18 +2111,30 @@ bool fetchNet(bool force) {
     return true;
 }
 
+// «3 дн 4 ч», «5 ч 12 мин», «12 мин»
+void fmtUptime(long s, char* out, size_t n) {
+    long d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60;
+    if (d) snprintf(out, n, "%ld дн %ld ч", d, h);
+    else if (h) snprintf(out, n, "%ld ч %ld мин", h, m);
+    else snprintf(out, n, "%ld мин", m);
+}
+
 void drawNetHeader() {
-    char a[40], ag[32];
-    if (nw.err[0] || nw.age < 0) {
-        a[0] = '\0';
-        ag[0] = '\0';
-    } else {
-        snprintf(a, sizeof(a), "%d из %d", nw.okCnt, nw.count);
+    char a[80], up[80];
+    a[0] = up[0] = '\0';
+    if (!nw.err[0] && nw.age >= 0) {
+        char ag[32];
         fmtAge(nw.age + (long)((millis() - nw.fetchedAt) / 1000), ag, sizeof(ag));
+        snprintf(a, sizeof(a), "%d из %d · %s", nw.okCnt, nw.count, ag);
+    }
+    if (!nw.err[0] && nw.uptime >= 0) {
+        char u[32];
+        fmtUptime(nw.uptime + (long)((millis() - nw.fetchedAt) / 1000), u, sizeof(u));
+        snprintf(up, sizeof(up), "сервер: %s", u);
     }
     drawGlobe(30, 26, 13, netColor(nw.err[0] ? NL_UNKNOWN : nw.level), C_BG);
-    txt(a, W - 16, 6, F_S, netColor(nw.level), C_BG, TR_DATUM, 150);
-    txt(ag, W - 16, 28, F_S, C_TEXT2, C_BG, TR_DATUM, 150);
+    txt(a, W - 16, 4, F_S, netColor(nw.level), C_BG, TR_DATUM, 300);
+    txt(up, W - 16, 25, F_S, C_TEXT2, C_BG, TR_DATUM, 300);
 }
 
 void drawNetBody() {
@@ -2057,7 +2149,7 @@ void drawNetBody() {
         sa.center = true;
         sa.scroll = 0;
         plCount = 0;
-        plWrap(msg, nw.err[0] ? C_WARN : C_TEXT2, F_M, N_CARD_W - 54, 33);
+        plWrap(msg, nw.info ? C_TEXT : (nw.err[0] ? C_WARN : C_TEXT2), F_M, N_CARD_W - 54, 33);
         drawScrollArea();
         return;
     }
@@ -2091,21 +2183,570 @@ void drawNetBody() {
 }
 
 void drawNetButtons() {
-    calButton(16, N_BTN_Y, N_CLOSE_X - 8 - 16, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
+    calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
               C_BTN, nw.busy ? C_TEXT2 : C_TEXT, F_S);
+    calButton(N_QR_X, N_BTN_Y, N_QR_W, N_BTN_H, "QR", C_BTN, C_TEXT, F_S);
+    calButton(N_SP_X, N_BTN_Y, N_SP_W, N_BTN_H, "Скорость", C_BTN, C_TEXT, F_S);
+    calButton(N_RB_X, N_BTN_Y, N_RB_W, N_BTN_H, "Перезагрузить", C_BTN, C_BAD, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+// ---------- QR-код Wi-Fi: телефон подключается, наведя камеру ----------
+// Формат WIFI:T:WPA;S:<сеть>;P:<пароль>;; — спецсимволы \ ; , : " экранируются обратной чертой
+size_t qrEscape(char* out, size_t n, const char* s) {
+    size_t k = 0;
+    for (; *s && k + 2 < n; s++) {
+        if (strchr("\\;,:\"", *s)) out[k++] = '\\';
+        out[k++] = *s;
+    }
+    out[k] = '\0';
+    return k;
+}
+
+void buildWifiQrText(char* out, size_t n) {
+    char ss[80], pw[140];
+    qrEscape(ss, sizeof(ss), QR_WIFI_SSID);
+    qrEscape(pw, sizeof(pw), QR_WIFI_PASS);
+    if (pw[0]) snprintf(out, n, "WIFI:T:WPA;S:%s;P:%s;;", ss, pw);
+    else snprintf(out, n, "WIFI:T:nopass;S:%s;;", ss);
+}
+
+// Наименьшая версия QR, в которую текст влезает в байтовом режиме с коррекцией M.
+// Библиотека сама не проверяет переполнение — поэтому считаем по таблице ёмкости.
+uint8_t qrVersionFor(size_t len) {
+    static const uint8_t capM[] = {14, 26, 42, 62, 84, 106, 122, 152, 180, 213};
+    for (uint8_t v = 1; v <= sizeof(capM); v++)
+        if (len <= capM[v - 1]) return v;
+    return 0;
+}
+
+// Перенос по символам (пароль без пробелов не разбить по словам); UTF-8 не режется
+int wrapChars(const char* s, int maxW, char out[][128], int maxLines, FontId f) {
+    useFont(f);
+    int n = 0;
+    while (*s && n < maxLines) {
+        int len = 0, fit = 0;
+        char buf[128];
+        while (s[len] && len < 120) {
+            int cl = 1;
+            while ((s[len + cl] & 0xC0) == 0x80) cl++;
+            memcpy(buf, s, len + cl);
+            buf[len + cl] = '\0';
+            if (fit && tft.textWidth(buf) > maxW) break;
+            len += cl;
+            fit = len;
+        }
+        snprintf(out[n++], 128, "%.*s", fit, s);
+        s += fit;
+    }
+    if (*s && n > 0 && strlen(out[n - 1]) + 4 < 128) strcat(out[n - 1], "…");
+    return n;
+}
+
+constexpr int QR_BOX = 228;                      // белый квадрат с кодом, px
+constexpr int QR_X = 16, QR_Y = 30;
+
+void drawWifiQr() {
+    tft.fillScreen(C_BG);
+    char text[240];
+    buildWifiQrText(text, sizeof(text));
+    uint8_t ver = qrVersionFor(strlen(text));
+
+    const int tx = QR_X + QR_BOX + 20;           // текст справа от кода
+    txt("Wi-Fi", tx, 30, F_T, C_TEXT);
+    if (!ver) {
+        txt("Слишком длинное имя", tx, 76, F_S, C_WARN);
+        txt("или пароль сети", tx, 100, F_S, C_WARN);
+    } else {
+        QRCode qr;
+        static uint8_t buf[420];                 // хватает до версии 10 (qrcode_getBufferSize(10) = 407)
+        qrcode_initText(&qr, buf, ver, ECC_MEDIUM, text);
+        const int quiet = 2;                     // белая рамка, модулей
+        int scale = QR_BOX / (qr.size + 2 * quiet);
+        int side = scale * (qr.size + 2 * quiet);
+        int ox = QR_X + (QR_BOX - side) / 2, oy = QR_Y + (QR_BOX - side) / 2;
+        tft.fillRoundRect(QR_X, QR_Y, QR_BOX, QR_BOX, 10, 0xFFFF);   // всегда чёрным по белому
+        for (int y = 0; y < qr.size; y++)
+            for (int x = 0; x < qr.size; x++)
+                if (qrcode_getModule(&qr, x, y))
+                    tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, 0x0000);
+    }
+
+    // имя сети и пароль — переносим, если длинные
+    const int tw = W - 16 - tx;
+    char lines[4][128];
+    int y = 76;
+    txt("Сеть", tx, y, F_S, C_TEXT2);
+    y += 24;
+    int n = wrapChars(QR_WIFI_SSID, tw, lines, 2, F_M);
+    for (int i = 0; i < n; i++, y += 30) txt(lines[i], tx, y, F_M, C_TEXT);
+#if QR_SHOW_PASS
+    if (QR_WIFI_PASS[0]) {
+        y += 8;
+        txt("Пароль", tx, y, F_S, C_TEXT2);
+        y += 24;
+        n = wrapChars(QR_WIFI_PASS, tw, lines, min(3, (N_BTN_Y - 10 - y) / 30), F_M);
+        for (int i = 0; i < n; i++, y += 30) txt(lines[i], tx, y, F_M, C_TEXT);
+    }
+#endif
+    if (y <= 206) {                               // подсказка, если осталось место
+        txt("Наведите камеру", tx, 214, F_S, C_TEXT2);
+        txt("телефона на код", tx, 236, F_S, C_TEXT2);
+    }
+
+    calButton(16, N_BTN_Y, N_CLOSE_X - 8 - 16, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
+    calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+// ---------- Скорость: две вкладки ----------
+//  «Быстрый»  — роутер качает файл (Selectel), большой стрелочный прибор 0–100 Мбит/с.
+//  «Speedtest» — Speedtest by Ookla на роутере: прибор поменьше и таблица — пинг, джиттер,
+//                загрузка, отдача, потери, сервер, провайдер.
+
+// Геометрия прибора — своя на каждой вкладке
+struct GaugeGeo { int cx, cy, r, ir, nl, lab; };
+constexpr GaugeGeo GEO_FAST = {CX, 168, 112, 100, 84, 128};
+constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
+constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
+constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
+constexpr unsigned long SPEED_POLL_MS = 400;
+constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
+constexpr int S_TAB_Y = 6, S_TAB_H = 34, S_TAB1_X = 16, S_TAB1_W = 104, S_TAB2_X = 126, S_TAB2_W = 118;
+constexpr int O_PX = 238, O_PW = W - 16 - O_PX;   // таблица Speedtest справа от прибора
+constexpr int O_ROW_Y = 54, O_ROW_H = 29;
+
+GaugeGeo geo = GEO_FAST;
+
+// Анимация стрелки (общая для обеих вкладок, сбрасывается при перерисовке)
+struct GaugeAnim {
+    float shown = 0;              // где стрелка сейчас (плавно догоняет цель)
+    float drawnNeedle = -1;       // значение, с которым стрелка нарисована
+    int arcEnd = G_A0;            // докуда закрашена дуга
+    uint16_t arcColor = 0;
+    char drawnText[16] = "";
+} ga;
+
+// «Быстрый» тест: /api/v1/speed
+struct SpeedState {
+    bool running = false, done = false;
+    float cur = 0, avg = 0, mb = 0, sec = 0;
+    char err[80] = "";
+    unsigned long lastPoll = 0;
+} sp;
+
+// Speedtest by Ookla: /api/v1/ookla
+struct OoklaState {
+    bool running = false, done = false;
+    char phase[12] = "";          // start / ping / download / upload / done
+    float ping = -1, jitter = -1, dl = -1, ul = -1, loss = -1;
+    char server[64] = "";
+    char isp[48] = "";
+    char err[80] = "";
+    unsigned long lastPoll = 0;
+} ookla;
+
+uint8_t speedTab = 0;             // 0 — «Быстрый», 1 — «Speedtest»
+
+// Общий HTTP-запрос к серверу за состоянием теста; start — POST (запустить)
+bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc) {
+    if (WiFi.status() != WL_CONNECTED) {
+        strlcpy(err, "Нет Wi-Fi", errN);
+        return false;
+    }
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.useHTTP10(true);
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
+        strlcpy(err, "Неверный адрес", errN);
+        return false;
+    }
+    http.setUserAgent("DIYClock/" FW_FULL);
+    int code;
+    if (start) {
+        http.addHeader("Content-Type", "application/json");
+        code = http.POST("{}");
+    } else {
+        code = http.GET();
+    }
+    if (code != HTTP_CODE_OK) {
+        if (code == 404 || code == 405) strlcpy(err, "Сервер старый: обновите его", errN);
+        else if (code < 0) strlcpy(err, "Сервер недоступен", errN);
+        else snprintf(err, errN, "Ошибка сервера: HTTP %d", code);
+        http.end();
+        return false;
+    }
+    DeserializationError e = deserializeJson(doc, http.getStream());
+    http.end();
+    return !e;
+}
+
+bool speedRequest(bool start) {
+    JsonDocument doc;
+    if (!speedHttp("/api/v1/speed", start, sp.err, sizeof(sp.err), doc)) {
+        sp.running = false;
+        sp.done = true;
+        return false;
+    }
+    sp.running = doc["running"] | false;
+    sp.done = doc["done"] | false;
+    sp.cur = doc["cur"] | 0.0f;
+    sp.avg = doc["avg"] | 0.0f;
+    sp.mb = doc["mb"] | 0.0f;
+    sp.sec = doc["sec"] | 0.0f;
+    strlcpy(sp.err, doc["err"] | "", sizeof(sp.err));
+    return true;
+}
+
+bool ooklaRequest(bool start) {
+    JsonDocument doc;
+    if (!speedHttp("/api/v1/ookla", start, ookla.err, sizeof(ookla.err), doc)) {
+        ookla.running = false;
+        ookla.done = true;
+        return false;
+    }
+    ookla.running = doc["running"] | false;
+    ookla.done = doc["done"] | false;
+    strlcpy(ookla.phase, doc["phase"] | "", sizeof(ookla.phase));
+    ookla.ping = doc["ping"].isNull() ? -1.0f : doc["ping"].as<float>();
+    ookla.jitter = doc["jitter"].isNull() ? -1.0f : doc["jitter"].as<float>();
+    ookla.dl = doc["dl"].isNull() ? -1.0f : doc["dl"].as<float>();
+    ookla.ul = doc["ul"].isNull() ? -1.0f : doc["ul"].as<float>();
+    ookla.loss = doc["loss"].isNull() ? -1.0f : doc["loss"].as<float>();
+    strlcpy(ookla.server, doc["server"] | "", sizeof(ookla.server));
+    strlcpy(ookla.isp, doc["isp"] | "", sizeof(ookla.isp));
+    strlcpy(ookla.err, doc["err"] | "", sizeof(ookla.err));
+    return true;
+}
+
+// Точка на окружности шкалы: v в Мбит/с, r — радиус
+void gaugePoint(float v, int r, int& x, int& y) {
+    float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
+    x = geo.cx - (int)lroundf(r * sinf(a));
+    y = geo.cy + (int)lroundf(r * cosf(a));
+}
+
+void drawNeedle(float v, uint16_t c) {
+    float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
+    float s = sinf(a), co = cosf(a);
+    int tx = geo.cx - (int)lroundf(geo.nl * s), ty = geo.cy + (int)lroundf(geo.nl * co);
+    int bx = (int)lroundf(6 * co), by = (int)lroundf(6 * s);                    // поперёк стрелки у оси
+    int rx = geo.cx + (int)lroundf(14 * s), ry = geo.cy - (int)lroundf(14 * co);  // хвостик за осью
+    tft.fillTriangle(tx, ty, geo.cx + bx, geo.cy + by, geo.cx - bx, geo.cy - by, c);
+    tft.fillTriangle(rx, ry, geo.cx + bx, geo.cy + by, geo.cx - bx, geo.cy - by, c);
+}
+
+uint16_t speedColor(float v) {              // чем быстрее, тем «зеленее»
+    if (v < 10) return C_BAD;
+    if (v < 40) return C_WARN;
+    return C_GOOD;
+}
+
+int gaugeTextY() { return geo.cy + geo.r * 27 / 100; }
+int gaugeUnitY() { return geo.cy + geo.r * 62 / 100; }
+
+void drawGaugeUnit(const char* unit) {
+    txt(unit, geo.cx, gaugeUnitY(), F_S, C_TEXT2, C_BG, TC_DATUM, geo.r * 2 - 20);
+}
+
+void drawGaugeFace(const char* unit) {
+    tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, G_A0, G_A0 + G_SWEEP, C_LINE, C_BG, true);
+    for (int i = 0; i <= 20; i++) {                 // риски: каждые 5 Мбит/с, крупные — каждые 10
+        float v = G_MAX * i / 20;
+        int x0, y0, x1, y1;
+        gaugePoint(v, geo.ir - ((i % 2) ? 8 : 12), x0, y0);
+        gaugePoint(v, geo.ir - 3, x1, y1);
+        tft.drawWideLine(x0, y0, x1, y1, (i % 2) ? 1.5f : 2.5f, (i % 2) ? C_DIM : C_TEXT2, C_BG);
+    }
+    for (int v = 0; v <= 100; v += 20) {            // подписи снаружи дуги
+        int x, y;
+        gaugePoint(v, geo.lab, x, y);
+        char b[8];
+        snprintf(b, sizeof(b), "%d", v);
+        useFont(F_S);
+        txt(b, x, y - tft.fontHeight() / 2, F_S, C_TEXT2, C_BG, TC_DATUM);
+    }
+    drawGaugeUnit(unit);
+    ga.arcEnd = G_A0;
+    ga.arcColor = 0;
+    ga.drawnNeedle = -1;
+    ga.drawnText[0] = '\0';
+}
+
+// Кадр анимации: стрелка плавно догоняет target, дуга закрашивается за ней
+void gaugeAnimate(float target) {
+    ga.shown += (target - ga.shown) * 0.12f;          // пружинка без перелёта
+    if (fabsf(target - ga.shown) < 0.05f) ga.shown = target;
+    if (fabsf(ga.shown - ga.drawnNeedle) < 0.05f) return;
+
+    int end = G_A0 + (int)lroundf(G_SWEEP * constrain(ga.shown, 0.0f, G_MAX) / G_MAX);
+    uint16_t col = speedColor(ga.shown);
+    if (end < ga.arcEnd) tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, end, ga.arcEnd, C_LINE, C_BG, false);
+    if (col != ga.arcColor && end > G_A0) {           // цвет сменился — перекрасить всю закрашенную часть
+        tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, G_A0, end, col, C_BG, false);
+    } else if (end > ga.arcEnd) {
+        tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, ga.arcEnd, end, col, C_BG, false);
+    }
+    ga.arcEnd = end;
+    ga.arcColor = col;
+
+    if (ga.drawnNeedle >= 0) drawNeedle(ga.drawnNeedle, C_BG);   // стереть старую стрелку
+
+    char t[16];
+    fmtNum(t, sizeof(t), ga.shown, ga.shown < 100 ? 1 : 0);
+    if (strcmp(t, ga.drawnText)) {
+        strlcpy(ga.drawnText, t, sizeof(ga.drawnText));
+        txt(t, geo.cx, gaugeTextY(), F_T, C_TEXT, C_BG, TC_DATUM, geo.r + 8);
+    }
+    drawNeedle(ga.shown, C_OBS);
+    tft.fillSmoothCircle(geo.cx, geo.cy, 10, C_TEXT2, C_BG);
+    tft.fillSmoothCircle(geo.cx, geo.cy, 4, C_BG, C_TEXT2);
+    ga.drawnNeedle = ga.shown;
+}
+
+// ---------- шапка: вкладки и строка состояния ----------
+void drawSpeedTabs() {
+    calButton(S_TAB1_X, S_TAB_Y, S_TAB1_W, S_TAB_H, "Быстрый",
+              speedTab == 0 ? C_ACCENT : C_BTN, speedTab == 0 ? C_BG : C_TEXT, F_S);
+    calButton(S_TAB2_X, S_TAB_Y, S_TAB2_W, S_TAB_H, "Speedtest",
+              speedTab == 1 ? C_ACCENT : C_BTN, speedTab == 1 ? C_BG : C_TEXT, F_S);
+}
+
+const char* ooklaPhaseText() {
+    if (!strcmp(ookla.phase, "ping")) return "Пинг…";
+    if (!strcmp(ookla.phase, "download")) return "Загрузка…";
+    if (!strcmp(ookla.phase, "upload")) return "Отдача…";
+    if (!strcmp(ookla.phase, "done")) return "Готово";
+    return "Подключаюсь…";
+}
+
+void drawSpeedStatus() {
+    char b[96] = "";
+    const char* err = speedTab ? ookla.err : sp.err;
+    if (err[0]) {
+        snprintf(b, sizeof(b), "%s", err);
+    } else if (!(speedTab ? (ookla.running || ookla.done) : (sp.running || sp.done))) {
+        snprintf(b, sizeof(b), "Нажмите «Старт»");
+    } else if (speedTab == 0) {
+        if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
+        else if (sp.done) {
+            char a[16], t[16];
+            fmtNum(a, sizeof(a), sp.mb, 0);
+            fmtNum(t, sizeof(t), sp.sec, 1);
+            snprintf(b, sizeof(b), "%s МБ за %s с", a, t);
+        }
+    } else if (ookla.running || ookla.done) {
+        snprintf(b, sizeof(b), "%s", ooklaPhaseText());
+    }
+    txt(b, W - 16, 14, F_S, err[0] ? C_WARN : C_TEXT2, C_BG, TR_DATUM, W - 16 - (S_TAB2_X + S_TAB2_W) - 8);
+}
+
+void drawSpeedButtons() {
+    bool run = speedTab ? ookla.running : sp.running;
+    bool was = speedTab ? ookla.done : sp.done;
+    calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
+    if (run) calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, "Идёт тест…", C_BTN, C_TEXT2, F_S);
+    else calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, was ? "Ещё раз" : "▶ Старт",
+                   was ? C_BTN : C_GOOD, was ? C_TEXT : C_BG, F_S);
+    calButton(S_CLOSE_X, N_BTN_Y, W - 16 - S_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+// ---------- таблица Speedtest ----------
+void ooklaRow(int i, const char* label, const char* val, bool active) {
+    int y = O_ROW_Y + i * O_ROW_H;
+    useFont(F_S);
+    int lw = tft.textWidth(label);
+    txt(label, O_PX, y, F_S, active ? C_ACCENT : C_TEXT2, C_BG);
+    // значение справа; длинное (сервер, провайдер) обрезаем, чтобы не наехало на подпись
+    char v[64];
+    strlcpy(v, val, sizeof(v));
+    int maxW = O_PW - lw - 10;
+    while (v[0] && tft.textWidth(v) > maxW) {
+        int l = strlen(v) - 1;
+        while (l > 0 && (v[l] & 0xC0) == 0x80) l--;
+        v[l] = '\0';
+    }
+    txt(v, O_PX + O_PW, y, F_S, active ? C_ACCENT : C_TEXT, C_BG, TR_DATUM, maxW);
+}
+
+void fmtOpt(char* out, size_t n, float v, int dec, const char* unit) {
+    if (v < 0) {
+        strlcpy(out, "—", n);
+        return;
+    }
+    char t[16];
+    fmtNum(t, sizeof(t), v, dec);
+    snprintf(out, n, "%s %s", t, unit);
+}
+
+void drawOoklaTable() {
+    char b[32];
+    bool ph = !strcmp(ookla.phase, "ping"), pd = !strcmp(ookla.phase, "download"), pu = !strcmp(ookla.phase, "upload");
+    fmtOpt(b, sizeof(b), ookla.ping, 1, "мс");     ooklaRow(0, "Пинг", b, ph);
+    fmtOpt(b, sizeof(b), ookla.jitter, 1, "мс");   ooklaRow(1, "Джиттер", b, ph);
+    fmtOpt(b, sizeof(b), ookla.dl, 1, "Мбит/с");   ooklaRow(2, "Загрузка", b, pd);
+    fmtOpt(b, sizeof(b), ookla.ul, 1, "Мбит/с");   ooklaRow(3, "Отдача", b, pu);
+    fmtOpt(b, sizeof(b), ookla.loss, 1, "%");      ooklaRow(4, "Потери", b, false);
+    ooklaRow(5, "Сервер", ookla.server[0] ? ookla.server : "—", false);
+    ooklaRow(6, "Провайдер", ookla.isp[0] ? ookla.isp : "—", false);
+}
+
+// Что показывает стрелка на вкладке Speedtest и подпись под числом
+float ooklaGaugeValue() {
+    if (!strcmp(ookla.phase, "upload")) return max(0.0f, ookla.ul);
+    if (!strcmp(ookla.phase, "download") || !strcmp(ookla.phase, "done")) return max(0.0f, ookla.dl);
+    return 0;
+}
+const char* ooklaUnit() {
+    if (!strcmp(ookla.phase, "upload")) return "отдача, Мбит/с";
+    if (!strcmp(ookla.phase, "download") || !strcmp(ookla.phase, "done")) return "загрузка, Мбит/с";
+    return "Мбит/с";
+}
+
+void drawSpeedScreen() {
+    tft.fillScreen(C_BG);
+    geo = speedTab ? GEO_OOKLA : GEO_FAST;
+    drawSpeedTabs();
+    drawGaugeFace(speedTab ? ooklaUnit() : "Мбит/с");
+    if (speedTab) drawOoklaTable();
+    drawSpeedStatus();
+    drawSpeedButtons();
+}
+
+void speedFrame() {
+    if (speedTab == 0) {
+        bool was = sp.running;
+        if (sp.running && millis() - sp.lastPoll >= SPEED_POLL_MS) {
+            sp.lastPoll = millis();
+            speedRequest(false);
+            drawSpeedStatus();
+            if (was != sp.running) drawSpeedButtons();
+        }
+        gaugeAnimate(sp.running ? sp.cur : sp.avg);
+    } else {
+        bool was = ookla.running;
+        if (ookla.running && millis() - ookla.lastPoll >= SPEED_POLL_MS) {
+            char before[12];
+            strlcpy(before, ookla.phase, sizeof(before));
+            ookla.lastPoll = millis();
+            ooklaRequest(false);
+            drawSpeedStatus();
+            drawOoklaTable();
+            if (strcmp(before, ookla.phase)) {           // новая фаза: подпись и стрелка с нуля для отдачи
+                drawGaugeUnit(ooklaUnit());
+                if (!strcmp(ookla.phase, "upload")) ga.shown = 0;
+            }
+            if (was != ookla.running) drawSpeedButtons();
+        }
+        gaugeAnimate(ooklaGaugeValue());
+    }
+}
+
+void speedStart() {
+    if (speedTab == 0) {
+        sp.err[0] = '\0';
+        sp.cur = sp.avg = sp.mb = sp.sec = 0;
+        sp.running = true;
+        sp.done = false;
+        speedRequest(true);
+        sp.lastPoll = millis();
+    } else {
+        ookla = OoklaState();
+        ookla.running = true;
+        ooklaRequest(true);
+        ookla.lastPoll = millis();
+        drawOoklaTable();
+        drawGaugeUnit(ooklaUnit());
+    }
+    drawSpeedStatus();
+    drawSpeedButtons();
+}
+
+// Переключение вкладки — только показать её; тест запускается кнопкой «Старт»
+void speedTabSelect(uint8_t tab) {
+    speedTab = tab;
+    ga.shown = 0;
+    drawCurrent(true);
+}
+
+// ---------- перезагрузка сервера: только через диалог подтверждения ----------
+constexpr int D_X = 50, D_Y = 64, D_W = W - 100, D_H = 180;
+constexpr int D_BTN_Y = D_Y + D_H - 58, D_BTN_H = 42;
+constexpr int D_CANCEL_X = D_X + 18, D_OK_X = D_X + D_W / 2 + 6, D_BTN_W = D_W / 2 - 24;
+
+// Диалог подтверждения: заголовок, две строки пояснения, «Отмена» / «Перезагрузить»
+void drawConfirmDialog(const char* title, const char* l1, const char* l2) {
+    tft.fillRoundRect(D_X - 3, D_Y - 3, D_W + 6, D_H + 6, 16, C_BG);      // тень-рамка
+    tft.fillRoundRect(D_X, D_Y, D_W, D_H, 14, C_CARD);
+    tft.drawRoundRect(D_X, D_Y, D_W, D_H, 14, C_LINE);
+    txt(title, D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt(l1, D_X + D_W / 2, D_Y + 58, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    txt(l2, D_X + D_W / 2, D_Y + 80, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    calButton(D_CANCEL_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Отмена", C_BTN, C_TEXT, F_S);
+    calButton(D_OK_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Перезагрузить", C_BAD, C_BG, F_S);
+}
+
+bool dialogOkHit(int x, int y) {
+    return y >= D_BTN_Y - 6 && y < D_BTN_Y + D_BTN_H + 6 && x >= D_OK_X - 4 && x < D_OK_X + D_BTN_W + 4;
+}
+
+void drawRebootDialog() {
+    drawConfirmDialog("Перезагрузить сервер?", "Интернет и часы пропадут", "примерно на 1–2 минуты.");
+}
+
+bool postReboot() {
+    if (!REBOOT_TOKEN[0]) {
+        strlcpy(nw.err, "Перезагрузка не настроена: задайте REBOOT_TOKEN в secrets.h и server.conf", sizeof(nw.err));
+        return false;
+    }
+    if (WiFi.status() != WL_CONNECTED) {
+        strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
+        return false;
+    }
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/reboot")) {
+        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
+        return false;
+    }
+    http.setUserAgent("DIYClock/" FW_FULL);
+    http.addHeader("X-Token", REBOOT_TOKEN);
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST("{}");
+    http.end();
+    if (code == HTTP_CODE_OK) {
+        strlcpy(nw.err, "Сервер перезагружается. Связь вернётся через 1–2 минуты.", sizeof(nw.err));
+        nw.info = true;
+        return true;
+    }
+    if (code == 403) strlcpy(nw.err, "Сервер отказал: проверьте REBOOT_TOKEN", sizeof(nw.err));
+    else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
+    else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
+    else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
+    return false;
 }
 
 void drawNet(bool full) {
     static unsigned long lastHdr = 0;
+    if (nw.qr) {
+        if (full) drawWifiQr();
+        return;
+    }
+    if (nw.speed) {
+        if (full) drawSpeedScreen();
+        speedFrame();
+        return;
+    }
     if (full) {
         tft.fillScreen(C_BG);
-        txt("Пробив интернета", 54, 8, F_T, C_TEXT);
+        txt("Internet checker", 54, 10, F_M, C_TEXT);
         drawNetHeader();
         drawNetBody();
         drawNetButtons();
+        if (nw.confirm) drawRebootDialog();
         lastHdr = millis();
-    } else if (millis() - lastHdr > AGE_REDRAW_MS) {   // «N мин назад» идёт само
+    } else if (!nw.confirm && millis() - lastHdr > AGE_REDRAW_MS) {   // «N мин назад» идёт само
         lastHdr = millis();
         drawNetHeader();
     }
@@ -2123,20 +2764,196 @@ void netRecheck() {
 
 void openNet() {
     nw.open = true;
+    nw.qr = false;
+    nw.speed = false;
+    nw.confirm = false;
     fetchNet(false);
     drawCurrent(true);
 }
 
 void closeNet() {
     nw.open = false;
-    current = S_CLOCK;
+    current = homeScreen();
     drawCurrent(true);
 }
 
 void netTouch(int x, int y) {
+    if (nw.speed) {                                // скорость: вкладки сверху; Назад / Ещё раз / Закрыть
+        if (y < S_TAB_Y + S_TAB_H + 6) {
+            if (x < S_TAB2_X - 3 && speedTab != 0) speedTabSelect(0);
+            else if (x >= S_TAB2_X - 3 && x < S_TAB2_X + S_TAB2_W + 6 && speedTab != 1) speedTabSelect(1);
+            return;
+        }
+        if (y < N_BTN_Y - 6) return;
+        if (x >= S_CLOSE_X) return closeNet();
+        if (x >= S_AGAIN_X - 4) {
+            bool run = speedTab ? ookla.running : sp.running;
+            if (!run) {
+                ga.shown = 0;
+                speedStart();
+            }
+            return;
+        }
+        nw.speed = false;
+        drawCurrent(true);
+        return;
+    }
+    if (nw.qr) {                                   // в окне QR: «Закрыть» или назад к списку
+        if (y >= N_BTN_Y - 6 && x >= N_CLOSE_X) return closeNet();
+        nw.qr = false;
+        drawCurrent(true);
+        return;
+    }
+    if (nw.confirm) {                              // диалог: «Перезагрузить» или что угодно — отмена
+        nw.confirm = false;
+        if (dialogOkHit(x, y)) {
+            postReboot();
+            nw.count = 0;                          // список устарел — вместо него сообщение
+        }
+        drawCurrent(true);
+        return;
+    }
     if (y < N_BTN_Y - 6) return;
     if (x >= N_CLOSE_X) return closeNet();
+    if (x >= N_RB_X - 4) {
+        nw.confirm = true;
+        drawRebootDialog();
+        return;
+    }
+    if (x >= N_SP_X - 4) {
+        nw.speed = true;                           // открыли «Скорость» — тест запускается кнопкой «Старт»
+        ga.shown = 0;
+        drawCurrent(true);
+        return;
+    }
+    if (x >= N_QR_X - 4) {
+        nw.qr = true;
+        drawCurrent(true);
+        return;
+    }
     netRecheck();
+}
+
+// =====================================================================
+//  Настройки: тема оформления, состояние микроконтроллера, его перезагрузка.
+//  Открываются шестерёнкой в правом нижнем углу главного экрана.
+// =====================================================================
+struct SetWin {
+    bool open = false;
+    bool confirm = false;             // диалог «Перезагрузить часы?»
+    unsigned long lastInfo = 0;
+} st;
+
+constexpr int ST_SW_Y = 70, ST_SW_W = 52, ST_SW_H = 42, ST_SW_GAP = 4;    // образцы тем
+constexpr int ST_INFO_Y = 124, ST_INFO_H = 26, ST_COL_W = 216;            // таблица состояния
+constexpr int ST_CLOSE_X = 318;
+
+void drawThemeSwatch(int i) {
+    const Theme& t = THEMES[i];
+    int x = 16 + i * (ST_SW_W + ST_SW_GAP), y = ST_SW_Y;
+    tft.fillRoundRect(x - 3, y - 3, ST_SW_W + 6, ST_SW_H + 6, 9, i == themeIdx ? C_ACCENT : C_BG);   // рамка выбранной
+    tft.fillRoundRect(x, y, ST_SW_W, ST_SW_H, 7, t.bg);
+    tft.fillRoundRect(x + 6, y + 6, ST_SW_W - 12, 12, 4, t.card);          // «карточка»
+    tft.fillRect(x + 10, y + 10, 18, 4, t.text);                          // «текст»
+    tft.fillSmoothCircle(x + 14, y + 29, 5, t.accent, t.bg);              // акцент, хорошо, плохо
+    tft.fillSmoothCircle(x + 26, y + 29, 5, t.good, t.bg);
+    tft.fillSmoothCircle(x + 38, y + 29, 5, t.bad, t.bg);
+    if (!t.light) tft.drawRoundRect(x, y, ST_SW_W, ST_SW_H, 7, C_LINE);  // тёмные образцы не сливались с фоном
+}
+
+void infoCell(int col, int row, const char* label, const char* val) {
+    int x = 16 + col * (ST_COL_W + 16), y = ST_INFO_Y + row * ST_INFO_H;
+    txt(label, x, y, F_S, C_TEXT2, C_BG);
+    txt(val, x + ST_COL_W, y, F_S, C_TEXT, C_BG, TR_DATUM, 110);
+}
+
+void drawSettingsInfo() {
+    char b[48];
+    snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getFreeHeap() / 1024));
+    infoCell(0, 0, "Свободно RAM", b);
+    snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getMaxFreeBlockSize() / 1024));
+    infoCell(0, 1, "Крупнейший блок", b);
+    snprintf(b, sizeof(b), "%u %%", (unsigned)ESP.getHeapFragmentation());
+    infoCell(0, 2, "Фрагментация", b);
+    infoCell(0, 3, "Темп. чипа", "нет датчика");          // у ESP8266 внутреннего датчика нет
+    snprintf(b, sizeof(b), "%u МГц", (unsigned)ESP.getCpuFreqMHz());
+    infoCell(0, 4, "Процессор", b);
+
+    if (WiFi.status() == WL_CONNECTED) snprintf(b, sizeof(b), "%d дБм", (int)WiFi.RSSI());
+    else strlcpy(b, "нет связи", sizeof(b));
+    infoCell(1, 0, "Wi-Fi", b);
+    infoCell(1, 1, "IP", WiFi.localIP().toString().c_str());
+    char up[32];
+    fmtUptime((long)(millis() / 1000), up, sizeof(up));
+    infoCell(1, 2, "Работают", up);
+    infoCell(1, 3, "Прошивка", FW_FULL);
+    static const char* const RST[] = {"питание", "сторож (аппар.)", "сбой", "сторож (прогр.)",
+                                      "перезагрузка", "сон", "кнопка RST"};
+    uint32_t r = ESP.getResetInfoPtr()->reason;
+    infoCell(1, 4, "Старт", r < 7 ? RST[r] : "?");
+}
+
+void drawSettingsButtons() {
+    calButton(16, N_BTN_Y, ST_CLOSE_X - 8 - 16, N_BTN_H, "Перезагрузить часы", C_BTN, C_BAD, F_S);
+    calButton(ST_CLOSE_X, N_BTN_Y, W - 16 - ST_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+void drawSettings(bool full) {
+    if (full) {
+        tft.fillScreen(C_BG);
+        drawGear(30, 26, 13, C_ACCENT, C_BG);
+        txt("Настройки", 54, 10, F_M, C_TEXT);
+        char b[64];
+        snprintf(b, sizeof(b), "Тема: %s", THEMES[themeIdx].name);
+        txt(b, 16, 44, F_S, C_TEXT2, C_BG);
+        for (int i = 0; i < THEME_COUNT; i++) drawThemeSwatch(i);
+        drawSettingsInfo();
+        drawSettingsButtons();
+        if (st.confirm) drawConfirmDialog("Перезагрузить часы?", "Экран погаснет", "на несколько секунд.");
+        st.lastInfo = millis();
+    } else if (!st.confirm && millis() - st.lastInfo > 2000) {   // RAM, Wi-Fi, время работы — живые
+        st.lastInfo = millis();
+        drawSettingsInfo();
+    }
+}
+
+void openSettings() {
+    st.open = true;
+    st.confirm = false;
+    drawCurrent(true);
+}
+
+void closeSettings() {
+    st.open = false;
+    current = homeScreen();
+    drawCurrent(true);
+}
+
+void settingsTouch(int x, int y) {
+    if (st.confirm) {                         // диалог: «Перезагрузить» или что угодно — отмена
+        st.confirm = false;
+        if (dialogOkHit(x, y)) {
+            tft.fillScreen(C_BG);
+            txt("Перезагружаюсь…", CX, H / 2 - 12, F_M, C_TEXT, C_BG, TC_DATUM);
+            delay(300);
+            ESP.restart();
+        }
+        drawCurrent(true);
+        return;
+    }
+    if (y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6) {   // образцы тем
+        int i = (x - 16 + ST_SW_GAP / 2) / (ST_SW_W + ST_SW_GAP);
+        if (x >= 14 && i >= 0 && i < THEME_COUNT && i != themeIdx) {
+            applyTheme(i);
+            saveTheme();
+            drawCurrent(true);
+        }
+        return;
+    }
+    if (y < N_BTN_Y - 6) return;
+    if (x >= ST_CLOSE_X) return closeSettings();
+    st.confirm = true;
+    drawConfirmDialog("Перезагрузить часы?", "Экран погаснет", "на несколько секунд.");
 }
 
 // =====================================================================
@@ -2144,6 +2961,8 @@ void netTouch(int x, int y) {
 // =====================================================================
 constexpr uint16_t NY_TOP = RGB(12, 20, 64), NY_BOTTOM = RGB(70, 16, 90);
 constexpr uint16_t NY_GOLD = RGB(255, 200, 60), NY_SNOW = RGB(235, 240, 255);
+// Небо всегда тёмное — текст светлый при любой теме
+constexpr uint16_t NY_TEXT = 0xFFFF, NY_TEXT2 = GREY5(20), NY_DIM = GREY5(11);
 constexpr int NY_TREE_X = 390;
 
 uint16_t nyBg(int y) { return lerp565(NY_TOP, NY_BOTTOM, constrain(y, 0, H - 1) * 256 / (H - 1)); }
@@ -2222,7 +3041,292 @@ void nyCountdown(time_t now, long& days, long& secs, int& year, float& progress,
     progress = (float)(now - start) / (float)(target - start);
 }
 
+// ---------------------------------------------------------------------
+//  Праздничная страница 31 декабря и 1 января: салют, ёлка с подарками, падающий снег.
+//  Рисуем прямо на экран без буфера: частица стирается восстановлением градиента неба,
+//  а в «занятых» местах (текст, ёлка, подарки, сугроб) не рисуется вовсе — салют и снег
+//  как бы проходят за ними.
+// ---------------------------------------------------------------------
+int festiveMode() {          // 0 — обычный отсчёт, 1 — «31 декабря», 2 — «1 января»
+#if NY_FESTIVE_TEST
+    return NY_FESTIVE_TEST;
+#else
+    time_t now = time(nullptr);
+    struct tm t = *localtime(&now);
+    if (t.tm_mon == 11 && t.tm_mday == 31) return 1;
+    if (t.tm_mon == 0 && t.tm_mday == 1) return 2;
+    return 0;
+#endif
+}
+
+constexpr int FS_TEXT_Y = 140;                  // текст и цифры — левая нижняя часть
+constexpr int FS_TEXT_X1 = 300;
+constexpr int GIFT_Y = 290;                     // низ подарков (на сугробе)
+
+struct Gift { int16_t x, w, h; uint16_t box, ribbon; };
+const Gift GIFTS[] = {
+    {318, 34, 28, RGB(220, 40, 60), RGB(255, 210, 80)},
+    {356, 24, 20, RGB(60, 140, 255), RGB(255, 255, 255)},
+    {414, 30, 34, RGB(150, 70, 220), RGB(120, 255, 160)},
+    {450, 22, 18, RGB(255, 170, 40), RGB(220, 40, 60)},
+};
+
+// Можно ли рисовать частицу в этой точке (не текст, не ёлка, не подарки, не сугроб)
+bool festiveFree(int x, int y) {
+    if (x < 0 || x >= W || y < 0 || y >= H) return false;
+    if (x < FS_TEXT_X1 && y >= FS_TEXT_Y) return false;                 // текст и отсчёт
+    if (y >= 300) return false;                                         // точки навигации
+    // ёлка: три яруса-треугольника и звезда
+    struct Tier { int apex, base, hw; } tiers[] = {{46, 112, 42}, {80, 176, 62}, {126, 244, 84}};
+    for (auto& t : tiers)
+        if (y >= t.apex && y <= t.base && abs(x - NY_TREE_X) <= t.hw * (y - t.apex) / (t.base - t.apex) + 2) return false;
+    if (abs(x - NY_TREE_X) <= 18 && y >= 18 && y <= 54) return false;  // звезда
+    if (abs(x - NY_TREE_X) <= 12 && y >= 236) return false;            // ствол
+    long dx = x - NY_TREE_X, dy = y - 288;                              // сугроб
+    if (dx * dx * 18 * 18 + dy * dy * 98 * 98 <= 98L * 98 * 18 * 18) return false;
+    for (const auto& g : GIFTS)
+        if (x >= g.x - 4 && x <= g.x + g.w + 4 && y >= GIFT_Y - g.h - 10 && y <= GIFT_Y) return false;
+    return true;
+}
+
+void drawGift(const Gift& g) {
+    int y = GIFT_Y - g.h;
+    tft.fillRoundRect(g.x, y, g.w, g.h, 3, g.box);
+    tft.fillRect(g.x + g.w / 2 - 2, y, 4, g.h, g.ribbon);              // лента вертикально
+    tft.fillRect(g.x, y + g.h / 2 - 2, g.w, 4, g.ribbon);              // и горизонтально
+    tft.fillTriangle(g.x + g.w / 2, y, g.x + g.w / 2 - 8, y - 7, g.x + g.w / 2 - 6, y + 1, g.ribbon);   // бант
+    tft.fillTriangle(g.x + g.w / 2, y, g.x + g.w / 2 + 8, y - 7, g.x + g.w / 2 + 6, y + 1, g.ribbon);
+    tft.fillCircle(g.x + g.w / 2, y, 2, g.ribbon);
+}
+
+// ---------- салют ----------
+constexpr int FW_SPARKS = 96, FW_ROCKETS = 3;
+struct Spark { float x, y, vx, vy; int16_t px, py; uint8_t life, max, sz; uint16_t col; bool on; };
+struct Rocket { float x, y, vy; int16_t px, py; int16_t burstY; uint16_t col; bool on; };
+Spark sparks[FW_SPARKS];
+Rocket rockets[FW_ROCKETS];
+const uint16_t FW_COLORS[] = {RGB(255, 80, 80), RGB(255, 210, 70), RGB(90, 200, 255), RGB(255, 120, 230),
+                              RGB(130, 255, 150), RGB(255, 255, 255), RGB(255, 150, 60)};
+
+// ---------- снег ----------
+constexpr int SNOW_N = 46;
+struct Snow { float x, y, vy, drift; int16_t px, py; uint8_t s; };
+Snow snow[SNOW_N];
+
+void dotErase(int x, int y, int s) {
+    for (int yy = y; yy < y + s; yy++)
+        for (int xx = x; xx < x + s; xx++)
+            if (festiveFree(xx, yy)) tft.drawPixel(xx, yy, nyBg(yy));
+}
+
+void dotDraw(int x, int y, int s, uint16_t c) {
+    for (int yy = y; yy < y + s; yy++)
+        for (int xx = x; xx < x + s; xx++)
+            if (festiveFree(xx, yy)) tft.drawPixel(xx, yy, c);
+}
+
+void launchRocket(Rocket& r) {
+    r.x = random(40, 280);
+    r.y = FS_TEXT_Y - 4;
+    r.vy = -(2.6f + random(0, 100) / 100.0f);
+    r.burstY = random(36, 96);
+    r.col = FW_COLORS[random(sizeof(FW_COLORS) / sizeof(FW_COLORS[0]))];
+    r.px = r.py = -1;
+    r.on = true;
+}
+
+void burst(const Rocket& r) {
+    int n = 0;
+    uint16_t col2 = FW_COLORS[random(sizeof(FW_COLORS) / sizeof(FW_COLORS[0]))];   // второй цвет — пёстрый салют
+    for (auto& s : sparks) {
+        if (s.on) continue;
+        float a = random(0, 628) / 100.0f, v = 1.3f + random(0, 190) / 100.0f;
+        s.x = r.x;
+        s.y = r.y;
+        s.vx = cosf(a) * v;
+        s.vy = sinf(a) * v;
+        s.max = s.life = 30 + random(0, 18);
+        s.col = (n % 3) ? r.col : col2;
+        s.px = s.py = -1;
+        s.on = true;
+        if (++n >= 32) break;
+    }
+}
+
+void festiveInitParticles() {
+    for (auto& s : sparks) s.on = false;
+    for (auto& r : rockets) r.on = false;
+    for (auto& f : snow) {
+        f.x = random(0, W);
+        f.y = random(0, H);
+        f.vy = 0.4f + random(0, 70) / 100.0f;
+        f.drift = random(-30, 31) / 100.0f;
+        f.s = random(0, 3) ? 2 : 3;
+        f.px = f.py = -1;
+    }
+}
+
+void festiveFrame() {
+    static unsigned long nextRocket = 0;
+    // ракеты: взлетают со следом и взрываются на своей высоте
+    if (millis() >= nextRocket) {
+        for (auto& r : rockets)
+            if (!r.on) {
+                launchRocket(r);
+                break;
+            }
+        nextRocket = millis() + random(400, 1100);
+    }
+    for (auto& r : rockets) {
+        if (!r.on) continue;
+        if (r.px >= 0) dotErase(r.px, r.py, 2);
+        r.y += r.vy;
+        if (r.y <= r.burstY) {
+            r.on = false;
+            burst(r);
+            continue;
+        }
+        r.px = (int)r.x;
+        r.py = (int)r.y;
+        dotDraw(r.px, r.py, 2, RGB(255, 230, 180));
+    }
+    // искры: летят, тормозят, падают и гаснут к цвету неба
+    for (auto& s : sparks) {
+        if (!s.on) continue;
+        if (s.px >= 0) dotErase(s.px, s.py, s.sz);
+        if (!s.life--) {
+            s.on = false;
+            continue;
+        }
+        s.vx *= 0.97f;
+        s.vy = s.vy * 0.97f + 0.05f;
+        s.x += s.vx;
+        s.y += s.vy;
+        s.px = (int)s.x;
+        s.py = (int)s.y;
+        int k = s.life * 256 / s.max;
+        s.sz = k > 150 ? 3 : 2;                      // свежие искры крупнее
+        uint16_t c = lerp565(nyBg(s.py), (k > 200 && random(3) == 0) ? 0xFFFF : s.col, k);   // искорки мерцают
+        dotDraw(s.px, s.py, s.sz, c);
+    }
+    // снег: падает с покачиванием, за текстом и ёлкой «прячется»
+    for (auto& f : snow) {
+        if (f.px >= 0) dotErase(f.px, f.py, f.s);
+        f.y += f.vy;
+        f.x += f.drift + sinf((f.y + f.x) * 0.05f) * 0.3f;
+        if (f.y >= H || f.x < 0 || f.x >= W) {
+            f.y = 0;
+            f.x = random(0, W);
+        }
+        f.px = (int)f.x;
+        f.py = (int)f.y;
+        dotDraw(f.px, f.py, f.s, NY_SNOW);
+    }
+}
+
+SegDigit fsDigs[6];
+
+void festiveDigits(const char* s, int x, int y, int w, int h, int t, int gap, bool full) {
+    int n = strlen(s);
+    uint16_t off = lerp565(nyBg(y + h / 2), NY_GOLD, 36);
+    for (int i = 0, d = 0; i < n && d < 6; i++) {
+        if (s[i] == ':') {
+            if (full) {
+                tft.fillRect(x, y + h * 3 / 10 - t / 2, t, t, NY_GOLD);
+                tft.fillRect(x, y + h * 7 / 10 - t / 2, t, t, NY_GOLD);
+            }
+            x += t + gap;
+            continue;
+        }
+        SegDigit& g = fsDigs[d++];
+        uint8_t m = SEG_MASK[s[i] - '0'];
+        if (full) {
+            g.x = x;
+            g.y = y;
+            g.w = w;
+            g.h = h;
+            g.t = t;
+            g.stagger = 25;
+            g.dur = 110;
+            g.on = NY_GOLD;
+            g.off = off;
+            segDrawAll(g, m);
+        } else {
+            segSet(g, m);
+        }
+        segUpdate(g);
+        x += w + gap;
+    }
+}
+
+void drawFestive(bool full) {
+    static unsigned long lastFrame = 0, lastTwinkle = 0;
+    static int shownMode = -1;
+    int mode = festiveMode();
+    time_t now = time(nullptr);
+    struct tm t = *localtime(&now);
+    int year = t.tm_year + 1900 + (mode == 1 ? 1 : 0);
+#if NY_FESTIVE_TEST == 2
+    year = t.tm_year + 1900 + 1;                // в тесте «1 января» — показать наступающий год
+#endif
+
+    if (full || mode != shownMode) {
+        shownMode = mode;
+        nyRect(0, 0, W, H);
+        drawTree();
+        for (const auto& g : GIFTS) drawGift(g);
+        drawNavDots();
+        festiveInitParticles();
+        if (mode == 1) {
+            nyText("Сегодня", 16, FS_TEXT_Y + 4, F_M, NY_TEXT2);
+            nyText("Новый год!", 16, FS_TEXT_Y + 30, F_T, NY_GOLD);
+            nyText("до полуночи", 200, FS_TEXT_Y + 14, F_S, NY_TEXT2);
+        } else {
+            nyText("С Новым годом!", 16, FS_TEXT_Y + 4, F_T, NY_GOLD);
+            nyText("Счастья, тепла и удачи!", 16, 262, F_S, NY_TEXT);
+        }
+        lastFrame = 0;
+    }
+
+    // отсчёт до полуночи (31-го) или номер года (1-го) — золотыми сегментами
+    if (mode == 1) {
+        long left = 86400L - (t.tm_hour * 3600L + t.tm_min * 60L + t.tm_sec);
+        if (left >= 86400L) left = 0;
+        char hms[12];
+        snprintf(hms, sizeof(hms), "%02ld:%02ld:%02ld", left / 3600, (left / 60) % 60, left % 60);
+        festiveDigits(hms, 16, 214, 30, 56, 7, 6, full || lastFrame == 0);
+    } else {
+        char y[8];
+        snprintf(y, sizeof(y), "%d", year);
+        festiveDigits(y, 16, 184, 44, 70, 9, 12, full || lastFrame == 0);
+    }
+
+    // анимация салюта и снега ~33 кадра в секунду
+    if (millis() - lastFrame >= 30) {
+        lastFrame = millis();
+        festiveFrame();
+    }
+    // гирлянда на ёлке и звезда
+    if (full || millis() - lastTwinkle > 450) {
+        lastTwinkle = millis();
+        for (const auto& o : NY_ORN) {
+            if (!full && random(3)) continue;
+            tft.fillCircle(o.x, o.y, o.r, NY_COLORS[random(sizeof(NY_COLORS) / sizeof(NY_COLORS[0]))]);
+        }
+        drawStar(NY_TREE_X, 36, 15, 6, random(2) ? NY_GOLD : RGB(255, 240, 160));
+    }
+}
+
+// На праздники «домашний» экран — праздничная страница
+Screen homeScreen() {
+#if NY_FESTIVE_AUTO
+    if (festiveMode()) return S_NEWYEAR;
+#endif
+    return S_CLOCK;
+}
+
 void drawNewYear(bool full) {
+    if (festiveMode()) return drawFestive(full);
     static unsigned long lastSec = 0, lastTwinkle = 0;
     static long shownDays = -1;
     static bool shownCelebrate = false;
@@ -2247,7 +3351,7 @@ void drawNewYear(bool full) {
         for (const auto& f : NY_FLAKES) drawFlake(f, NY_SNOW);
         drawNavDots();
 
-        nyText(celebrate ? "С Новым годом!" : "До Нового года", 24, 12, F_T, celebrate ? NY_GOLD : C_TEXT);
+        nyText(celebrate ? "С Новым годом!" : "До Нового года", 24, 12, F_T, celebrate ? NY_GOLD : NY_TEXT);
         uint16_t off = lerp565(nyBg(100), NY_GOLD, 40);
         for (int i = 0; i < nd; i++) {
             SegDigit& d = nyDigs[i];
@@ -2263,7 +3367,7 @@ void drawNewYear(bool full) {
             segDrawAll(d, SEG_MASK[num[i] - '0']);
         }
         if (celebrate) {
-            nyText("Счастья, тепла и удачи!", 24, 172, F_M, C_TEXT);
+            nyText("Счастья, тепла и удачи!", 24, 172, F_M, NY_TEXT);
         } else {
             nyText(plural(days, "день", "дня", "дней"), 24 + nd * 68, 54 + DIG_H - 33, F_M, NY_GOLD);
             nyText("и ещё", 24, 166, F_S, RGB(200, 200, 230));
@@ -2273,7 +3377,7 @@ void drawNewYear(bool full) {
         snprintf(pr, sizeof(pr), "%d год прошёл на %d%%", year - 1, (int)(progress * 100));
         nyText(celebrate ? "Новый год наступил!" : pr, 24, 236, F_S, RGB(200, 200, 230));
         const int bw = 260;
-        tft.fillRoundRect(24, 262, bw, 12, 6, lerp565(nyBg(268), C_TEXT, 50));
+        tft.fillRoundRect(24, 262, bw, 12, 6, lerp565(nyBg(268), NY_TEXT, 50));
         int fw = max(12, (int)(bw * (celebrate ? 1.0f : progress)));
         for (int x = 0; x < fw; x++) {   // полоса: золото -> красный
             uint16_t c = lerp565(NY_GOLD, RGB(255, 70, 90), x * 256 / bw);
@@ -2292,7 +3396,7 @@ void drawNewYear(bool full) {
             char hms[16];
             snprintf(hms, sizeof(hms), "%02ld:%02ld:%02ld", secs / 3600, (secs / 60) % 60, secs % 60);
             nyRect(20, 186, 220, 40);
-            nyText(hms, 24, 186, F_T, C_TEXT);
+            nyText(hms, 24, 186, F_T, NY_TEXT);
         }
         lastSec = millis();
     }
@@ -2574,6 +3678,10 @@ void drawCurrent(bool full) {
         drawNet(full);
         return;
     }
+    if (st.open) {
+        drawSettings(full);
+        return;
+    }
     if (calOpen) {
         drawCalendar(t, full);
         return;
@@ -2648,7 +3756,8 @@ void logoBegin() {
     txt("DIY Часы", CX, 200, F_T, C_TEXT, C_BG, TC_DATUM);
 
     char v[64];
-    snprintf(v, sizeof(v), "версия %s · сборка %d", FW_VERSION, FW_BUILD);
+    if (strchr(FW_FULL, '+')) snprintf(v, sizeof(v), "версия %s · сборка %d%s", FW_VERSION, FW_BUILD, FW_DIRTY ? "*" : "");
+    else snprintf(v, sizeof(v), "версия %s", FW_VERSION);   // релиз: ровно на теге vX.Y.Z
     txt(v, CX, 290, F_S, C_DIM, C_BG, TC_DATUM);
 
     logo.drawnH = logo.drawnM = -1;
@@ -2751,7 +3860,7 @@ void setup() {
     tft.init();
     tft.setRotation(1);
     tft.setTouch(touchCal);
-    clockLayout();
+    loadTheme();          // тема из EEPROM (внутри и clockLayout)
     logoBegin();
     baroBegin();
 
@@ -2781,6 +3890,7 @@ void setup() {
     logoStage(3, linkOk ? "Готово" : linkErr);
     if (timeValid()) {
         logoFinish();
+        current = homeScreen();
         drawCurrent(true);
     }
 }
@@ -2837,6 +3947,7 @@ void loop() {
     }
     if (logo.shown) {
         logoFinish();
+        current = homeScreen();
         drawCurrent(true);
     }
 
@@ -2849,12 +3960,16 @@ void loop() {
             quotesTouch(tx, ty);
         } else if (nw.open) {
             netTouch(tx, ty);
+        } else if (st.open) {
+            settingsTouch(tx, ty);
         } else if (calOpen) {
             calendarTouch(tx, ty);
         } else if (current == S_CLOCK && tx < 56 && ty < 56) {
             openQuotes();
         } else if (current == S_CLOCK && tx >= W - 56 && ty < 56) {
             openNet();
+        } else if (current == S_CLOCK && tx >= W - 56 && ty >= H - 48) {
+            openSettings();
         } else if (current == S_CLOCK && ty < CARD_Y) {
             openCalendar();
         } else {
@@ -2867,12 +3982,13 @@ void loop() {
     // Возврат на часы после простоя (цитаты и новогодний экран можно разглядывать дольше)
     unsigned long idle = (qs.open || current == S_NEWYEAR || current == S_GRAPH) ? 3 * SCREEN_TIMEOUT_MS
                                                                                 : SCREEN_TIMEOUT_MS;
-    if ((qs.open || nw.open || calOpen || current != S_CLOCK) && millis() - lastInteraction > idle) {
+    if ((qs.open || nw.open || st.open || calOpen || current != homeScreen()) && millis() - lastInteraction > idle) {
         if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
+        else if (st.open) closeSettings();
         else if (calOpen) closeCalendar();
         else {
-            current = S_CLOCK;
+            current = homeScreen();       // на праздники — праздничная страница
             drawCurrent(true);
         }
     }

@@ -1,0 +1,96 @@
+# Автоматически при каждом push:
+#   build   — любая ветка: собирает прошивку (PlatformIO) и проверяет сервер.
+#             Ошибка компиляции видна на GitHub сразу, до прошивки часов.
+#   release — только main: если сборка прошла, ставит следующий тег vX.Y.Z
+#             и создаёт GitHub Release со списком изменений.
+#             Номер — по коммитам с прошлого тега (как в release.ps1):
+#               «!», «Несовместимо», «BREAKING»  -> major
+#               «Фича…», «feat…», слита feature/ -> minor
+#               остальное                        -> patch
+#             Если коммит уже с тегом (релиз сделан release.ps1) — ничего не делает.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # теги и история — для номера версии в прошивке
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Кэш PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Установить PlatformIO
+        run: pip install --quiet platformio
+
+      - name: Собрать прошивку
+        working-directory: firmware
+        run: |
+          # секретов в репозитории нет — для проверки сборки хватит шаблона
+          cp include/secrets.example.h include/secrets.h
+          pio run -e usb
+
+      - name: Проверить сервер
+        run: |
+          python -m py_compile server/server.py
+          sh -n server/update.sh server/install.sh server/run.sh
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Тег и релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if git tag --points-at HEAD | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Коммит уже с тегом $(git tag --points-at HEAD) — релиз не нужен"; exit 0
+          fi
+          last=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          last=${last:-v0.0.0}
+          if git rev-parse -q --verify "$last^{commit}" >/dev/null && git merge-base --is-ancestor "$last" HEAD; then
+            range="$last..HEAD"
+          else
+            range="HEAD"
+          fi
+          subjects=$(git log "$range" --format=%s)
+          [ -n "$subjects" ] || { echo "Нет новых коммитов"; exit 0; }
+
+          IFS=. read -r MA MI PA <<< "${last#v}"
+          if echo "$subjects" | grep -qE '^(!|Несовместимо|BREAKING)'; then
+            bump=major; MA=$((MA+1)); MI=0; PA=0
+          elif echo "$subjects" | grep -qE '^(Фича|feat)|feature/'; then
+            bump=minor; MI=$((MI+1)); PA=0
+          else
+            bump=patch; PA=$((PA+1))
+          fi
+          tag="v$MA.$MI.$PA"
+          echo "Было $last, будет $tag ($bump)"
+
+          notes=$(git log "$range" --no-merges --format='- %s' | grep -vE '^- (Версия|Номер сборки)' || true)
+          git tag "$tag"
+          git push origin "$tag"
+          gh release create "$tag" --title "DIY-часы $tag" --notes "${notes:-Мелкие изменения}"
