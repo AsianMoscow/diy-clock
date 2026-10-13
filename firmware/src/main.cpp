@@ -3301,7 +3301,9 @@ constexpr GaugeGeo GEO_FAST = {CX, 168, 112, 100, 84, 128};
 constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
 constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
 constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
-constexpr unsigned long SPEED_POLL_MS = 400;
+constexpr unsigned long SPEED_POLL_MS = 1000;      // реже — меньше рывков стрелки и нагрузки на роутер
+constexpr unsigned long SPEED_HTTP_MS = 8000;      // во время теста канал забит — сервер отвечает медленнее
+constexpr int SPEED_MAX_FAILS = 5;                 // столько неудачных опросов подряд — тест считаем прерванным
 constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
 constexpr int S_TAB_Y = 6, S_TAB_H = 34, S_TAB1_X = 16, S_TAB1_W = 104, S_TAB2_X = 126, S_TAB2_W = 118;
 constexpr int O_PX = 238, O_PW = W - 16 - O_PX;   // таблица Speedtest справа от прибора
@@ -3347,7 +3349,7 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     }
     WiFiClient client;
     HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.setTimeout(SPEED_HTTP_MS);
     http.useHTTP10(true);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
         strlcpy(err, "Неверный адрес", errN);
@@ -3373,13 +3375,21 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     return !e;
 }
 
+// Опрос во время теста: одиночный сбой (роутер занят — канал забит тестом) не обрывает
+// тест на часах, сдаёмся только после SPEED_MAX_FAILS неудач подряд
 bool speedRequest(bool start) {
+    static int fails = 0;
     JsonDocument doc;
-    if (!speedHttp("/api/v1/speed", start, sp.err, sizeof(sp.err), doc)) {
+    char err[80];
+    if (!speedHttp("/api/v1/speed", start, err, sizeof(err), doc)) {
+        if (!start && ++fails < SPEED_MAX_FAILS) return false;
+        fails = 0;
+        strlcpy(sp.err, err, sizeof(sp.err));
         sp.running = false;
         sp.done = true;
         return false;
     }
+    fails = 0;
     sp.running = doc["running"] | false;
     sp.done = doc["done"] | false;
     sp.cur = doc["cur"] | 0.0f;
@@ -3391,12 +3401,18 @@ bool speedRequest(bool start) {
 }
 
 bool ooklaRequest(bool start) {
+    static int fails = 0;
     JsonDocument doc;
-    if (!speedHttp("/api/v1/ookla", start, ookla.err, sizeof(ookla.err), doc)) {
+    char err[80];
+    if (!speedHttp("/api/v1/ookla", start, err, sizeof(err), doc)) {
+        if (!start && ++fails < SPEED_MAX_FAILS) return false;
+        fails = 0;
+        strlcpy(ookla.err, err, sizeof(ookla.err));
         ookla.running = false;
         ookla.done = true;
         return false;
     }
+    fails = 0;
     ookla.running = doc["running"] | false;
     ookla.done = doc["done"] | false;
     strlcpy(ookla.phase, doc["phase"] | "", sizeof(ookla.phase));

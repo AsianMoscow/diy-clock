@@ -30,7 +30,7 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "3.1.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
+__version__ = "3.5.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
 
 
 def git_version(default):

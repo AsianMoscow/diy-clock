@@ -7,6 +7,7 @@
 #               «!», «Несовместимо», «BREAKING»  -> major
 #               «Фича…», «feat…», слита feature/ -> minor
 #               остальное                        -> patch
+#             «Релиз 3.5.0» / «Версия 3.5» в начале сообщения — ровно этот номер
 #             Если коммит уже с тегом (релиз сделан release.ps1) — ничего не делает.
 name: CI
 
@@ -80,7 +81,18 @@ jobs:
           [ -n "$subjects" ] || { echo "Нет новых коммитов"; exit 0; }
 
           IFS=. read -r MA MI PA <<< "${last#v}"
-          if echo "$subjects" | grep -qE '^(!|Несовместимо|BREAKING)'; then
+          # Явный номер в сообщении коммита: «Релиз 3.5.0» / «Версия 3.5» — берём его
+          want=$(echo "$subjects" | grep -oE '^(Релиз|Версия) [0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' || true)
+          if [ -n "$want" ]; then
+            IFS=. read -r WA WI WP <<< "$want"
+            WP=${WP:-0}
+            if [ "$(printf '%s\n%s\n' "$MA.$MI.$PA" "$WA.$WI.$WP" | sort -V | tail -n1)" = "$WA.$WI.$WP" ] && [ "$MA.$MI.$PA" != "$WA.$WI.$WP" ]; then
+              MA=$WA; MI=$WI; PA=$WP; bump=explicit
+            fi
+          fi
+          if [ "${bump:-}" = explicit ]; then
+            :
+          elif echo "$subjects" | grep -qE '^(!|Несовместимо|BREAKING)'; then
             bump=major; MA=$((MA+1)); MI=0; PA=0
           elif echo "$subjects" | grep -qE '^(Фича|feat)|feature/'; then
             bump=minor; MI=$((MI+1)); PA=0
