@@ -3302,7 +3302,7 @@ constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
 constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
 constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
 constexpr unsigned long SPEED_POLL_MS = 1000;      // реже — меньше рывков стрелки и нагрузки на роутер
-constexpr unsigned long SPEED_HTTP_MS = 8000;      // во время теста канал забит — сервер отвечает медленнее
+constexpr unsigned long SPEED_HTTP_MS = 2500;      // короткий таймаут: часы не «висят», сбой опроса не страшен
 constexpr int SPEED_MAX_FAILS = 5;                 // столько неудачных опросов подряд — тест считаем прерванным
 constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
 constexpr int S_TAB_Y = 6, S_TAB_H = 34, S_TAB1_X = 16, S_TAB1_W = 104, S_TAB2_X = 126, S_TAB2_W = 118;
@@ -3350,16 +3350,19 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(SPEED_HTTP_MS);
+    client.setTimeout(SPEED_HTTP_MS);
     http.useHTTP10(true);
+    http.setReuse(false);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
         strlcpy(err, "Неверный адрес", errN);
         return false;
     }
+    service();
     http.setUserAgent("DIYClock/" FW_FULL);
     int code;
     if (start) {
         http.addHeader("Content-Type", "application/json");
-        code = http.POST("{}");
+        code = http.POST((uint8_t*)"{}", 2);
     } else {
         code = http.GET();
     }
@@ -3651,6 +3654,8 @@ void speedFrame() {
 }
 
 void speedStart() {
+    // Сразу показать, что кнопка сработала, — запрос к серверу идёт следом
+    txt("Запуск…", W - 16, 14, F_S, C_TEXT2, C_BG, TR_DATUM, W - 16 - (S_TAB2_X + S_TAB2_W) - 8);
     if (speedTab == 0) {
         sp.err[0] = '\0';
         sp.cur = sp.avg = sp.mb = sp.sec = 0;
