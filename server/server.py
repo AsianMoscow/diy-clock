@@ -12,6 +12,7 @@
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
   POST /api/v1/speed  — запустить тест скорости (GET — текущее состояние)
   POST /api/v1/ookla  — Speedtest by Ookla: пинг, джиттер, загрузка, отдача (GET — состояние)
+  GET /api/v1/forecast — прогноз на сегодня и по часам на сутки (окно погоды на часах)
   GET /api/v1/day     — факты о дне из Википедии: ?m=10&d=13[&fmt=txt] (кэш в facts/)
 """
 import os
@@ -29,7 +30,7 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "3.0.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
+__version__ = "3.1.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
 
 
 def git_version(default):
@@ -93,8 +94,12 @@ RETRY_AFTER_ERROR = 120
 WEATHER_URL = (
     "https://api.open-meteo.com/v1/forecast"
     f"?latitude={LATITUDE}&longitude={LONGITUDE}"
-    "&current=temperature_2m,weather_code,is_day"
-    "&timezone=auto"
+    "&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,"
+    "wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure"
+    "&hourly=temperature_2m,weather_code,precipitation_probability,is_day"
+    "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
+    "precipitation_sum,uv_index_max,daylight_duration"
+    "&wind_speed_unit=ms&forecast_days=2&timezone=auto"
 )
 CBR_URL = "https://www.cbr-xml-daily.ru/daily_json.js"
 WAR_LOSSES_URL = "https://russianwarship.rip/api/v2/statistics/latest"
@@ -183,18 +188,69 @@ WMO = {
 }
 
 
+def _wmo_icon(code, is_day=1):
+    icon, desc = WMO.get(int(code), ("cloud", "облачно"))
+    if icon == "sun" and not is_day:
+        icon = "moon"
+    return icon, desc
+
+
+WIND_DIRS = ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"]
+
+
+def _hhmm(iso):                        # "2026-10-13T06:58" -> "06:58"
+    return iso[11:16] if iso and len(iso) >= 16 else ""
+
+
+def _r(v, nd=0):
+    return None if v is None else (int(round(v)) if nd == 0 else round(v, nd))
+
+
 async def fetch_weather(session):
-    """Погода прямо сейчас: температура, иконка (ночью ясно — луна) и описание."""
+    """Погода сейчас (для карточки), восход/закат и прогноз на сутки (для окна прогноза)."""
     async with session.get(WEATHER_URL) as r:
         r.raise_for_status()
         data = await r.json()
 
     cur = data["current"]
     code = int(cur["weather_code"])
-    icon, desc = WMO.get(code, ("cloud", "облачно"))
-    if icon == "sun" and not cur.get("is_day", 1):
-        icon = "moon"
-    return {"temp": int(round(cur["temperature_2m"])), "icon": icon, "desc": desc, "code": code}
+    icon, desc = _wmo_icon(code, cur.get("is_day", 1))
+    out = {"temp": int(round(cur["temperature_2m"])), "icon": icon, "desc": desc, "code": code}
+
+    daily = data.get("daily") or {}
+    if daily.get("sunrise"):
+        out["rise"] = _hhmm(daily["sunrise"][0])
+        out["set"] = _hhmm(daily["sunset"][0])
+        out["daylen"] = int(daily.get("daylight_duration", [0])[0] or 0)        # секунды
+        out["tmax"] = _r(daily.get("temperature_2m_max", [None])[0])
+        out["tmin"] = _r(daily.get("temperature_2m_min", [None])[0])
+        out["pop"] = _r(daily.get("precipitation_probability_max", [None])[0])
+        out["psum"] = _r(daily.get("precipitation_sum", [None])[0], 1)
+        out["uv"] = _r(daily.get("uv_index_max", [None])[0], 1)
+    out["feels"] = _r(cur.get("apparent_temperature"))
+    out["hum"] = _r(cur.get("relative_humidity_2m"))
+    out["wind"] = _r(cur.get("wind_speed_10m"), 1)
+    out["gust"] = _r(cur.get("wind_gusts_10m"), 1)
+    wd = cur.get("wind_direction_10m")
+    out["wdir"] = WIND_DIRS[int((wd + 22.5) // 45) % 8] if wd is not None else ""
+    if cur.get("surface_pressure") is not None:
+        out["press"] = int(round(cur["surface_pressure"] * 0.750062))          # мм рт. ст.
+
+    # Прогноз по часам: ближайшие сутки, шаг 3 часа, начиная со следующего часа
+    hourly = data.get("hourly") or {}
+    times = hourly.get("time") or []
+    now = (cur.get("time") or "")[:13]                 # "2026-10-13T08"
+    start = next((i for i, t in enumerate(times) if t[:13] > now), 0)
+    hours = []
+    for i in range(start, min(start + 24, len(times)), 3):
+        ic, _ = _wmo_icon(hourly["weather_code"][i], hourly.get("is_day", [1] * len(times))[i])
+        hours.append({"h": _hhmm(times[i]), "t": _r(hourly["temperature_2m"][i]), "i": ic,
+                      "p": _r((hourly.get("precipitation_probability") or [None] * len(times))[i])})
+    out["hours"] = hours
+    return out
+
+
+CLOCK_WEATHER_KEYS = ("temp", "icon", "desc", "code", "rise", "set")
 
 
 async def fetch_currency_rates(session):
@@ -1005,6 +1061,12 @@ async def day_handler(request):
         return reply({"err": "Нет связи с Википедией", "sections": []})
 
 
+async def forecast_handler(request):
+    """Окно прогноза на часах: всё о погоде на сегодня и по часам на сутки вперёд."""
+    note_client(request)
+    return web.json_response(section("weather"))
+
+
 async def quote_handler(request):
     items = load_quotes()
     if not items:
@@ -1144,7 +1206,7 @@ async def clock_handler(request):
     return web.json_response({
         "ts": int(time.time()),
         "balance": section("balance", lambda b: {"val": b, "low": b < LOW_BALANCE}),
-        "weather": section("weather"),
+        "weather": section("weather", lambda w: {k: w[k] for k in CLOCK_WEATHER_KEYS if k in w}),
         "rates": section("rates"),
         "commodities": section("commodities"),
         "crypto": section("crypto"),
@@ -1267,6 +1329,7 @@ app.router.add_get("/api/v1/speed", speed_handler)
 app.router.add_post("/api/v1/speed", speed_handler)
 app.router.add_get("/api/v1/ookla", ookla_handler)
 app.router.add_get("/api/v1/day", day_handler)
+app.router.add_get("/api/v1/forecast", forecast_handler)
 app.router.add_post("/api/v1/ookla", ookla_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)

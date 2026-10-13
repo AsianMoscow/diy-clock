@@ -56,7 +56,7 @@ enum WeatherIcon : uint8_t { W_UNKNOWN, W_SUN, W_MOON, W_CLOUD, W_FOG, W_RAIN, W
 
 struct Model {
     Section balanceS;  float balance = 0; bool low = false;
-    Section weatherS;  int temp = 0; WeatherIcon icon = W_UNKNOWN; char desc[48] = "";
+    Section weatherS;  int temp = 0; WeatherIcon icon = W_UNKNOWN; char desc[48] = ""; char rise[6] = "", set[6] = "";
     Section ratesS;    Quote usd, eur, cny, eurUsd, usdCny;
     Section commS;     Quote brent, wti, gas, heating;
     Section cryptoS;   Quote btc, eth, sol, ton;
@@ -205,6 +205,8 @@ bool fetchData() {
         M.temp = w["data"]["temp"] | 0;
         M.icon = parseIcon(w["data"]["icon"] | "");
         strlcpy(M.desc, w["data"]["desc"] | "", sizeof(M.desc));
+        strlcpy(M.rise, w["data"]["rise"] | "", sizeof(M.rise));   // восход и закат сегодня, «06:58»
+        strlcpy(M.set, w["data"]["set"] | "", sizeof(M.set));
     }
 
     JsonVariantConst r = doc["rates"];
@@ -968,45 +970,52 @@ const char* plural(int n, const char* one, const char* few, const char* many) {
 }
 
 // Баланс: сумма, на сколько дней хватит при ежедневном списании и по какое число оплачено
+int balanceDays() { return M.balance > 0 ? (int)floorf(M.balance / DAILY_CHARGE_RUB + 1e-4f) : 0; }
+
+// Значок восхода/заката: полсолнца над горизонтом и стрелка вверх/вниз. Рамка 24x22, (x, y) — левый верх
+void drawSunEvent(int x, int y, bool up, uint16_t c, uint16_t bg) {
+    const int cx = x + 12, hy = y + 16;
+    tft.fillRect(x, y, 24, 22, bg);
+    tft.fillCircle(cx, hy, 6, c);
+    tft.fillRect(x, hy + 1, 24, 6, bg);                       // нижняя половина — «за горизонтом»
+    tft.drawFastHLine(x, hy + 2, 24, c);                      // горизонт
+    tft.drawLine(cx - 10, hy - 1, cx - 8, hy - 1, c);         // лучи
+    tft.drawLine(cx + 8, hy - 1, cx + 10, hy - 1, c);
+    tft.drawLine(cx - 8, hy - 7, cx - 6, hy - 5, c);
+    tft.drawLine(cx + 8, hy - 7, cx + 6, hy - 5, c);
+    if (up) tft.fillTriangle(cx, y, cx - 4, y + 5, cx + 4, y + 5, c);
+    else tft.fillTriangle(cx - 4, y, cx + 4, y, cx, y + 5, c);
+}
+
+// Карточка 1: сверху баланс одной строкой (₽ в цветном кружке и сумма без копеек),
+// ниже — восход и закат. Касание карточки — окно с подробностями о балансе.
 void drawBalanceCard() {
-    const int x = CARD_X[0] + CARD_PAD;
-    txt("Баланс, ₽", x, CARD_Y + CARD_LBL, F_S, C_TEXT2, C_CARD);
-
-    bool stale = isStale(M.balanceS, STALE_BALANCE_SEC);
-    char v[24] = "—", l2[48] = "", l3[48] = "";
-    uint16_t c = C_DIM, c2 = C_TEXT2, c3 = C_TEXT2;
-
+    const int x0 = CARD_X[0], x = x0 + CARD_PAD;
+    const bool stale = isStale(M.balanceS, STALE_BALANCE_SEC);
+    char v[24] = "—";
+    uint16_t cc = C_DIM, vc = C_DIM;
     if (M.balanceS.has) {
-        fmtNum(v, sizeof(v), M.balance, fabs(M.balance) >= 10000 ? 0 : 2);
-        int days = M.balance > 0 ? (int)floorf(M.balance / DAILY_CHARGE_RUB + 1e-4f) : 0;
-        uint16_t lvl = days <= BALANCE_BAD_DAYS ? C_BAD : (days <= BALANCE_WARN_DAYS ? C_WARN : C_TEXT);
-        c = stale ? C_DIM : lvl;
-        c2 = stale ? C_DIM : (lvl == C_TEXT ? C_TEXT2 : lvl);
-
-        if (days == 0) {
-            strcpy(l2, "пополните");
-            strcpy(l3, "сегодня");
-        } else {
-            snprintf(l2, sizeof(l2), "на %d %s", days, plural(days, "день", "дня", "дней"));
-            // оплачен день, на который придётся последнее успешное списание
-            time_t now = time(nullptr);
-            struct tm last = *localtime(&now);
-            last.tm_mday += days;
-            last.tm_hour = 12;
-            mktime(&last);
-            snprintf(l3, sizeof(l3), "по %d %s", last.tm_mday, monthsGen[last.tm_mon]);
-            useFont(F_S);
-            if (tft.textWidth(l3) > CARD_IN)   // "по 22 сентября" не влезает — сокращаем месяц
-                snprintf(l3, sizeof(l3), "по %d %s", last.tm_mday, monthsShort[last.tm_mon]);
-        }
-        if (stale) {
-            fmtAge(ageNow(M.balanceS), l3, sizeof(l3));
-            c3 = C_WARN;
-        }
+        fmtNum(v, sizeof(v), roundf(M.balance), 0);
+        uint16_t lvl = M.balance > 0 ? (balanceDays() <= BALANCE_BAD_DAYS ? C_BAD
+                       : (balanceDays() <= BALANCE_WARN_DAYS ? C_WARN : C_GOOD)) : C_BAD;
+        cc = stale ? C_DIM : lvl;
+        vc = stale ? C_DIM : (lvl == C_GOOD ? C_TEXT : lvl);
     }
-    txt(v, x, CARD_Y + CARD_VAL, F_M, c, C_CARD, TL_DATUM, CARD_IN);
-    txt(l2, x, CARD_Y + CARD_L2, F_S, c2, C_CARD, TL_DATUM, CARD_IN);
-    txt(l3, x, CARD_Y + CARD_L3, F_S, c3, C_CARD, TL_DATUM, CARD_IN);
+    if (!drawnAlready(x0 + 1, CARD_Y + 1, cc)) {
+        tft.fillSmoothCircle(x + 12, CARD_Y + 26, 13, cc, C_CARD);
+        useFont(F_S);
+        txt("₽", x + 12, CARD_Y + 26 - tft.fontHeight() / 2 + 1, F_S, RGB(255, 255, 255), cc, TC_DATUM, 0, false);
+    }
+    txt(v, x + 32, CARD_Y + 10, F_M, vc, C_CARD, TL_DATUM, CARD_IN - 32);
+    tft.drawFastHLine(x, CARD_Y + 50, CARD_IN, C_LINE);
+
+    const bool ws = isStale(M.weatherS, STALE_WEATHER_SEC) || !M.rise[0];
+    if (!drawnAlready(x0 + 2, CARD_Y + 2, ws)) {
+        drawSunEvent(x, CARD_Y + 60, true, ws ? C_DIM : C_WARN, C_CARD);
+        drawSunEvent(x, CARD_Y + 92, false, ws ? C_DIM : C_OBS, C_CARD);
+    }
+    txt(M.rise[0] ? M.rise : "—:—", x + 32, CARD_Y + 54, F_M, ws ? C_DIM : C_TEXT, C_CARD, TL_DATUM, CARD_IN - 32);
+    txt(M.set[0] ? M.set : "—:—", x + 32, CARD_Y + 86, F_M, ws ? C_DIM : C_TEXT, C_CARD, TL_DATUM, CARD_IN - 32);
 }
 
 // Дома: температура и влажность (DHT22), давление и его изменение за 3 часа (BMP280)
@@ -5664,6 +5673,291 @@ void drawPlanets(bool full) {
     }
 }
 
+void drawCurrent(bool full);
+// =====================================================================
+//  Окна поверх главного экрана: баланс (касание карточки баланса) и прогноз погоды
+//  (касание карточки «На улице»). Любое касание закрывает окно.
+// =====================================================================
+enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_WEATHER };
+PopKind pop = POP_NONE;
+
+constexpr int PP_X = 10, PP_Y = 6, PP_W = W - 20, PP_H = H - 12;
+
+struct ForecastHour { char h[6]; int16_t t, p; WeatherIcon i; };
+struct ForecastData {
+    bool ok = false;
+    char err[48] = "";
+    int16_t temp = NO_VAL, feels = NO_VAL, hum = NO_VAL, tmax = NO_VAL, tmin = NO_VAL, pop = NO_VAL, press = NO_VAL;
+    float wind = -1, gust = -1, uv = -1, psum = -1;
+    long daylen = 0;
+    char wdir[4] = "", desc[48] = "", rise[6] = "", set[6] = "";
+    WeatherIcon icon = W_UNKNOWN;
+    ForecastHour hours[8];
+    int nh = 0;
+} fcd;
+
+int16_t jInt(JsonVariantConst v) { return v.isNull() ? NO_VAL : (int16_t)(v.as<int>()); }
+float jFloat(JsonVariantConst v) { return v.isNull() ? -1 : v.as<float>(); }
+
+bool fetchForecast() {
+    fcd.ok = false;
+    if (WiFi.status() != WL_CONNECTED) {
+        strlcpy(fcd.err, "Нет Wi-Fi", sizeof(fcd.err));
+        return false;
+    }
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.useHTTP10(true);
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/forecast")) {
+        strlcpy(fcd.err, "Неверный адрес", sizeof(fcd.err));
+        return false;
+    }
+    http.setUserAgent("DIYClock/" FW_FULL);
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        if (code == 404) strlcpy(fcd.err, "Обновите сервер", sizeof(fcd.err));
+        else if (code < 0) strlcpy(fcd.err, "Сервер недоступен", sizeof(fcd.err));
+        else snprintf(fcd.err, sizeof(fcd.err), "Ошибка сервера: HTTP %d", code);
+        http.end();
+        return false;
+    }
+    JsonDocument doc;
+    DeserializationError e = deserializeJson(doc, http.getStream());
+    http.end();
+    JsonVariantConst d = doc["data"];
+    if (e || d.isNull()) {
+        strlcpy(fcd.err, e ? "Ошибка ответа сервера" : "Прогноза пока нет", sizeof(fcd.err));
+        return false;
+    }
+    fcd.temp = jInt(d["temp"]);
+    fcd.feels = jInt(d["feels"]);
+    fcd.hum = jInt(d["hum"]);
+    fcd.tmax = jInt(d["tmax"]);
+    fcd.tmin = jInt(d["tmin"]);
+    fcd.pop = jInt(d["pop"]);
+    fcd.press = jInt(d["press"]);
+    fcd.wind = jFloat(d["wind"]);
+    fcd.gust = jFloat(d["gust"]);
+    fcd.uv = jFloat(d["uv"]);
+    fcd.psum = jFloat(d["psum"]);
+    fcd.daylen = d["daylen"] | 0L;
+    fcd.icon = parseIcon(d["icon"] | "");
+    strlcpy(fcd.desc, d["desc"] | "", sizeof(fcd.desc));
+    strlcpy(fcd.wdir, d["wdir"] | "", sizeof(fcd.wdir));
+    strlcpy(fcd.rise, d["rise"] | "", sizeof(fcd.rise));
+    strlcpy(fcd.set, d["set"] | "", sizeof(fcd.set));
+    fcd.nh = 0;
+    for (JsonVariantConst h : d["hours"].as<JsonArrayConst>()) {
+        if (fcd.nh >= 8) break;
+        ForecastHour& o = fcd.hours[fcd.nh++];
+        strlcpy(o.h, h["h"] | "", sizeof(o.h));
+        o.t = jInt(h["t"]);
+        o.p = jInt(h["p"]);
+        o.i = parseIcon(h["i"] | "");
+    }
+    fcd.err[0] = '\0';
+    fcd.ok = true;
+    return true;
+}
+
+void fmtTemp(char* out, size_t n, int16_t t) {
+    if (t == NO_VAL) strlcpy(out, "—", n);
+    else snprintf(out, n, "%s%d°", t > 0 ? "+" : (t < 0 ? "−" : ""), abs(t));
+}
+
+void drawPopupFrame() {
+    tft.fillScreen(C_BG);
+    tft.fillRoundRect(PP_X, PP_Y, PP_W, PP_H, 14, C_CARD);
+    tft.drawRoundRect(PP_X, PP_Y, PP_W, PP_H, 14, C_LINE);
+    txt("коснитесь, чтобы закрыть", CX, PP_Y + PP_H - 26, F_S, C_DIM, C_CARD, TC_DATUM);
+}
+
+// Значок рубля в цветном кружке — как на карточке, только крупнее
+void rubleBadge(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+    tft.fillSmoothCircle(cx, cy, r, c, bg);
+    FontId f = r >= 16 ? F_M : F_S;
+    useFont(f);
+    txt("₽", cx, cy - tft.fontHeight() / 2 + 1, f, RGB(255, 255, 255), c, TC_DATUM, 0, false);
+}
+
+
+uint16_t balanceLevelColor(int days) {
+    return days <= BALANCE_BAD_DAYS ? C_BAD : (days <= BALANCE_WARN_DAYS ? C_WARN : C_GOOD);
+}
+
+void drawBalancePopup() {
+    drawPopupFrame();
+    const int x = PP_X + 24;
+    const bool stale = isStale(M.balanceS, STALE_BALANCE_SEC);
+    const int days = balanceDays();
+    const uint16_t lvl = !M.balanceS.has || stale ? C_DIM : balanceLevelColor(days);
+    rubleBadge(x + 18, PP_Y + 36, 18, lvl, C_CARD);
+    txt("Баланс", x + 48, PP_Y + 16, F_T, C_TEXT, C_CARD);
+
+    char b[80], num[24];
+    if (!M.balanceS.has) {
+        txt("Данных пока нет", x, PP_Y + 80, F_M, C_DIM, C_CARD);
+    } else {
+        fmtNum(num, sizeof(num), M.balance, 2);
+        snprintf(b, sizeof(b), "%s ₽", num);
+        txt(b, x, PP_Y + 70, F_T, stale ? C_DIM : (lvl == C_GOOD ? C_TEXT : lvl), C_CARD);
+
+        int y = PP_Y + 122;
+        if (days == 0) {
+            txt("Пора пополнить!", x, y, F_M, C_BAD, C_CARD);
+        } else {
+            snprintf(b, sizeof(b), "Хватит на %d %s", days, plural(days, "день", "дня", "дней"));
+            txt(b, x, y, F_M, lvl == C_GOOD ? C_TEXT : lvl, C_CARD);
+            time_t now = time(nullptr);
+            struct tm last = *localtime(&now);
+            last.tm_mday += days;
+            last.tm_hour = 12;
+            mktime(&last);
+            snprintf(b, sizeof(b), "оплачено по %d %s, %s", last.tm_mday, monthsGen[last.tm_mon], dayNames[last.tm_wday]);
+            txt(b, x, y + 36, F_S, C_TEXT2, C_CARD);
+        }
+        fmtNum(num, sizeof(num), DAILY_CHARGE_RUB, 2);
+        char mon[24];
+        fmtNum(mon, sizeof(mon), DAILY_CHARGE_RUB * 30, 0);
+        snprintf(b, sizeof(b), "списание %s ₽ в сутки · ≈ %s ₽ в месяц", num, mon);
+        txt(b, x, y + 64, F_S, C_TEXT2, C_CARD);
+        float need = DAILY_CHARGE_RUB * 30 - M.balance;        // чтобы хватило на 30 дней вперёд
+        if (need > 0.5f) {
+            fmtNum(num, sizeof(num), ceilf(need), 0);
+            snprintf(b, sizeof(b), "на месяц вперёд не хватает %s ₽", num);
+            txt(b, x, y + 88, F_S, days <= BALANCE_WARN_DAYS ? C_WARN : C_TEXT2, C_CARD);
+        }
+    }
+    char age[32];
+    fmtAge(ageNow(M.balanceS), age, sizeof(age));
+    if (!M.balanceS.ok && M.balanceS.has) snprintf(b, sizeof(b), "личный кабинет не отвечает, данные %s", age);
+    else snprintf(b, sizeof(b), "обновлено %s", age);
+    txt(b, x, PP_Y + PP_H - 58, F_S, (stale || !M.balanceS.ok) ? C_WARN : C_DIM, C_CARD);
+}
+
+void drawWeatherPopup() {
+    drawPopupFrame();
+    const int x = PP_X + 20;
+    if (!fcd.ok) {
+        txt("Прогноз погоды", x, PP_Y + 16, F_T, C_TEXT, C_CARD);
+        txt(fcd.err[0] ? fcd.err : "Загружаю…", x, PP_Y + 90, F_M, fcd.err[0] ? C_WARN : C_TEXT2, C_CARD);
+        return;
+    }
+    char b[80], t1[12], t2[12];
+    // Сейчас: иконка, температура, описание
+    drawWeatherIcon(x + 26, PP_Y + 40, fcd.icon, false, C_CARD);
+    fmtTemp(t1, sizeof(t1), fcd.temp);
+    txt(t1, x + 64, PP_Y + 12, F_T, C_TEXT, C_CARD);
+    txt(fcd.desc, x + 64, PP_Y + 52, F_S, C_TEXT2, C_CARD);
+    // Справа — подробности
+    const int rx = PP_X + PP_W - 20;
+    int ry = PP_Y + 12;
+    if (fcd.feels != NO_VAL) {
+        fmtTemp(t1, sizeof(t1), fcd.feels);
+        snprintf(b, sizeof(b), "ощущается %s", t1);
+        txt(b, rx, ry, F_S, C_TEXT2, C_CARD, TR_DATUM);
+        ry += 22;
+    }
+    if (fcd.wind >= 0) {
+        char w[12], g[12];
+        fmtNum(w, sizeof(w), fcd.wind, 1);
+        if (fcd.gust > fcd.wind + 1) {
+            fmtNum(g, sizeof(g), fcd.gust, 0);
+            snprintf(b, sizeof(b), "ветер %s %s м/с, порывы %s", fcd.wdir, w, g);
+        } else {
+            snprintf(b, sizeof(b), "ветер %s %s м/с", fcd.wdir, w);
+        }
+        txt(b, rx, ry, F_S, C_TEXT2, C_CARD, TR_DATUM);
+        ry += 22;
+    }
+    if (fcd.hum != NO_VAL || fcd.press != NO_VAL) {
+        char h[16] = "", p[24] = "";
+        if (fcd.hum != NO_VAL) snprintf(h, sizeof(h), "влажн. %d%%", fcd.hum);
+        if (fcd.press != NO_VAL) snprintf(p, sizeof(p), "%s%d мм", h[0] ? " · " : "", fcd.press);
+        snprintf(b, sizeof(b), "%s%s", h, p);
+        txt(b, rx, ry, F_S, C_TEXT2, C_CARD, TR_DATUM);
+    }
+
+    // День целиком
+    fmtTemp(t1, sizeof(t1), fcd.tmax);
+    fmtTemp(t2, sizeof(t2), fcd.tmin);
+    txt("сегодня", x, PP_Y + 94, F_S, C_TEXT2, C_CARD);
+    useFont(F_S);
+    const int dx = x + tft.textWidth("сегодня") + 10;
+    snprintf(b, sizeof(b), "от %s до %s", t2, t1);
+    txt(b, dx, PP_Y + 86, F_M, C_TEXT, C_CARD);
+    const int dEnd = dx + tft.textWidth(b) + 16;              // где кончилась температура
+    if (fcd.pop != NO_VAL && fcd.pop > 0) {
+        snprintf(b, sizeof(b), "осадки %d%%", fcd.pop);
+        if (fcd.psum > 0.05f) {
+            char mm[12], full[40];
+            fmtNum(mm, sizeof(mm), fcd.psum, 1);
+            snprintf(full, sizeof(full), "%s, %s мм", b, mm);
+            useFont(F_S);
+            if (PP_X + PP_W - 20 - tft.textWidth(full) >= dEnd) strlcpy(b, full, sizeof(b));   // влезает — с мм
+        }
+        txt(b, PP_X + PP_W - 20, PP_Y + 94, F_S, C_ACCENT, C_CARD, TR_DATUM);
+    }
+    tft.drawFastHLine(x, PP_Y + 124, PP_W - 40, C_LINE);
+
+    // По часам: сутки вперёд, шаг 3 часа
+    const int colW = (PP_W - 24) / 8, x0 = PP_X + 12;
+    for (int i = 0; i < fcd.nh; i++) {
+        const ForecastHour& h = fcd.hours[i];
+        int cx = x0 + i * colW + colW / 2;
+        txt(h.h, cx, PP_Y + 132, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        drawWeatherIcon(cx, PP_Y + 180, h.i, false, C_CARD);
+        fmtTemp(t1, sizeof(t1), h.t);
+        txt(t1, cx, PP_Y + 206, F_S, C_TEXT, C_CARD, TC_DATUM);
+        if (h.p != NO_VAL && h.p >= 10) {
+            snprintf(t2, sizeof(t2), "%d%%", h.p);
+            txt(t2, cx, PP_Y + 228, F_S, C_ACCENT, C_CARD, TC_DATUM);
+        }
+    }
+    tft.drawFastHLine(x, PP_Y + 254, PP_W - 40, C_LINE);
+
+    // Солнце
+    int sx = x;
+    drawSunEvent(sx, PP_Y + 258, true, C_WARN, C_CARD);
+    txt(fcd.rise[0] ? fcd.rise : "—", sx + 30, PP_Y + 258, F_S, C_TEXT, C_CARD);
+    sx += 100;
+    drawSunEvent(sx, PP_Y + 258, false, C_OBS, C_CARD);
+    txt(fcd.set[0] ? fcd.set : "—", sx + 30, PP_Y + 258, F_S, C_TEXT, C_CARD);
+    if (fcd.daylen > 0) {
+        snprintf(b, sizeof(b), "день %ld ч %02ld мин", fcd.daylen / 3600, fcd.daylen % 3600 / 60);
+        if (fcd.uv >= 0) {
+            char u[16];
+            fmtNum(u, sizeof(u), fcd.uv, 1);
+            strlcat(b, " · УФ ", sizeof(b));
+            strlcat(b, u, sizeof(b));
+        }
+        txt(b, PP_X + PP_W - 20, PP_Y + 258, F_S, C_TEXT2, C_CARD, TR_DATUM);
+    }
+}
+
+void drawPopup() {
+    if (pop == POP_BALANCE) drawBalancePopup();
+    else if (pop == POP_WEATHER) drawWeatherPopup();
+}
+
+void openPopup(PopKind k) {
+    pop = k;
+    if (k == POP_WEATHER) {
+        fcd.ok = false;
+        fcd.err[0] = '\0';
+        drawWeatherPopup();                 // рамка и «Загружаю…», пока идёт запрос
+        fetchForecast();
+    }
+    drawCurrent(true);
+}
+
+void closePopup() {
+    pop = POP_NONE;
+    current = homeScreen();
+    drawCurrent(true);
+}
+
 uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
 
 void drawCurrent(bool full) {
@@ -5683,6 +5977,10 @@ void drawCurrent(bool full) {
     }
     if (st.open) {
         drawSettings(full);
+        return;
+    }
+    if (pop) {
+        if (full) drawPopup();
         return;
     }
     if (dv.open) {
@@ -6040,7 +6338,9 @@ void loop() {
         const bool cdCancel = countdownShown;
         const uint32_t drawsBefore = fullDraws;
         countdownShown = false;
-        if (qs.open) {
+        if (pop) {
+            closePopup();
+        } else if (qs.open) {
             quotesTouch(tx, ty);
         } else if (nw.open) {
             netTouch(tx, ty);
@@ -6060,6 +6360,12 @@ void loop() {
             current = homeScreen();
             drawCurrent(true);
 #endif
+        } else if (current == S_CLOCK && ty >= CARD_Y && ty < CARD_Y + CARD_H &&
+                   tx >= CARD_X[0] && tx < CARD_X[0] + CARD_W) {
+            openPopup(POP_BALANCE);          // карточка баланса — подробности
+        } else if (current == S_CLOCK && ty >= CARD_Y && ty < CARD_Y + CARD_H &&
+                   tx >= CARD_X[2] && tx < CARD_X[2] + CARD_W) {
+            openPopup(POP_WEATHER);          // карточка «На улице» — прогноз на день
         } else if (current == S_CLOCK && ty < CARD_Y) {
             openCalendar();
         } else {
@@ -6072,7 +6378,7 @@ void loop() {
 
     // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
     // обратный отсчёт в правом нижнем углу. Пока идёт тест скорости или проверка — не уходим.
-    bool away = qs.open || nw.open || st.open || calOpen || current != homeScreen();
+    bool away = pop || qs.open || nw.open || st.open || calOpen || current != homeScreen();
     if (away && (sp.running || ookla.running || nw.busy)) lastInteraction = millis();
     unsigned long idleFor = millis() - lastInteraction;
     const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
@@ -6086,7 +6392,8 @@ void loop() {
     }
     if (away && idleFor > idleLimit) {
         countdownShown = false;
-        if (qs.open) closeQuotes();
+        if (pop) closePopup();
+        else if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
         else if (st.open) closeSettings();
         else if (calOpen) {
