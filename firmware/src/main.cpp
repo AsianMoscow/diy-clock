@@ -94,6 +94,20 @@ unsigned long lastFetchAttempt = 0;
 unsigned long nextFetchDelay = 0;
 uint32_t dataVersion = 0;
 bool otaStarted = false;
+bool otaActive = false;       // идёт прошивка по Wi-Fi — ничего лишнего не делаем
+
+// Обслуживание фоном: OTA и стек Wi-Fi. Вызывается везде, где код чего-то ждёт, —
+// вместо delay(), чтобы прошивка по Wi-Fi начиналась с первого раза.
+void service() {
+    if (otaStarted) ArduinoOTA.handle();
+    yield();
+}
+
+// Подождать ms, не блокируя OTA и Wi-Fi (замена delay)
+void pause(unsigned long ms) {
+    unsigned long t0 = millis();
+    while (millis() - t0 < ms) service();
+}
 
 bool timeValid();
 
@@ -1939,7 +1953,7 @@ bool dvFetch(int m, int d) {
         } else if (!s.connected()) {
             break;
         } else {
-            delay(2);
+            service();
         }
     }
     http.end();
@@ -3626,7 +3640,7 @@ void settingsTouch(int x, int y) {
         if (dialogOkHit(x, y)) {
             tft.fillScreen(C_BG);
             txt("Перезагружаюсь…", CX, H / 2 - 12, F_M, C_TEXT, C_BG, TC_DATUM);
-            delay(300);
+            pause(300);
             ESP.restart();
         }
         drawCurrent(true);
@@ -5644,9 +5658,9 @@ void logoFinish() {
         float e = 1 - powf(1 - p, 3);  // плавное торможение
         logoHands(fmodf(h0 + dh * e, 360), fmodf(m0 + dm * e, 360));
         if (p >= 1) break;
-        delay(16);
+        pause(16);
     }
-    delay(600);
+    pause(600);
     logo.shown = false;
 }
 
@@ -5656,7 +5670,7 @@ void waitWhile(F cond, unsigned long timeoutMs) {
     unsigned long t0 = millis();
     while (cond() && millis() - t0 < timeoutMs) {
         logoTick();
-        delay(5);
+        service();
     }
 }
 
@@ -5721,6 +5735,8 @@ void setupOTA() {
 #endif
 
     ArduinoOTA.onStart([]() {
+        otaActive = true;
+        if (dv.open) freeDayView();               // больше свободной памяти под прошивку
         tft.fillScreen(C_BG);
         drawUpdateLogo(CX, 108);
         txt("Обновление прошивки…", CX, 200, F_M, C_TEXT, C_BG, TC_DATUM);
@@ -5736,6 +5752,7 @@ void setupOTA() {
         if (w >= UPD_BAR_H) tft.fillRoundRect(UPD_BAR_X, UPD_BAR_Y, w, UPD_BAR_H, UPD_BAR_H / 2, C_ACCENT);
     });
     ArduinoOTA.onError([](ota_error_t) {
+        otaActive = false;
         drawCurrent(true);
     });
 
@@ -5766,6 +5783,7 @@ void setup() {
     logoStage(0, "Подключение к Wi-Fi…");
     WiFi.mode(WIFI_STA);
     WiFi.persistent(false);
+    WiFi.setSleepMode(WIFI_NONE_SLEEP);   // без засыпания радио: приглашение OTA не теряется
     WiFi.setAutoReconnect(true);
     WiFi.hostname(OTA_HOSTNAME);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -5802,17 +5820,22 @@ void loop() {
         setupOTA();
         otaStarted = true;
     }
-    if (otaStarted) ArduinoOTA.handle();
+    service();
+    if (otaActive) return;
+
+    // Сеть — не больше одного запроса за проход loop(), между ними успевает OTA.
+    bool netDone = false;
 
     // Показания для графиков — раз в минуту на сервер
     static unsigned long lastPost = 0;
     if (timeValid() && millis() - lastPost >= SENSORS_POST_MS) {
         lastPost = millis();
         postSensors();
+        netDone = true;
     }
 
     // Опрос сервера
-    if (millis() - lastFetchAttempt >= nextFetchDelay) {
+    if (!netDone && millis() - lastFetchAttempt >= nextFetchDelay) {
         lastFetchAttempt = millis();
         linkOk = fetchData();
         if (linkOk) lastSuccess = millis();
@@ -5839,7 +5862,6 @@ void loop() {
             logoStage(1, "Синхронизация времени…");
         }
         logoTick();
-        delay(5);
         return;
     }
     if (logo.shown) {
@@ -5924,7 +5946,11 @@ void loop() {
         }
     }
 
-    drawCurrent(false);
+    // Кадры экрана — по таймеру, без delay(): loop() крутится свободно и не задерживает OTA
+    static unsigned long lastFrame = 0;
     bool anim = digs[0].anim || digs[3].anim || digs[5].anim;
-    delay(anim ? 5 : 15);
+    if (millis() - lastFrame >= (anim ? 5UL : 15UL)) {
+        lastFrame = millis();
+        drawCurrent(false);
+    }
 }
