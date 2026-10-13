@@ -1,3 +1,5 @@
 history.json
 history.json.tmp
 facts/
+sources_cache.json
+sources_cache.json.tmp

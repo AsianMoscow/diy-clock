@@ -356,6 +356,35 @@ SOURCES = {
 }
 
 
+# Последние удачные данные всех источников — на диск: после перезапуска сервера или роутера
+# часы сразу получают их (с честным возрастом), а не пустоту до первого удачного запроса.
+SOURCES_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources_cache.json")
+
+
+def save_sources():
+    snap = {n: {"data": s.data, "updated": s.updated} for n, s in SOURCES.items() if s.data is not None}
+    try:
+        tmp = SOURCES_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False)
+        os.replace(tmp, SOURCES_CACHE)
+    except OSError as e:
+        log.warning("кэш источников не записан: %s", e)
+
+
+def load_sources():
+    try:
+        with open(SOURCES_CACHE, encoding="utf-8") as f:
+            snap = json.load(f)
+    except (OSError, ValueError):
+        return
+    for name, v in snap.items():
+        src = SOURCES.get(name)
+        if src and src.data is None and v.get("data") is not None:
+            src.data, src.updated = v["data"], v.get("updated")
+    log.info("кэш источников: %s", ", ".join(snap))
+
+
 async def run_source(src: Source, session):
     while True:
         try:
@@ -364,6 +393,7 @@ async def run_source(src: Source, session):
                 result = {**src.data, **result}
             src.data, src.updated, src.error = result, time.time(), None
             log.info("[%s] ok", src.name)
+            save_sources()
             delay = src.interval
         except asyncio.CancelledError:
             raise
@@ -1298,6 +1328,7 @@ async def legacy_handler(request):
 
 
 async def on_startup(app):
+    load_sources()
     app["session"] = aiohttp.ClientSession(
         headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=15)
     )
