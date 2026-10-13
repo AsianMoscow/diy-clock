@@ -3280,7 +3280,6 @@ void drawFestive(bool full) {
         if (mode == 1) {
             nyText("Сегодня", 16, FS_TEXT_Y + 4, F_M, NY_TEXT2);
             nyText("Новый год!", 16, FS_TEXT_Y + 30, F_T, NY_GOLD);
-            nyText("до полуночи", 200, FS_TEXT_Y + 14, F_S, NY_TEXT2);
         } else {
             nyText("С Новым годом!", 16, FS_TEXT_Y + 4, F_T, NY_GOLD);
             nyText("Счастья, тепла и удачи!", 16, 262, F_S, NY_TEXT);
