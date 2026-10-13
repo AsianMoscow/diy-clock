@@ -9,7 +9,7 @@
 // Необязательно: пароль для OTA (тогда в platformio.ini раскомментируйте upload_flags)
 // #define OTA_PASSWORD "change-me"
 
-// Необязательно: другая сеть для QR-кода в окне «Пробив интернета» (например, гостевая).
+// Необязательно: другая сеть для QR-кода в окне Internet checker (например, гостевая).
 // Без этих строк QR ведёт в WIFI_SSID / WIFI_PASS.
 // #define QR_WIFI_SSID "Гости"
 // #define QR_WIFI_PASS "пароль-для-гостей"

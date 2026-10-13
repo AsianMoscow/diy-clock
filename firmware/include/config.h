@@ -69,7 +69,7 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 // Если касания путают верх и низ — прибавьте или вычтите 4 (7 <-> 3), лево и право — 2.
 #define TOUCH_CALIBRATION { 450, 3400, 350, 3400, 3 }
 
-// --- QR-код для подключения к Wi-Fi (окно «Пробив интернета» → «QR») ---
+// --- QR-код для подключения к Wi-Fi (окно Internet checker → «QR») ---
 // По умолчанию — сеть, к которой подключены сами часы (secrets.h). Для гостевой сети задайте
 // в secrets.h QR_WIFI_SSID и QR_WIFI_PASS (пустой пароль — открытая сеть).
 #ifndef QR_WIFI_SSID
@@ -78,7 +78,7 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 #endif
 #define QR_SHOW_PASS 0   // 1 — пароль виден текстом рядом с кодом, 0 — только код
 
-// --- Перезагрузка роутера из окна «Пробив интернета» ---
+// --- Перезагрузка роутера из окна Internet checker ---
 // Токен должен совпадать с REBOOT_TOKEN в server.conf; задаётся в secrets.h.
 #ifndef REBOOT_TOKEN
 #define REBOOT_TOKEN ""

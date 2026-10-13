@@ -62,7 +62,7 @@ struct Model {
     Section lossesS;   long day = 0; Loss personnel, tanks, apv, artillery, uav;
 } M;
 
-// Пробив интернета: итог, который сервер присылает вместе с остальными данными
+// Internet checker: итог, который сервер присылает вместе с остальными данными
 enum NetLevel : uint8_t { NL_UNKNOWN, NL_OK, NL_PARTIAL, NL_DOWN };
 struct NetSummary {
     NetLevel level = NL_UNKNOWN;
@@ -1041,7 +1041,7 @@ void drawClock(struct tm* t, bool full) {
         drawChrome();
         tft.fillRoundRect(6, 8, 44, 36, 8, C_CARD);                 // кнопка "цитаты"
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_TEXT2, C_CARD);
-        tft.fillRoundRect(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H, 8, C_CARD);   // кнопка "пробив"
+        tft.fillRoundRect(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H, 8, C_CARD);   // кнопка Internet checker
         for (int i = 0; i < 3; i++) {
 #if CARDS_FILLED
             tft.fillRoundRect(CARD_X[i], CARD_Y, CARD_W, CARD_H, 10, C_CARD);
@@ -1076,7 +1076,7 @@ void drawClock(struct tm* t, bool full) {
 
     uint32_t prevVer = ver;
     if (needsUpdate(full, ver, lastAge)) {
-        drawNetButton();   // шарик: связь с сервером и итог пробива интернета
+        drawNetButton();   // шарик: связь с сервером и итог Internet checker
         drawBalanceCard();
         drawStatusBar();
 
@@ -1953,7 +1953,7 @@ void quotesTouch(int x, int y) {
 }
 
 // =====================================================================
-//  Пробив интернета: окно со списком контрольных точек, открывается шариком
+//  Internet checker: окно со списком контрольных точек, открывается шариком
 //  в правом верхнем углу главного экрана. Проверяет роутер: /api/v1/net
 // =====================================================================
 constexpr int NET_MAX = 8;
@@ -1970,7 +1970,7 @@ struct NetWin {
     bool open = false;
     bool busy = false;
     bool qr = false;               // вместо списка показан QR-код Wi-Fi
-    bool confirm = false;          // открыт диалог «Перезагрузить малинку?»
+    bool confirm = false;          // открыт диалог «Перезагрузить сервер?»
     long uptime = -1;              // аптайм роутера в момент запроса, сек
     float load = -1;
     int count = 0;
@@ -2063,13 +2063,7 @@ void drawNetHeader() {
     if (!nw.err[0] && nw.uptime >= 0) {
         char u[32];
         fmtUptime(nw.uptime + (long)((millis() - nw.fetchedAt) / 1000), u, sizeof(u));
-        if (nw.load >= 0) {
-            char l[16];
-            fmtNum(l, sizeof(l), nw.load, 2);
-            snprintf(up, sizeof(up), "малинка: %s, нагр. %s", u, l);
-        } else {
-            snprintf(up, sizeof(up), "малинка: %s", u);
-        }
+        snprintf(up, sizeof(up), "сервер: %s", u);
     }
     drawGlobe(30, 26, 13, netColor(nw.err[0] ? NL_UNKNOWN : nw.level), C_BG);
     txt(a, W - 16, 4, F_S, netColor(nw.level), C_BG, TR_DATUM, 300);
@@ -2232,11 +2226,11 @@ void drawWifiQr() {
         txt("телефона на код", tx, 236, F_S, C_TEXT2);
     }
 
-    calButton(16, N_BTN_Y, N_CLOSE_X - 8 - 16, N_BTN_H, "◀ К пробиву", C_BTN, C_TEXT, F_S);
+    calButton(16, N_BTN_Y, N_CLOSE_X - 8 - 16, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
-// ---------- перезагрузка малинки: только через диалог подтверждения ----------
+// ---------- перезагрузка сервера: только через диалог подтверждения ----------
 constexpr int D_X = 50, D_Y = 64, D_W = W - 100, D_H = 180;
 constexpr int D_BTN_Y = D_Y + D_H - 58, D_BTN_H = 42;
 constexpr int D_CANCEL_X = D_X + 18, D_OK_X = D_X + D_W / 2 + 6, D_BTN_W = D_W / 2 - 24;
@@ -2245,7 +2239,7 @@ void drawRebootDialog() {
     tft.fillRoundRect(D_X - 3, D_Y - 3, D_W + 6, D_H + 6, 16, C_BG);      // тень-рамка
     tft.fillRoundRect(D_X, D_Y, D_W, D_H, 14, C_CARD);
     tft.drawRoundRect(D_X, D_Y, D_W, D_H, 14, C_LINE);
-    txt("Перезагрузить малинку?", D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt("Перезагрузить сервер?", D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
     txt("Интернет и часы пропадут", D_X + D_W / 2, D_Y + 58, F_S, C_TEXT2, C_CARD, TC_DATUM);
     txt("примерно на 1–2 минуты.", D_X + D_W / 2, D_Y + 80, F_S, C_TEXT2, C_CARD, TC_DATUM);
     calButton(D_CANCEL_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Отмена", C_BTN, C_TEXT, F_S);
@@ -2274,7 +2268,7 @@ bool postReboot() {
     int code = http.POST("{}");
     http.end();
     if (code == HTTP_CODE_OK) {
-        strlcpy(nw.err, "Малинка перезагружается. Связь вернётся через 1–2 минуты.", sizeof(nw.err));
+        strlcpy(nw.err, "Сервер перезагружается. Связь вернётся через 1–2 минуты.", sizeof(nw.err));
         nw.info = true;
         return true;
     }
@@ -2293,7 +2287,7 @@ void drawNet(bool full) {
     }
     if (full) {
         tft.fillScreen(C_BG);
-        txt("Пробив", 54, 8, F_T, C_TEXT);
+        txt("Internet checker", 54, 10, F_M, C_TEXT);
         drawNetHeader();
         drawNetBody();
         drawNetButtons();

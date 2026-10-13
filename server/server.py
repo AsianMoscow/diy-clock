@@ -7,7 +7,7 @@
   GET /api/v1/quote   — одна цитата из quotes.txt: ?i=N (по номеру) или ?random=1
   POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
   GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
-  GET /api/v1/net     — пробив интернета по контрольным точкам: ?force=1 — проверить сейчас
+  GET /api/v1/net     — Internet checker: проверка контрольных точек: ?force=1 — проверить сейчас
                         (+ аптайм и нагрузка роутера)
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
 """
@@ -295,7 +295,7 @@ def section(name, transform=None):
     return {"ok": src.error is None and src.data is not None, "age": src.age(), "data": data}
 
 
-# ---------- Пробив интернета ----------
+# ---------- Internet checker ----------
 # Роутер раз в NET_INTERVAL секунд проверяет контрольные точки, часы показывают итог шариком
 # в углу главного экрана, а касание шарика открывает список точек.
 # NET_CHECKS в server.conf — свои точки, по одной на строку (или через «;»):
@@ -720,7 +720,7 @@ def host_info():
 
 
 async def net_handler(request):
-    """Результаты пробива. ?force=1 — проверить заново прямо сейчас (несколько секунд)."""
+    """Результаты Internet checker. ?force=1 — проверить заново прямо сейчас (несколько секунд)."""
     note_client(request)
     if request.query.get("force") == "1" and time.time() - NetState.updated > 5:
         await net_refresh(request.app["session"])
