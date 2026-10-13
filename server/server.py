@@ -779,6 +779,7 @@ def load_quotes():
 # кэширует на диск: facts/MM-DD.json рядом с server.py. Часы спрашивают /api/v1/day?m=10&d=13.
 FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts"))
 FACTS_MAX_AGE = 60 * 86400                 # раз в два месяца освежать кэш
+FACTS_VER = 2                              # меняется формат/порядок — старый кэш пересобирается
 FACTS_LIMIT = 4600                         # байт текста на день — столько часы держат в памяти
 WIKI_API = "https://ru.wikipedia.org/w/api.php"
 MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
@@ -912,11 +913,27 @@ def _spread(items, n):
     return [items[int(i * step)] for i in range(n)]
 
 
+def _year_key(item):
+    """Год пункта «1961 — …» / «54 до н. э. — …»; пункты без года — в конец."""
+    m = re.match(r"^(\d{1,4})( до н\. ?э\.)?\s+—", item)
+    if not m:
+        return -10 ** 6
+    y = int(m.group(1))
+    return -y if m.group(2) else y
+
+
 def day_payload(sec):
     plan = [("Памятные дни", "holidays", 6), ("Этот день в истории", "events", 16),
             ("Родились", "births", 6), ("Народные приметы", "omens", 3)]
     while True:
-        sections = [{"t": title, "items": _spread(sec[key], n)} for title, key, n in plan if sec[key]]
+        sections = []
+        for title, key, n in plan:
+            if not sec[key]:
+                continue
+            items = _spread(sec[key], n)
+            if key in ("events", "births"):            # сверху новее, дальше вглубь веков
+                items = sorted(items, key=_year_key, reverse=True)
+            sections.append({"t": title, "items": items})
         size = len(json.dumps(sections, ensure_ascii=False).encode())
         if size <= FACTS_LIMIT or all(n <= 2 for _, _, n in plan):
             return sections
@@ -934,7 +951,7 @@ async def fetch_day(session, month, day):
     wikitext = (data.get("parse") or {}).get("wikitext") or ""
     if not wikitext:
         raise RuntimeError("пустая статья")
-    return {"title": title, "src": "Википедия", "sections": day_payload(wiki_sections(wikitext))}
+    return {"v": FACTS_VER, "title": title, "src": "Википедия", "sections": day_payload(wiki_sections(wikitext))}
 
 
 def day_text(p):
@@ -972,7 +989,7 @@ async def day_handler(request):
                 cached = json.load(f)
         except (OSError, ValueError):
             cached = None
-    if cached and time.time() - os.path.getmtime(path) < FACTS_MAX_AGE:
+    if cached and cached.get("v") == FACTS_VER and time.time() - os.path.getmtime(path) < FACTS_MAX_AGE:
         return reply(cached)
     try:
         fresh = await fetch_day(request.app["session"], m, d)

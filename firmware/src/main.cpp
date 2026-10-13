@@ -1655,7 +1655,7 @@ struct DvLine { uint16_t off; uint8_t len; uint8_t kind; };
 
 constexpr int DV_BUF = 6144;          // текст дня (сервер отдаёт до ~4,6 КБ) + наши праздники
 constexpr int DV_LINES = 260;
-constexpr int DV_X = 16, DV_Y0 = 60, DV_Y1 = 262, DV_RIGHT = W - 6;
+constexpr int DV_X = 16, DV_Y0 = 58, DV_Y1 = 266, DV_RIGHT = W - 6;
 constexpr int DV_TEXT_W = DV_RIGHT - 18 - DV_X;      // справа — полоса прокрутки
 constexpr int DV_BTN_Y = 272, DV_BTN_H = 42;
 
@@ -1833,6 +1833,8 @@ void dvBuild() {
         if (dv.count) dvAddLine(0, 0, DK_GAP);
         dvPara(note, DK_NOTE);
     }
+    dvAddLine(0, 0, DK_GAP);          // запас снизу: последняя строка не прилипает к кнопкам
+    dvAddLine(0, 0, DK_GAP);
 }
 
 int dvMaxScroll() {
@@ -1870,10 +1872,9 @@ void drawDvLine(const DvLine& l, int y) {
 void drawDvText() {
     int maxScroll = dvMaxScroll();
     dv.scroll = constrain(dv.scroll, 0, maxScroll);
-    tft.fillRect(0, DV_Y0 - 2, W, DV_Y1 - DV_Y0 + 4, C_BG);
+    tft.fillRect(0, DV_Y0 - 4, W, DV_Y1 - DV_Y0 + 6, C_BG);   // всё окно текста, до самых кнопок
     int y = DV_Y0, i = dv.scroll;
-    if (i < dv.count && dv.lines[i].kind == DK_HEAD) y -= 8;   // заголовок сверху окна — без лишнего отступа
-    for (; i < dv.count && y + dvHeight(dv.lines[i].kind) <= DV_Y1 + 8; i++) {
+    for (; i < dv.count && y + dvHeight(dv.lines[i].kind) <= DV_Y1; i++) {
         drawDvLine(dv.lines[i], y);
         y += dvHeight(dv.lines[i].kind);
     }
@@ -1901,7 +1902,7 @@ void drawDvHeader() {
     snprintf(sub, sizeof(sub), "%s, %d", dayNames[weekdayOf(cal.year, cal.month, cal.sel)], cal.year);
     txt(sub, DV_X + w + 14, 22, F_S, C_TEXT2);
     if (dv.loaded) txt("Википедия", W - 16, 22, F_S, C_DIM, C_BG, TR_DATUM);
-    tft.drawFastHLine(DV_X, DV_Y0 - 8, W - 2 * DV_X, C_LINE);
+    tft.drawFastHLine(DV_X, DV_Y0 - 6, W - 2 * DV_X, C_LINE);
 }
 
 void drawDvButtons() {
@@ -1916,6 +1917,21 @@ void drawDayView() {
     drawDvText();
     drawDvButtons();
 }
+
+// Свайп как на телефоне: текст едет за пальцем построчно, после отпускания — по инерции.
+// dy > 0 — палец вниз: текст вниз, показываются строки выше.
+struct DvSwipe {
+    bool down = false, dragged = false;
+    bool ignore = false;              // касание, которым карточку открыли, — не считать
+    int x0 = 0, y0 = 0, lastY = 0;
+    int acc = 0;                      // накопленный сдвиг пальца, ещё не превращённый в строки
+    unsigned long lastSeen = 0, lastMove = 0;
+    float vel = 0;                    // px/мс, для инерции
+    unsigned long flingT = 0;
+} dsw;
+
+constexpr int DV_DRAG_START = 10;     // px — с какого сдвига касание считается свайпом
+constexpr unsigned long DV_RELEASE_MS = 90;   // столько без касания — палец убран
 
 void dvLoad() {                       // собрать текст выбранного дня и показать
     tft.fillScreen(C_BG);
@@ -1939,6 +1955,9 @@ void openDayView() {
         return;
     }
     dv.open = true;
+    dsw = DvSwipe();
+    dsw.down = dsw.ignore = true;     // палец ещё на кнопке «Факты дня» — дождаться отпускания
+    dsw.lastSeen = millis();
     dvLoad();
 }
 
@@ -1973,7 +1992,8 @@ void dvShiftDay(int delta) {
     dvLoad();
 }
 
-void dayViewTouch(int x, int y) {
+// Касание без сдвига: кнопки внизу; по тексту — страница вверх/вниз (верхняя/нижняя половина)
+void dayViewTap(int x, int y) {
     if (y >= DV_BTN_Y - 6) {
         if (x >= W - 16 - 150 - 6) closeDayView();
         else if (x < 92) dvShiftDay(-1);
@@ -1993,6 +2013,88 @@ void dayViewTouch(int x, int y) {
     if (ns == dv.scroll) return;
     dv.scroll = ns;
     drawDvText();
+}
+
+// Сдвинуть текст на px пикселей (накопительно); true — что-то перерисовали
+bool dvScrollBy(int px) {
+    dsw.acc += px;
+    int maxScroll = dvMaxScroll(), s0 = dv.scroll;
+    while (dsw.acc < 0 && dv.scroll < maxScroll) {          // палец вверх — к новым строкам
+        int h = dvHeight(dv.lines[dv.scroll].kind);
+        if (-dsw.acc < h) break;
+        dsw.acc += h;
+        dv.scroll++;
+    }
+    while (dsw.acc > 0 && dv.scroll > 0) {                  // палец вниз — к прежним
+        int h = dvHeight(dv.lines[dv.scroll - 1].kind);
+        if (dsw.acc < h) break;
+        dsw.acc -= h;
+        dv.scroll--;
+    }
+    if ((dv.scroll == 0 && dsw.acc > 0) || (dv.scroll == maxScroll && dsw.acc < 0)) dsw.acc = 0;   // упёрлись
+    if (dv.scroll == s0) return false;
+    drawDvText();
+    return true;
+}
+
+// Вызывается из loop() каждый проход, пока открыта карточка дня; true — было касание
+bool dayViewPoll() {
+    uint16_t x = 0, y = 0;
+    bool t = tft.getTouch(&x, &y);
+    unsigned long now = millis();
+    if (t) {
+        dsw.lastSeen = now;
+        if (!dsw.down) {                                    // палец коснулся
+            dsw = DvSwipe();
+            dsw.down = true;
+            dsw.x0 = x;
+            dsw.y0 = dsw.lastY = y;
+            dsw.lastSeen = dsw.lastMove = now;
+            return true;
+        }
+        if (dsw.ignore) return true;
+        if (!dsw.dragged && dsw.y0 >= DV_Y0 - 10 && dsw.y0 < DV_BTN_Y - 6 && abs((int)y - dsw.y0) > DV_DRAG_START) {
+            dsw.dragged = true;
+            dsw.lastY = y;
+            dsw.lastMove = now;
+        }
+        if (dsw.dragged && y != dsw.lastY) {
+            int dy = (int)y - dsw.lastY;
+            unsigned long dt = max(1UL, now - dsw.lastMove);
+            dsw.vel = dsw.vel * 0.4f + 0.6f * (float)dy / dt;      // сглаженная скорость пальца
+            dsw.lastY = y;
+            dsw.lastMove = now;
+            dvScrollBy(dy);
+        }
+        return true;
+    }
+    if (dsw.down && now - dsw.lastSeen > DV_RELEASE_MS) {    // палец убран
+        dsw.down = false;
+        if (dsw.ignore) {
+            dsw.ignore = false;
+        } else if (!dsw.dragged) {
+            dayViewTap(dsw.x0, dsw.y0);
+        } else if (now - dsw.lastMove < 120 && fabsf(dsw.vel) > 0.25f) {
+            dsw.flingT = now;                               // бросок — докрутить по инерции
+        } else {
+            dsw.vel = 0;
+        }
+        return true;
+    }
+    if (!dsw.down && dsw.flingT && dv.open) {               // инерция: скорость гаснет
+        unsigned long dt = now - dsw.flingT;
+        if (dt < 16) return false;
+        dsw.flingT = now;
+        dsw.vel *= powf(0.94f, dt / 16.0f);
+        int px = (int)(dsw.vel * dt);
+        if (fabsf(dsw.vel) < 0.05f || (px && !dvScrollBy(px) && dsw.acc == 0)) {
+            dsw.flingT = 0;
+            dsw.vel = 0;
+            dsw.acc = 0;
+        }
+        return true;
+    }
+    return false;
 }
 
 void calendarTouch(int x, int y) {
@@ -5312,7 +5414,16 @@ void loop() {
     // календарь. В остальных случаях левая половина экрана — назад, правая — вперёд.
     static bool countdownShown = false;
     uint16_t tx = 0, ty = 0;
-    if (tft.getTouch(&tx, &ty) && millis() - lastTouch > TOUCH_DEBOUNCE_MS) {
+    if (dv.open) {                            // карточка дня: свайпы, своя обработка касаний
+        if (dayViewPoll()) {
+            lastTouch = lastInteraction = millis();
+            if (countdownShown) {             // убрать значок отсчёта поверх кнопки «Закрыть»
+                countdownShown = false;
+                tft.fillRect(CD_X - CD_R - 4, CD_Y - CD_R - 4, 2 * CD_R + 8, 2 * CD_R + 8, C_BG);
+                if (dv.open) drawDvButtons();
+            }
+        }
+    } else if (tft.getTouch(&tx, &ty) && millis() - lastTouch > TOUCH_DEBOUNCE_MS) {
         lastTouch = lastInteraction = millis();
         if (countdownShown) {                 // отсчёт отменён касанием — убрать значок
             countdownShown = false;
@@ -5324,8 +5435,6 @@ void loop() {
             netTouch(tx, ty);
         } else if (st.open) {
             settingsTouch(tx, ty);
-        } else if (dv.open) {
-            dayViewTouch(tx, ty);
         } else if (calOpen) {
             calendarTouch(tx, ty);
         } else if (current == S_CLOCK && tx < 56 && ty < 56) {
