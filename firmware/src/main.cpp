@@ -652,6 +652,10 @@ constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 3
 
 // Фон и точки навигации внизу
 void drawNavDots() {
+    // «ручка» для свайпа: тонкие полоски по бокам от точек — здесь листают влево/вправо
+    const int hy = 312, hw = 36, gap = (S_COUNT - 1) * 7 + 14;
+    tft.fillRoundRect(CX - gap - hw, hy - 1, hw, 3, 1, C_LINE);
+    tft.fillRoundRect(CX + gap, hy - 1, hw, 3, 1, C_LINE);
     const int y = 312;
     const int span = (S_COUNT - 1) * 14;
     for (int i = 0; i < S_COUNT; i++) {
@@ -6402,10 +6406,14 @@ void setup() {
 }
 
 // ---------- Касания главных экранов: касание, свайп, удержание ----------
-// Экраны листаются свайпом: влево — следующий, вправо — предыдущий. Касание (без сдвига)
-// срабатывает при отпускании — кнопки, карточки, календарь. На экране потерь удержание глаза
-// снимает блюр.
-constexpr int SWIPE_MIN = 50;                     // px по горизонтали — это свайп
+// Экраны листаются свайпом по нижней полосе: палец ставится внизу посередине (у точек)
+// и ведётся влево — следующий экран, вправо — предыдущий. Срабатывает сразу, как палец
+// прошёл SWIPE_MIN, не дожидаясь отпускания. Свайпы в остальной части экрана не листают —
+// там только касания (при отпускании): кнопки, карточки, календарь. Удержание глаза на
+// экране потерь снимает блюр.
+constexpr int SWIPE_MIN = 36;                     // px по горизонтали — это свайп
+constexpr int SWIPE_ZONE_Y = H - 56;              // нижняя полоса экрана…
+constexpr int SWIPE_ZONE_HALF = 120;              // …шириной ±120 px от центра
 constexpr int TAP_SLOP = 18;                      // px — дрожание пальца при касании
 constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без касания — палец убран
 
@@ -6434,7 +6442,7 @@ void mainTap(int tx, int ty) {
 }
 
 struct MainTouch {
-    bool down = false, hold = false, done = false;
+    bool down = false, hold = false, done = false, swipe = false;
     int x0 = 0, y0 = 0, x = 0, y = 0;
     unsigned long lastSeen = 0;
 } mt;
@@ -6454,10 +6462,18 @@ int mainTouchPoll() {
             mt.lastSeen = now;
             mt.hold = eyeHit(x, y);
             if (mt.hold) eyeHoldStart();
+            mt.swipe = y >= SWIPE_ZONE_Y && abs((int)x - CX) <= SWIPE_ZONE_HALF;
             return 1;
         }
         mt.x = x;
         mt.y = y;
+        if (mt.swipe && !mt.done && abs(mt.x - mt.x0) >= SWIPE_MIN) {   // листаем сразу
+            int dir = mt.x < mt.x0 ? 1 : -1;          // влево — следующий, вправо — предыдущий
+            mt.done = true;
+            current = (Screen)((current + dir + S_COUNT) % S_COUNT);
+            drawCurrent(true);
+            return 2;
+        }
         if (mt.hold) {
             if (!eyeHit(x, y)) {                      // палец съехал с глаза
                 mt.hold = false;
@@ -6478,11 +6494,7 @@ int mainTouchPoll() {
         }
         if (mt.done) return 2;
         const int dx = mt.x - mt.x0, dy = mt.y - mt.y0;
-        if (abs(dx) >= SWIPE_MIN && abs(dx) > abs(dy) * 3 / 2) {
-            int dir = dx < 0 ? 1 : -1;                // влево — следующий, вправо — предыдущий
-            current = (Screen)((current + dir + S_COUNT) % S_COUNT);
-            drawCurrent(true);
-        } else if (abs(dx) <= TAP_SLOP && abs(dy) <= TAP_SLOP) {
+        if (abs(dx) <= TAP_SLOP && abs(dy) <= TAP_SLOP) {
             mainTap(mt.x0, mt.y0);
         }
         return 2;
