@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <time.h>
 #include <qrcode.h>
+#include <EEPROM.h>
 
 #include "config.h"
 #include "fonts/font_s.h"
@@ -379,23 +380,46 @@ void readIndoor() {
 // Обычный RGB(0x24,0x24,0x24) даёт заметный зелёный оттенок на тёмных тонах.
 #define GREY5(r5) (uint16_t)(((r5) << 11) | (((((r5) * 63 + 15) / 31)) << 5) | (r5))
 
-constexpr uint16_t C_BG     = 0x0000;
-#if CARDS_FILLED
-constexpr uint16_t C_CARD   = GREY5(4);    // ~#212021
-#else
-constexpr uint16_t C_CARD   = C_BG;
-#endif
-constexpr uint16_t C_LINE   = GREY5(6);    // разделители и контуры
-constexpr uint16_t C_TEXT   = 0xFFFF;
-constexpr uint16_t C_TEXT2  = GREY5(20);   // вторичный текст
-constexpr uint16_t C_DIM    = GREY5(11);   // устаревшие данные
-constexpr uint16_t C_CLOUD  = GREY5(26);
-constexpr uint16_t C_ACCENT = RGB(0x60, 0xCD, 0xFF);
-constexpr uint16_t C_GOOD   = RGB(0x6C, 0xCB, 0x5F);
-constexpr uint16_t C_BAD    = RGB(0xFF, 0x99, 0xA4);
-constexpr uint16_t C_WARN   = RGB(0xFC, 0xE1, 0x00);
-constexpr uint16_t C_HOLIDAY = RGB(0xFF, 0x4D, 0x4D);  // государственные праздники и выходные
-constexpr uint16_t C_OBS     = RGB(0xFF, 0xA6, 0x3D);  // церковные, народные, памятные даты
+#define HEX565(x) RGB(((x) >> 16) & 0xFF, ((x) >> 8) & 0xFF, (x) & 0xFF)
+
+// Темы оформления: выбираются в настройках (шестерёнка в правом нижнем углу главного экрана),
+// номер темы хранится в EEPROM и переживает перезагрузку.
+struct Theme {
+    const char* name;
+    bool light;
+    uint16_t bg, card, line, text, text2, dim, cloud, accent, good, bad, warn, holiday, obs, btn, seg;
+};
+
+const Theme THEMES[] = {
+    // name            light  bg               card             line             text             text2            dim              cloud            accent           good             bad              warn             holiday          obs              btn              seg (цифры часов)
+    {"Тёмная",         false, 0x0000,          GREY5(4),        GREY5(6),        0xFFFF,          GREY5(20),       GREY5(11),       GREY5(26),       HEX565(0x60CDFF), HEX565(0x6CCB5F), HEX565(0xFF99A4), HEX565(0xFCE100), HEX565(0xFF4D4D), HEX565(0xFFA63D), GREY5(8),        HEX565(SEG_COLOR)},
+    {"Светлая",        true,  HEX565(0xF3F3F3), HEX565(0xFFFFFF), HEX565(0xD5D5D5), HEX565(0x1A1A1A), HEX565(0x5F5F5F), HEX565(0xA0A0A0), HEX565(0x8A8A8A), HEX565(0x005FB8), HEX565(0x0F7B0F), HEX565(0xC42B1C), HEX565(0x9D5D00), HEX565(0xD13438), HEX565(0xCA5010), HEX565(0xE2E2E2), HEX565(0x005FB8)},
+    {"Dracula",        false, HEX565(0x282A36), HEX565(0x343746), HEX565(0x44475A), HEX565(0xF8F8F2), HEX565(0xC0C3D4), HEX565(0x6272A4), HEX565(0xBFBFD0), HEX565(0xBD93F9), HEX565(0x50FA7B), HEX565(0xFF5555), HEX565(0xF1FA8C), HEX565(0xFF5555), HEX565(0xFFB86C), HEX565(0x44475A), HEX565(0xBD93F9)},
+    {"Nord",           false, HEX565(0x2E3440), HEX565(0x3B4252), HEX565(0x434C5E), HEX565(0xECEFF4), HEX565(0xA5AEBF), HEX565(0x616E88), HEX565(0xD8DEE9), HEX565(0x88C0D0), HEX565(0xA3BE8C), HEX565(0xBF616A), HEX565(0xEBCB8B), HEX565(0xBF616A), HEX565(0xD08770), HEX565(0x4C566A), HEX565(0x88C0D0)},
+    {"Monokai",        false, HEX565(0x272822), HEX565(0x34352F), HEX565(0x49483E), HEX565(0xF8F8F2), HEX565(0xCFCFC2), HEX565(0x75715E), HEX565(0xCFCFC2), HEX565(0x66D9EF), HEX565(0xA6E22E), HEX565(0xF92672), HEX565(0xE6DB74), HEX565(0xF92672), HEX565(0xFD971F), HEX565(0x49483E), HEX565(0xA6E22E)},
+    {"Solarized",      false, HEX565(0x002B36), HEX565(0x073642), HEX565(0x0E4B59), HEX565(0xEEE8D5), HEX565(0x93A1A1), HEX565(0x586E75), HEX565(0x93A1A1), HEX565(0x268BD2), HEX565(0x859900), HEX565(0xDC322F), HEX565(0xB58900), HEX565(0xDC322F), HEX565(0xCB4B16), HEX565(0x0E4B59), HEX565(0x2AA198)},
+    {"Solarized светлая", true, HEX565(0xFDF6E3), HEX565(0xEEE8D5), HEX565(0xD9D2BC), HEX565(0x073642), HEX565(0x586E75), HEX565(0x93A1A1), HEX565(0x657B83), HEX565(0x268BD2), HEX565(0x859900), HEX565(0xDC322F), HEX565(0xB58900), HEX565(0xDC322F), HEX565(0xCB4B16), HEX565(0xE4DDC8), HEX565(0x268BD2)},
+    {"GitHub светлая", true,  HEX565(0xFFFFFF), HEX565(0xF6F8FA), HEX565(0xD0D7DE), HEX565(0x1F2328), HEX565(0x59636E), HEX565(0x8C959F), HEX565(0x8C959F), HEX565(0x0969DA), HEX565(0x1A7F37), HEX565(0xCF222E), HEX565(0x9A6700), HEX565(0xCF222E), HEX565(0xBC4C00), HEX565(0xEAEEF2), HEX565(0x0969DA)},
+};
+constexpr int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
+Theme theme = THEMES[0];
+uint8_t themeIdx = 0;
+
+// Цвета — из текущей темы (раньше были константами; имена прежние)
+#define C_BG      (theme.bg)
+#define C_CARD    (theme.card)
+#define C_LINE    (theme.line)       // разделители и контуры
+#define C_TEXT    (theme.text)
+#define C_TEXT2   (theme.text2)      // вторичный текст
+#define C_DIM     (theme.dim)        // устаревшие данные
+#define C_CLOUD   (theme.cloud)
+#define C_ACCENT  (theme.accent)
+#define C_GOOD    (theme.good)
+#define C_BAD     (theme.bad)
+#define C_WARN    (theme.warn)
+#define C_HOLIDAY (theme.holiday)    // государственные праздники и выходные
+#define C_OBS     (theme.obs)        // церковные, народные, памятные даты
+#define C_BTN     (theme.btn)
 
 // =====================================================================
 //  Шрифты
@@ -521,6 +545,7 @@ const char* monthsNom[] = {"Январь", "Февраль", "Март", "Апр
 const char* calDays[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
 
 constexpr int FOOTER_Y = 284;
+constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 30;   // касание: угол 56x48
 
 // Фон и точки навигации внизу
 void drawNavDots() {
@@ -767,7 +792,7 @@ SegDigit digs[6];   // H H M M S S
 uint16_t segOn, segOff;
 
 void clockLayout() {
-    segOn = RGBHEX(SEG_COLOR);
+    segOn = theme.seg;
     segOff = SEG_GHOST ? lerp565(C_BG, segOn, 22) : C_BG;
     uint16_t secOn = C_TEXT2;
     uint16_t secOff = SEG_GHOST ? lerp565(C_BG, secOn, 22) : C_BG;
@@ -965,7 +990,7 @@ void drawOutdoorCard() {
 void drawStatusBar() {
     char buf[96] = "";
     if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
-    txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 456);
+    txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
 }
 
 // Дата под часами: день недели красный в выходные, число — красное в государственный праздник
@@ -1000,6 +1025,44 @@ void drawQuoteIcon(int x, int y, uint16_t c, uint16_t bg) {
 }
 
 constexpr int QUOTE_ICON_X = 10, QUOTE_ICON_Y = 10;   // касание в углу 56x56 открывает цитаты
+
+// ---------- Тема оформления: выбор, хранение в EEPROM ----------
+constexpr int EE_SIZE = 16, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1;
+constexpr uint8_t EE_MAGIC = 0xC7;
+
+void clockLayout();
+
+void applyTheme(uint8_t i) {
+    themeIdx = i < THEME_COUNT ? i : 0;
+    theme = THEMES[themeIdx];
+#if !CARDS_FILLED
+    theme.card = theme.bg;                 // карточки — только контуром на фоне
+#endif
+    clockLayout();                         // цвета цифр часов зависят от темы
+}
+
+void loadTheme() {
+    EEPROM.begin(EE_SIZE);
+    applyTheme(EEPROM.read(EE_MAGIC_ADDR) == EE_MAGIC ? EEPROM.read(EE_THEME_ADDR) : 0);
+}
+
+void saveTheme() {
+    EEPROM.write(EE_MAGIC_ADDR, EE_MAGIC);
+    EEPROM.write(EE_THEME_ADDR, themeIdx);
+    EEPROM.commit();
+}
+
+// Шестерёнка: зубцы, колесо и отверстие
+void drawGear(int cx, int cy, int r, uint16_t c, uint16_t bg) {
+    for (int k = 0; k < 8; k++) {
+        float a = k * PI / 4;
+        tft.drawWideLine(cx + r * 0.55f * cosf(a), cy + r * 0.55f * sinf(a),
+                         cx + r * cosf(a), cy + r * sinf(a), r * 0.42f, c, bg);
+    }
+    tft.fillSmoothCircle(cx, cy, r * 3 / 4, c, bg);
+    tft.fillSmoothCircle(cx, cy, r * 3 / 10, bg, c);
+}
+
 
 // Шарик интернета: окружность, меридианы и параллели
 void drawGlobe(int cx, int cy, int r, uint16_t c, uint16_t bg) {
@@ -1042,6 +1105,8 @@ void drawClock(struct tm* t, bool full) {
         tft.fillRoundRect(6, 8, 44, 36, 8, C_CARD);                 // кнопка "цитаты"
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_TEXT2, C_CARD);
         tft.fillRoundRect(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H, 8, C_CARD);   // кнопка Internet checker
+        tft.fillRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 8, C_CARD);   // кнопка «Настройки»
+        drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
 #if CARDS_FILLED
             tft.fillRoundRect(CARD_X[i], CARD_Y, CARD_W, CARD_H, 10, C_CARD);
@@ -1134,7 +1199,6 @@ constexpr int PNL_PAD = 14, PNL_IN = PNL_W - 2 * PNL_PAD;
 constexpr int PNL_BTN_Y = PNL_Y + PNL_H - 50, PNL_BTN_H = 38;
 constexpr int PNL_HOL_Y = PNL_Y + 88;          // начало блока праздника в панели
 
-constexpr uint16_t C_BTN = GREY5(8);
 
 void todayYMD(int& y, int& m, int& d) {
     time_t now = time(nullptr);
@@ -2200,11 +2264,11 @@ void drawWifiQr() {
         int scale = QR_BOX / (qr.size + 2 * quiet);
         int side = scale * (qr.size + 2 * quiet);
         int ox = QR_X + (QR_BOX - side) / 2, oy = QR_Y + (QR_BOX - side) / 2;
-        tft.fillRoundRect(QR_X, QR_Y, QR_BOX, QR_BOX, 10, C_TEXT);
+        tft.fillRoundRect(QR_X, QR_Y, QR_BOX, QR_BOX, 10, 0xFFFF);   // всегда чёрным по белому
         for (int y = 0; y < qr.size; y++)
             for (int x = 0; x < qr.size; x++)
                 if (qrcode_getModule(&qr, x, y))
-                    tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, C_BG);
+                    tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, 0x0000);
     }
 
     // имя сети и пароль — переносим, если длинные
@@ -2609,15 +2673,24 @@ constexpr int D_X = 50, D_Y = 64, D_W = W - 100, D_H = 180;
 constexpr int D_BTN_Y = D_Y + D_H - 58, D_BTN_H = 42;
 constexpr int D_CANCEL_X = D_X + 18, D_OK_X = D_X + D_W / 2 + 6, D_BTN_W = D_W / 2 - 24;
 
-void drawRebootDialog() {
+// Диалог подтверждения: заголовок, две строки пояснения, «Отмена» / «Перезагрузить»
+void drawConfirmDialog(const char* title, const char* l1, const char* l2) {
     tft.fillRoundRect(D_X - 3, D_Y - 3, D_W + 6, D_H + 6, 16, C_BG);      // тень-рамка
     tft.fillRoundRect(D_X, D_Y, D_W, D_H, 14, C_CARD);
     tft.drawRoundRect(D_X, D_Y, D_W, D_H, 14, C_LINE);
-    txt("Перезагрузить сервер?", D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
-    txt("Интернет и часы пропадут", D_X + D_W / 2, D_Y + 58, F_S, C_TEXT2, C_CARD, TC_DATUM);
-    txt("примерно на 1–2 минуты.", D_X + D_W / 2, D_Y + 80, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    txt(title, D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt(l1, D_X + D_W / 2, D_Y + 58, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    txt(l2, D_X + D_W / 2, D_Y + 80, F_S, C_TEXT2, C_CARD, TC_DATUM);
     calButton(D_CANCEL_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Отмена", C_BTN, C_TEXT, F_S);
     calButton(D_OK_X, D_BTN_Y, D_BTN_W, D_BTN_H, "Перезагрузить", C_BAD, C_BG, F_S);
+}
+
+bool dialogOkHit(int x, int y) {
+    return y >= D_BTN_Y - 6 && y < D_BTN_Y + D_BTN_H + 6 && x >= D_OK_X - 4 && x < D_OK_X + D_BTN_W + 4;
+}
+
+void drawRebootDialog() {
+    drawConfirmDialog("Перезагрузить сервер?", "Интернет и часы пропадут", "примерно на 1–2 минуты.");
 }
 
 bool postReboot() {
@@ -2732,8 +2805,7 @@ void netTouch(int x, int y) {
     }
     if (nw.confirm) {                              // диалог: «Перезагрузить» или что угодно — отмена
         nw.confirm = false;
-        bool ok = y >= D_BTN_Y - 6 && y < D_BTN_Y + D_BTN_H + 6 && x >= D_OK_X - 4 && x < D_OK_X + D_BTN_W + 4;
-        if (ok) {
+        if (dialogOkHit(x, y)) {
             postReboot();
             nw.count = 0;                          // список устарел — вместо него сообщение
         }
@@ -2762,10 +2834,134 @@ void netTouch(int x, int y) {
 }
 
 // =====================================================================
+//  Настройки: тема оформления, состояние микроконтроллера, его перезагрузка.
+//  Открываются шестерёнкой в правом нижнем углу главного экрана.
+// =====================================================================
+struct SetWin {
+    bool open = false;
+    bool confirm = false;             // диалог «Перезагрузить часы?»
+    unsigned long lastInfo = 0;
+} st;
+
+constexpr int ST_SW_Y = 70, ST_SW_W = 52, ST_SW_H = 42, ST_SW_GAP = 4;    // образцы тем
+constexpr int ST_INFO_Y = 124, ST_INFO_H = 26, ST_COL_W = 216;            // таблица состояния
+constexpr int ST_CLOSE_X = 318;
+
+void drawThemeSwatch(int i) {
+    const Theme& t = THEMES[i];
+    int x = 16 + i * (ST_SW_W + ST_SW_GAP), y = ST_SW_Y;
+    tft.fillRoundRect(x - 3, y - 3, ST_SW_W + 6, ST_SW_H + 6, 9, i == themeIdx ? C_ACCENT : C_BG);   // рамка выбранной
+    tft.fillRoundRect(x, y, ST_SW_W, ST_SW_H, 7, t.bg);
+    tft.fillRoundRect(x + 6, y + 6, ST_SW_W - 12, 12, 4, t.card);          // «карточка»
+    tft.fillRect(x + 10, y + 10, 18, 4, t.text);                          // «текст»
+    tft.fillSmoothCircle(x + 14, y + 29, 5, t.accent, t.bg);              // акцент, хорошо, плохо
+    tft.fillSmoothCircle(x + 26, y + 29, 5, t.good, t.bg);
+    tft.fillSmoothCircle(x + 38, y + 29, 5, t.bad, t.bg);
+    if (!t.light) tft.drawRoundRect(x, y, ST_SW_W, ST_SW_H, 7, C_LINE);  // тёмные образцы не сливались с фоном
+}
+
+void infoCell(int col, int row, const char* label, const char* val) {
+    int x = 16 + col * (ST_COL_W + 16), y = ST_INFO_Y + row * ST_INFO_H;
+    txt(label, x, y, F_S, C_TEXT2, C_BG);
+    txt(val, x + ST_COL_W, y, F_S, C_TEXT, C_BG, TR_DATUM, 110);
+}
+
+void drawSettingsInfo() {
+    char b[48];
+    snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getFreeHeap() / 1024));
+    infoCell(0, 0, "Свободно RAM", b);
+    snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getMaxFreeBlockSize() / 1024));
+    infoCell(0, 1, "Крупнейший блок", b);
+    snprintf(b, sizeof(b), "%u %%", (unsigned)ESP.getHeapFragmentation());
+    infoCell(0, 2, "Фрагментация", b);
+    infoCell(0, 3, "Темп. чипа", "нет датчика");          // у ESP8266 внутреннего датчика нет
+    snprintf(b, sizeof(b), "%u МГц", (unsigned)ESP.getCpuFreqMHz());
+    infoCell(0, 4, "Процессор", b);
+
+    if (WiFi.status() == WL_CONNECTED) snprintf(b, sizeof(b), "%d дБм", (int)WiFi.RSSI());
+    else strlcpy(b, "нет связи", sizeof(b));
+    infoCell(1, 0, "Wi-Fi", b);
+    infoCell(1, 1, "IP", WiFi.localIP().toString().c_str());
+    char up[32];
+    fmtUptime((long)(millis() / 1000), up, sizeof(up));
+    infoCell(1, 2, "Работают", up);
+    infoCell(1, 3, "Прошивка", FW_FULL);
+    static const char* const RST[] = {"питание", "сторож (аппар.)", "сбой", "сторож (прогр.)",
+                                      "перезагрузка", "сон", "кнопка RST"};
+    uint32_t r = ESP.getResetInfoPtr()->reason;
+    infoCell(1, 4, "Старт", r < 7 ? RST[r] : "?");
+}
+
+void drawSettingsButtons() {
+    calButton(16, N_BTN_Y, ST_CLOSE_X - 8 - 16, N_BTN_H, "Перезагрузить часы", C_BTN, C_BAD, F_S);
+    calButton(ST_CLOSE_X, N_BTN_Y, W - 16 - ST_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+void drawSettings(bool full) {
+    if (full) {
+        tft.fillScreen(C_BG);
+        drawGear(30, 26, 13, C_ACCENT, C_BG);
+        txt("Настройки", 54, 10, F_M, C_TEXT);
+        char b[64];
+        snprintf(b, sizeof(b), "Тема: %s", THEMES[themeIdx].name);
+        txt(b, 16, 44, F_S, C_TEXT2, C_BG);
+        for (int i = 0; i < THEME_COUNT; i++) drawThemeSwatch(i);
+        drawSettingsInfo();
+        drawSettingsButtons();
+        if (st.confirm) drawConfirmDialog("Перезагрузить часы?", "Экран погаснет", "на несколько секунд.");
+        st.lastInfo = millis();
+    } else if (!st.confirm && millis() - st.lastInfo > 2000) {   // RAM, Wi-Fi, время работы — живые
+        st.lastInfo = millis();
+        drawSettingsInfo();
+    }
+}
+
+void openSettings() {
+    st.open = true;
+    st.confirm = false;
+    drawCurrent(true);
+}
+
+void closeSettings() {
+    st.open = false;
+    current = S_CLOCK;
+    drawCurrent(true);
+}
+
+void settingsTouch(int x, int y) {
+    if (st.confirm) {                         // диалог: «Перезагрузить» или что угодно — отмена
+        st.confirm = false;
+        if (dialogOkHit(x, y)) {
+            tft.fillScreen(C_BG);
+            txt("Перезагружаюсь…", CX, H / 2 - 12, F_M, C_TEXT, C_BG, TC_DATUM);
+            delay(300);
+            ESP.restart();
+        }
+        drawCurrent(true);
+        return;
+    }
+    if (y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6) {   // образцы тем
+        int i = (x - 16 + ST_SW_GAP / 2) / (ST_SW_W + ST_SW_GAP);
+        if (x >= 14 && i >= 0 && i < THEME_COUNT && i != themeIdx) {
+            applyTheme(i);
+            saveTheme();
+            drawCurrent(true);
+        }
+        return;
+    }
+    if (y < N_BTN_Y - 6) return;
+    if (x >= ST_CLOSE_X) return closeSettings();
+    st.confirm = true;
+    drawConfirmDialog("Перезагрузить часы?", "Экран погаснет", "на несколько секунд.");
+}
+
+// =====================================================================
 //  Экран "До Нового года": градиентное небо, ёлка с мерцающими игрушками
 // =====================================================================
 constexpr uint16_t NY_TOP = RGB(12, 20, 64), NY_BOTTOM = RGB(70, 16, 90);
 constexpr uint16_t NY_GOLD = RGB(255, 200, 60), NY_SNOW = RGB(235, 240, 255);
+// Небо всегда тёмное — текст светлый при любой теме
+constexpr uint16_t NY_TEXT = 0xFFFF, NY_TEXT2 = GREY5(20), NY_DIM = GREY5(11);
 constexpr int NY_TREE_X = 390;
 
 uint16_t nyBg(int y) { return lerp565(NY_TOP, NY_BOTTOM, constrain(y, 0, H - 1) * 256 / (H - 1)); }
@@ -2869,7 +3065,7 @@ void drawNewYear(bool full) {
         for (const auto& f : NY_FLAKES) drawFlake(f, NY_SNOW);
         drawNavDots();
 
-        nyText(celebrate ? "С Новым годом!" : "До Нового года", 24, 12, F_T, celebrate ? NY_GOLD : C_TEXT);
+        nyText(celebrate ? "С Новым годом!" : "До Нового года", 24, 12, F_T, celebrate ? NY_GOLD : NY_TEXT);
         uint16_t off = lerp565(nyBg(100), NY_GOLD, 40);
         for (int i = 0; i < nd; i++) {
             SegDigit& d = nyDigs[i];
@@ -2885,7 +3081,7 @@ void drawNewYear(bool full) {
             segDrawAll(d, SEG_MASK[num[i] - '0']);
         }
         if (celebrate) {
-            nyText("Счастья, тепла и удачи!", 24, 172, F_M, C_TEXT);
+            nyText("Счастья, тепла и удачи!", 24, 172, F_M, NY_TEXT);
         } else {
             nyText(plural(days, "день", "дня", "дней"), 24 + nd * 68, 54 + DIG_H - 33, F_M, NY_GOLD);
             nyText("и ещё", 24, 166, F_S, RGB(200, 200, 230));
@@ -2895,7 +3091,7 @@ void drawNewYear(bool full) {
         snprintf(pr, sizeof(pr), "%d год прошёл на %d%%", year - 1, (int)(progress * 100));
         nyText(celebrate ? "Новый год наступил!" : pr, 24, 236, F_S, RGB(200, 200, 230));
         const int bw = 260;
-        tft.fillRoundRect(24, 262, bw, 12, 6, lerp565(nyBg(268), C_TEXT, 50));
+        tft.fillRoundRect(24, 262, bw, 12, 6, lerp565(nyBg(268), NY_TEXT, 50));
         int fw = max(12, (int)(bw * (celebrate ? 1.0f : progress)));
         for (int x = 0; x < fw; x++) {   // полоса: золото -> красный
             uint16_t c = lerp565(NY_GOLD, RGB(255, 70, 90), x * 256 / bw);
@@ -2914,7 +3110,7 @@ void drawNewYear(bool full) {
             char hms[16];
             snprintf(hms, sizeof(hms), "%02ld:%02ld:%02ld", secs / 3600, (secs / 60) % 60, secs % 60);
             nyRect(20, 186, 220, 40);
-            nyText(hms, 24, 186, F_T, C_TEXT);
+            nyText(hms, 24, 186, F_T, NY_TEXT);
         }
         lastSec = millis();
     }
@@ -3196,6 +3392,10 @@ void drawCurrent(bool full) {
         drawNet(full);
         return;
     }
+    if (st.open) {
+        drawSettings(full);
+        return;
+    }
     if (calOpen) {
         drawCalendar(t, full);
         return;
@@ -3374,7 +3574,7 @@ void setup() {
     tft.init();
     tft.setRotation(1);
     tft.setTouch(touchCal);
-    clockLayout();
+    loadTheme();          // тема из EEPROM (внутри и clockLayout)
     logoBegin();
     baroBegin();
 
@@ -3472,12 +3672,16 @@ void loop() {
             quotesTouch(tx, ty);
         } else if (nw.open) {
             netTouch(tx, ty);
+        } else if (st.open) {
+            settingsTouch(tx, ty);
         } else if (calOpen) {
             calendarTouch(tx, ty);
         } else if (current == S_CLOCK && tx < 56 && ty < 56) {
             openQuotes();
         } else if (current == S_CLOCK && tx >= W - 56 && ty < 56) {
             openNet();
+        } else if (current == S_CLOCK && tx >= W - 56 && ty >= H - 48) {
+            openSettings();
         } else if (current == S_CLOCK && ty < CARD_Y) {
             openCalendar();
         } else {
@@ -3490,9 +3694,10 @@ void loop() {
     // Возврат на часы после простоя (цитаты и новогодний экран можно разглядывать дольше)
     unsigned long idle = (qs.open || current == S_NEWYEAR || current == S_GRAPH) ? 3 * SCREEN_TIMEOUT_MS
                                                                                 : SCREEN_TIMEOUT_MS;
-    if ((qs.open || nw.open || calOpen || current != S_CLOCK) && millis() - lastInteraction > idle) {
+    if ((qs.open || nw.open || st.open || calOpen || current != S_CLOCK) && millis() - lastInteraction > idle) {
         if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
+        else if (st.open) closeSettings();
         else if (calOpen) closeCalendar();
         else {
             current = S_CLOCK;
