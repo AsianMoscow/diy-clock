@@ -28,3 +28,5 @@ PORT=8080
 # Тест скорости (кнопка «Скорость» в Internet checker)
 # SPEED_URL=https://speedtest.selectel.ru/100MB
 # SPEED_MAX_SEC=15
+# Speedtest by Ookla (вкладка «Speedtest»): id сервера из «speedtest -L», пусто — выберет сам
+# OOKLA_SERVER=

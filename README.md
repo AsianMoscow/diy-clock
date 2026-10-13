@@ -663,7 +663,11 @@ YouTube через туннель|http|https://www.youtube.com@awg3pl
 
 ### Тест скорости
 
-Кнопка «Скорость» открывает стрелочный прибор 0–100 Мбит/с: роутер качает файл
+Кнопка «Скорость» открывает экран с двумя вкладками сверху: **«Быстрый»** и **«Speedtest»**.
+Тест на открытой вкладке запускается сразу; на другую вкладку — касанием, её тест тоже
+запустится сам (если ещё не запускался).
+
+**«Быстрый»** — большой стрелочный прибор 0–100 Мбит/с: роутер качает файл
 (по умолчанию 100 МБ с `speedtest.selectel.ru`), а стрелка плавно идёт за текущей скоростью,
 дуга шкалы закрашивается за ней (красная — до 10, жёлтая — до 40, зелёная — быстрее).
 В конце стрелка встаёт на среднюю скорость, вверху — «Готово: 100 МБ за 9,1 с».
@@ -674,6 +678,27 @@ YouTube через туннель|http|https://www.youtube.com@awg3pl
 шкалы, а число показывает настоящую скорость.
 
 ![Тест скорости](preview_speed.gif)
+
+**«Speedtest»** — официальный Speedtest by Ookla на роутере, «по-взрослому»: слева прибор
+поменьше (стрелка показывает загрузку, потом отдачу), справа таблица — пинг, джиттер,
+загрузка, отдача, потери пакетов, сервер и провайдер. Текущая фаза подсвечена. Тест идёт
+секунд 30–40.
+
+![Speedtest](preview_speedtest.png)
+
+Speedtest ставится на роутер один раз (официальная сборка для ARM64, работает и на OpenWrt):
+
+```sh
+cd /tmp
+wget https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-aarch64.tgz
+tar xzf ookla-speedtest-1.2.0-linux-aarch64.tgz speedtest
+mv speedtest /usr/bin/ && chmod +x /usr/bin/speedtest
+speedtest --accept-license --accept-gdpr      # первый запуск: согласие с лицензией и проверка
+```
+
+Без него вкладка покажет «Нет speedtest на роутере». Конкретный сервер Ookla — `OOKLA_SERVER`
+(его id: `speedtest -L`) в `server.conf`. Лицензия Ookla — только для личного некоммерческого
+использования.
 
 ### Аптайм и перезагрузка сервера
 
@@ -933,5 +958,6 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 | `/api/v1/net` | Internet checker: контрольные точки, аптайм и нагрузка роутера; `?force=1` — проверить сейчас |
 | `POST /api/v1/reboot` | Перезагрузить роутер (заголовок `X-Token` = `REBOOT_TOKEN`) |
 | `POST /api/v1/speed` | Запустить тест скорости; `GET` — текущая и средняя скорость, Мбит/с |
+| `POST /api/v1/ookla` | Запустить Speedtest by Ookla; `GET` — фаза, пинг, джиттер, загрузка, отдача, потери, сервер |
 
-Опциональные параметры в `server.conf`: `LAT`, `LON`, `LOW_BALANCE`, `HOST`, `PORT`, `NET_CHECKS`, `NET_INTERVAL`, `REBOOT_TOKEN`, `SPEED_URL`, `SPEED_MAX_SEC`.
+Опциональные параметры в `server.conf`: `LAT`, `LON`, `LOW_BALANCE`, `HOST`, `PORT`, `NET_CHECKS`, `NET_INTERVAL`, `REBOOT_TOKEN`, `SPEED_URL`, `SPEED_MAX_SEC`, `OOKLA_SERVER`, `OOKLA_BIN`.

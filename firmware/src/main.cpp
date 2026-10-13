@@ -2233,38 +2233,67 @@ void drawWifiQr() {
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
-// ---------- Тест скорости: роутер качает файл, часы показывают стрелочный прибор 0–100 Мбит/с ----------
-constexpr int G_CX = CX, G_CY = 168;              // центр шкалы
-constexpr int G_R = 112, G_IR = 100;              // дуга шкалы: внешний и внутренний радиус
-constexpr int G_NL = 84;                          // длина стрелки (внутри шкалы, не задевает подписи)
+// ---------- Скорость: две вкладки ----------
+//  «Быстрый»  — роутер качает файл (Selectel), большой стрелочный прибор 0–100 Мбит/с.
+//  «Speedtest» — Speedtest by Ookla на роутере: прибор поменьше и таблица — пинг, джиттер,
+//                загрузка, отдача, потери, сервер, провайдер.
+
+// Геометрия прибора — своя на каждой вкладке
+struct GaugeGeo { int cx, cy, r, ir, nl, lab; };
+constexpr GaugeGeo GEO_FAST = {CX, 168, 112, 100, 84, 128};
+constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
 constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
 constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
 constexpr unsigned long SPEED_POLL_MS = 400;
 constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
+constexpr int S_TAB_Y = 6, S_TAB_H = 34, S_TAB1_X = 16, S_TAB1_W = 104, S_TAB2_X = 126, S_TAB2_W = 118;
+constexpr int O_PX = 238, O_PW = W - 16 - O_PX;   // таблица Speedtest справа от прибора
+constexpr int O_ROW_Y = 54, O_ROW_H = 29;
 
+GaugeGeo geo = GEO_FAST;
+
+// Анимация стрелки (общая для обеих вкладок, сбрасывается при перерисовке)
+struct GaugeAnim {
+    float shown = 0;              // где стрелка сейчас (плавно догоняет цель)
+    float drawnNeedle = -1;       // значение, с которым стрелка нарисована
+    int arcEnd = G_A0;            // докуда закрашена дуга
+    uint16_t arcColor = 0;
+    char drawnText[16] = "";
+} ga;
+
+// «Быстрый» тест: /api/v1/speed
 struct SpeedState {
-    bool running = false, done = false, started = false;
+    bool running = false, done = false;
     float cur = 0, avg = 0, mb = 0, sec = 0;
     char err[80] = "";
-    float shown = 0;                  // где стрелка сейчас (плавно догоняет цель)
-    float drawnNeedle = -1;           // значение, с которым стрелка нарисована
-    int arcEnd = G_A0;                // докуда закрашена дуга
-    uint16_t arcColor = 0;            // каким цветом
-    char drawnText[16] = "";
     unsigned long lastPoll = 0;
 } sp;
 
-bool speedRequest(bool start) {
+// Speedtest by Ookla: /api/v1/ookla
+struct OoklaState {
+    bool running = false, done = false;
+    char phase[12] = "";          // start / ping / download / upload / done
+    float ping = -1, jitter = -1, dl = -1, ul = -1, loss = -1;
+    char server[64] = "";
+    char isp[48] = "";
+    char err[80] = "";
+    unsigned long lastPoll = 0;
+} ookla;
+
+uint8_t speedTab = 0;             // 0 — «Быстрый», 1 — «Speedtest»
+
+// Общий HTTP-запрос к серверу за состоянием теста; start — POST (запустить)
+bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc) {
     if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(sp.err, "Нет Wi-Fi", sizeof(sp.err));
+        strlcpy(err, "Нет Wi-Fi", errN);
         return false;
     }
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/speed")) {
-        strlcpy(sp.err, "Неверный адрес", sizeof(sp.err));
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
+        strlcpy(err, "Неверный адрес", errN);
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
@@ -2276,18 +2305,24 @@ bool speedRequest(bool start) {
         code = http.GET();
     }
     if (code != HTTP_CODE_OK) {
-        if (code == 404 || code == 405) strlcpy(sp.err, "Сервер старый: обновите его", sizeof(sp.err));
-        else if (code < 0) strlcpy(sp.err, "Сервер недоступен", sizeof(sp.err));
-        else snprintf(sp.err, sizeof(sp.err), "Ошибка сервера: HTTP %d", code);
+        if (code == 404 || code == 405) strlcpy(err, "Сервер старый: обновите его", errN);
+        else if (code < 0) strlcpy(err, "Сервер недоступен", errN);
+        else snprintf(err, errN, "Ошибка сервера: HTTP %d", code);
         http.end();
+        return false;
+    }
+    DeserializationError e = deserializeJson(doc, http.getStream());
+    http.end();
+    return !e;
+}
+
+bool speedRequest(bool start) {
+    JsonDocument doc;
+    if (!speedHttp("/api/v1/speed", start, sp.err, sizeof(sp.err), doc)) {
         sp.running = false;
         sp.done = true;
         return false;
     }
-    JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
-    http.end();
-    if (e) return false;
     sp.running = doc["running"] | false;
     sp.done = doc["done"] | false;
     sp.cur = doc["cur"] | 0.0f;
@@ -2298,21 +2333,42 @@ bool speedRequest(bool start) {
     return true;
 }
 
+bool ooklaRequest(bool start) {
+    JsonDocument doc;
+    if (!speedHttp("/api/v1/ookla", start, ookla.err, sizeof(ookla.err), doc)) {
+        ookla.running = false;
+        ookla.done = true;
+        return false;
+    }
+    ookla.running = doc["running"] | false;
+    ookla.done = doc["done"] | false;
+    strlcpy(ookla.phase, doc["phase"] | "", sizeof(ookla.phase));
+    ookla.ping = doc["ping"].isNull() ? -1.0f : doc["ping"].as<float>();
+    ookla.jitter = doc["jitter"].isNull() ? -1.0f : doc["jitter"].as<float>();
+    ookla.dl = doc["dl"].isNull() ? -1.0f : doc["dl"].as<float>();
+    ookla.ul = doc["ul"].isNull() ? -1.0f : doc["ul"].as<float>();
+    ookla.loss = doc["loss"].isNull() ? -1.0f : doc["loss"].as<float>();
+    strlcpy(ookla.server, doc["server"] | "", sizeof(ookla.server));
+    strlcpy(ookla.isp, doc["isp"] | "", sizeof(ookla.isp));
+    strlcpy(ookla.err, doc["err"] | "", sizeof(ookla.err));
+    return true;
+}
+
 // Точка на окружности шкалы: v в Мбит/с, r — радиус
 void gaugePoint(float v, int r, int& x, int& y) {
     float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
-    x = G_CX - (int)lroundf(r * sinf(a));
-    y = G_CY + (int)lroundf(r * cosf(a));
+    x = geo.cx - (int)lroundf(r * sinf(a));
+    y = geo.cy + (int)lroundf(r * cosf(a));
 }
 
 void drawNeedle(float v, uint16_t c) {
     float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
     float s = sinf(a), co = cosf(a);
-    int tx = G_CX - (int)lroundf(G_NL * s), ty = G_CY + (int)lroundf(G_NL * co);
-    int bx = (int)lroundf(6 * co), by = (int)lroundf(6 * s);          // поперёк стрелки у оси
-    int rx = G_CX + (int)lroundf(14 * s), ry = G_CY - (int)lroundf(14 * co);   // хвостик за осью
-    tft.fillTriangle(tx, ty, G_CX + bx, G_CY + by, G_CX - bx, G_CY - by, c);
-    tft.fillTriangle(rx, ry, G_CX + bx, G_CY + by, G_CX - bx, G_CY - by, c);
+    int tx = geo.cx - (int)lroundf(geo.nl * s), ty = geo.cy + (int)lroundf(geo.nl * co);
+    int bx = (int)lroundf(6 * co), by = (int)lroundf(6 * s);                    // поперёк стрелки у оси
+    int rx = geo.cx + (int)lroundf(14 * s), ry = geo.cy - (int)lroundf(14 * co);  // хвостик за осью
+    tft.fillTriangle(tx, ty, geo.cx + bx, geo.cy + by, geo.cx - bx, geo.cy - by, c);
+    tft.fillTriangle(rx, ry, geo.cx + bx, geo.cy + by, geo.cx - bx, geo.cy - by, c);
 }
 
 uint16_t speedColor(float v) {              // чем быстрее, тем «зеленее»
@@ -2321,107 +2377,229 @@ uint16_t speedColor(float v) {              // чем быстрее, тем «�
     return C_GOOD;
 }
 
-void drawGaugeFace() {
-    tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, G_A0, G_A0 + G_SWEEP, C_LINE, C_BG, true);
+int gaugeTextY() { return geo.cy + geo.r * 27 / 100; }
+int gaugeUnitY() { return geo.cy + geo.r * 62 / 100; }
+
+void drawGaugeUnit(const char* unit) {
+    txt(unit, geo.cx, gaugeUnitY(), F_S, C_TEXT2, C_BG, TC_DATUM, geo.r * 2 - 20);
+}
+
+void drawGaugeFace(const char* unit) {
+    tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, G_A0, G_A0 + G_SWEEP, C_LINE, C_BG, true);
     for (int i = 0; i <= 20; i++) {                 // риски: каждые 5 Мбит/с, крупные — каждые 10
         float v = G_MAX * i / 20;
         int x0, y0, x1, y1;
-        gaugePoint(v, (i % 2) ? 92 : 88, x0, y0);
-        gaugePoint(v, 97, x1, y1);
+        gaugePoint(v, geo.ir - ((i % 2) ? 8 : 12), x0, y0);
+        gaugePoint(v, geo.ir - 3, x1, y1);
         tft.drawWideLine(x0, y0, x1, y1, (i % 2) ? 1.5f : 2.5f, (i % 2) ? C_DIM : C_TEXT2, C_BG);
     }
     for (int v = 0; v <= 100; v += 20) {            // подписи снаружи дуги
         int x, y;
-        gaugePoint(v, 128, x, y);
+        gaugePoint(v, geo.lab, x, y);
         char b[8];
         snprintf(b, sizeof(b), "%d", v);
         useFont(F_S);
         txt(b, x, y - tft.fontHeight() / 2, F_S, C_TEXT2, C_BG, TC_DATUM);
     }
-    txt("Мбит/с", G_CX, G_CY + 70, F_S, C_TEXT2, C_BG, TC_DATUM);
-    sp.arcEnd = G_A0;
-    sp.arcColor = 0;
-    sp.drawnNeedle = -1;
-    sp.drawnText[0] = '\0';
+    drawGaugeUnit(unit);
+    ga.arcEnd = G_A0;
+    ga.arcColor = 0;
+    ga.drawnNeedle = -1;
+    ga.drawnText[0] = '\0';
+}
+
+// Кадр анимации: стрелка плавно догоняет target, дуга закрашивается за ней
+void gaugeAnimate(float target) {
+    ga.shown += (target - ga.shown) * 0.12f;          // пружинка без перелёта
+    if (fabsf(target - ga.shown) < 0.05f) ga.shown = target;
+    if (fabsf(ga.shown - ga.drawnNeedle) < 0.05f) return;
+
+    int end = G_A0 + (int)lroundf(G_SWEEP * constrain(ga.shown, 0.0f, G_MAX) / G_MAX);
+    uint16_t col = speedColor(ga.shown);
+    if (end < ga.arcEnd) tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, end, ga.arcEnd, C_LINE, C_BG, false);
+    if (col != ga.arcColor && end > G_A0) {           // цвет сменился — перекрасить всю закрашенную часть
+        tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, G_A0, end, col, C_BG, false);
+    } else if (end > ga.arcEnd) {
+        tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, ga.arcEnd, end, col, C_BG, false);
+    }
+    ga.arcEnd = end;
+    ga.arcColor = col;
+
+    if (ga.drawnNeedle >= 0) drawNeedle(ga.drawnNeedle, C_BG);   // стереть старую стрелку
+
+    char t[16];
+    fmtNum(t, sizeof(t), ga.shown, ga.shown < 100 ? 1 : 0);
+    if (strcmp(t, ga.drawnText)) {
+        strlcpy(ga.drawnText, t, sizeof(ga.drawnText));
+        txt(t, geo.cx, gaugeTextY(), F_T, C_TEXT, C_BG, TC_DATUM, geo.r + 8);
+    }
+    drawNeedle(ga.shown, C_OBS);
+    tft.fillSmoothCircle(geo.cx, geo.cy, 10, C_TEXT2, C_BG);
+    tft.fillSmoothCircle(geo.cx, geo.cy, 4, C_BG, C_TEXT2);
+    ga.drawnNeedle = ga.shown;
+}
+
+// ---------- шапка: вкладки и строка состояния ----------
+void drawSpeedTabs() {
+    calButton(S_TAB1_X, S_TAB_Y, S_TAB1_W, S_TAB_H, "Быстрый",
+              speedTab == 0 ? C_ACCENT : C_BTN, speedTab == 0 ? C_BG : C_TEXT, F_S);
+    calButton(S_TAB2_X, S_TAB_Y, S_TAB2_W, S_TAB_H, "Speedtest",
+              speedTab == 1 ? C_ACCENT : C_BTN, speedTab == 1 ? C_BG : C_TEXT, F_S);
+}
+
+const char* ooklaPhaseText() {
+    if (!strcmp(ookla.phase, "ping")) return "Пинг…";
+    if (!strcmp(ookla.phase, "download")) return "Загрузка…";
+    if (!strcmp(ookla.phase, "upload")) return "Отдача…";
+    if (!strcmp(ookla.phase, "done")) return "Готово";
+    return "Подключаюсь…";
 }
 
 void drawSpeedStatus() {
-    char b[96];
-    if (sp.err[0]) snprintf(b, sizeof(b), "%s", sp.err);
-    else if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
-    else if (sp.done) {
-        char a[16], t[16];
-        fmtNum(a, sizeof(a), sp.mb, 0);
-        fmtNum(t, sizeof(t), sp.sec, 1);
-        snprintf(b, sizeof(b), "Готово: %s МБ за %s с", a, t);
-    } else b[0] = '\0';
-    txt(b, W - 16, 14, F_S, sp.err[0] ? C_WARN : C_TEXT2, C_BG, TR_DATUM, 300);
+    char b[96] = "";
+    const char* err = speedTab ? ookla.err : sp.err;
+    if (err[0]) {
+        snprintf(b, sizeof(b), "%s", err);
+    } else if (speedTab == 0) {
+        if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
+        else if (sp.done) {
+            char a[16], t[16];
+            fmtNum(a, sizeof(a), sp.mb, 0);
+            fmtNum(t, sizeof(t), sp.sec, 1);
+            snprintf(b, sizeof(b), "%s МБ за %s с", a, t);
+        }
+    } else if (ookla.running || ookla.done) {
+        snprintf(b, sizeof(b), "%s", ooklaPhaseText());
+    }
+    txt(b, W - 16, 14, F_S, err[0] ? C_WARN : C_TEXT2, C_BG, TR_DATUM, W - 16 - (S_TAB2_X + S_TAB2_W) - 8);
 }
 
 void drawSpeedButtons() {
+    bool run = speedTab ? ookla.running : sp.running;
     calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
-    calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, sp.running ? "Идёт тест…" : "Ещё раз",
-              C_BTN, sp.running ? C_TEXT2 : C_TEXT, F_S);
+    calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, run ? "Идёт тест…" : "Ещё раз",
+              C_BTN, run ? C_TEXT2 : C_TEXT, F_S);
     calButton(S_CLOSE_X, N_BTN_Y, W - 16 - S_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+// ---------- таблица Speedtest ----------
+void ooklaRow(int i, const char* label, const char* val, bool active) {
+    int y = O_ROW_Y + i * O_ROW_H;
+    useFont(F_S);
+    int lw = tft.textWidth(label);
+    txt(label, O_PX, y, F_S, active ? C_ACCENT : C_TEXT2, C_BG);
+    // значение справа; длинное (сервер, провайдер) обрезаем, чтобы не наехало на подпись
+    char v[64];
+    strlcpy(v, val, sizeof(v));
+    int maxW = O_PW - lw - 10;
+    while (v[0] && tft.textWidth(v) > maxW) {
+        int l = strlen(v) - 1;
+        while (l > 0 && (v[l] & 0xC0) == 0x80) l--;
+        v[l] = '\0';
+    }
+    txt(v, O_PX + O_PW, y, F_S, active ? C_ACCENT : C_TEXT, C_BG, TR_DATUM, maxW);
+}
+
+void fmtOpt(char* out, size_t n, float v, int dec, const char* unit) {
+    if (v < 0) {
+        strlcpy(out, "—", n);
+        return;
+    }
+    char t[16];
+    fmtNum(t, sizeof(t), v, dec);
+    snprintf(out, n, "%s %s", t, unit);
+}
+
+void drawOoklaTable() {
+    char b[32];
+    bool ph = !strcmp(ookla.phase, "ping"), pd = !strcmp(ookla.phase, "download"), pu = !strcmp(ookla.phase, "upload");
+    fmtOpt(b, sizeof(b), ookla.ping, 1, "мс");     ooklaRow(0, "Пинг", b, ph);
+    fmtOpt(b, sizeof(b), ookla.jitter, 1, "мс");   ooklaRow(1, "Джиттер", b, ph);
+    fmtOpt(b, sizeof(b), ookla.dl, 1, "Мбит/с");   ooklaRow(2, "Загрузка", b, pd);
+    fmtOpt(b, sizeof(b), ookla.ul, 1, "Мбит/с");   ooklaRow(3, "Отдача", b, pu);
+    fmtOpt(b, sizeof(b), ookla.loss, 1, "%");      ooklaRow(4, "Потери", b, false);
+    ooklaRow(5, "Сервер", ookla.server[0] ? ookla.server : "—", false);
+    ooklaRow(6, "Провайдер", ookla.isp[0] ? ookla.isp : "—", false);
+}
+
+// Что показывает стрелка на вкладке Speedtest и подпись под числом
+float ooklaGaugeValue() {
+    if (!strcmp(ookla.phase, "upload")) return max(0.0f, ookla.ul);
+    if (!strcmp(ookla.phase, "download") || !strcmp(ookla.phase, "done")) return max(0.0f, ookla.dl);
+    return 0;
+}
+const char* ooklaUnit() {
+    if (!strcmp(ookla.phase, "upload")) return "отдача, Мбит/с";
+    if (!strcmp(ookla.phase, "download") || !strcmp(ookla.phase, "done")) return "загрузка, Мбит/с";
+    return "Мбит/с";
 }
 
 void drawSpeedScreen() {
     tft.fillScreen(C_BG);
-    txt("Скорость", 16, 10, F_M, C_TEXT);
-    drawGaugeFace();
+    geo = speedTab ? GEO_OOKLA : GEO_FAST;
+    drawSpeedTabs();
+    drawGaugeFace(speedTab ? ooklaUnit() : "Мбит/с");
+    if (speedTab) drawOoklaTable();
     drawSpeedStatus();
     drawSpeedButtons();
 }
 
-// Кадр анимации: стрелка плавно догоняет значение с сервера, дуга закрашивается за ней
 void speedFrame() {
-    bool wasRunning = sp.running;
-    if (sp.running && millis() - sp.lastPoll >= SPEED_POLL_MS) {
-        sp.lastPoll = millis();
-        speedRequest(false);
-        drawSpeedStatus();
-        if (wasRunning != sp.running) drawSpeedButtons();
+    if (speedTab == 0) {
+        bool was = sp.running;
+        if (sp.running && millis() - sp.lastPoll >= SPEED_POLL_MS) {
+            sp.lastPoll = millis();
+            speedRequest(false);
+            drawSpeedStatus();
+            if (was != sp.running) drawSpeedButtons();
+        }
+        gaugeAnimate(sp.running ? sp.cur : sp.avg);
+    } else {
+        bool was = ookla.running;
+        if (ookla.running && millis() - ookla.lastPoll >= SPEED_POLL_MS) {
+            char before[12];
+            strlcpy(before, ookla.phase, sizeof(before));
+            ookla.lastPoll = millis();
+            ooklaRequest(false);
+            drawSpeedStatus();
+            drawOoklaTable();
+            if (strcmp(before, ookla.phase)) {           // новая фаза: подпись и стрелка с нуля для отдачи
+                drawGaugeUnit(ooklaUnit());
+                if (!strcmp(ookla.phase, "upload")) ga.shown = 0;
+            }
+            if (was != ookla.running) drawSpeedButtons();
+        }
+        gaugeAnimate(ooklaGaugeValue());
     }
-    float target = sp.running ? sp.cur : sp.avg;
-    sp.shown += (target - sp.shown) * 0.12f;          // пружинка без перелёта
-    if (fabsf(target - sp.shown) < 0.05f) sp.shown = target;
-    if (fabsf(sp.shown - sp.drawnNeedle) < 0.05f) return;
-
-    // дуга-прогресс до стрелки
-    int end = G_A0 + (int)lroundf(G_SWEEP * constrain(sp.shown, 0.0f, G_MAX) / G_MAX);
-    uint16_t col = speedColor(sp.shown);
-    if (end < sp.arcEnd) tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, end, sp.arcEnd, C_LINE, C_BG, false);
-    if (col != sp.arcColor && end > G_A0) {           // цвет сменился — перекрасить всю закрашенную часть
-        tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, G_A0, end, col, C_BG, false);
-    } else if (end > sp.arcEnd) {
-        tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, sp.arcEnd, end, col, C_BG, false);
-    }
-    sp.arcEnd = end;
-    sp.arcColor = col;
-
-    if (sp.drawnNeedle >= 0) drawNeedle(sp.drawnNeedle, C_BG);   // стереть старую стрелку
-
-    char t[16];
-    fmtNum(t, sizeof(t), sp.shown, sp.shown < 100 ? 1 : 0);
-    if (strcmp(t, sp.drawnText)) {
-        strlcpy(sp.drawnText, t, sizeof(sp.drawnText));
-        txt(t, G_CX, G_CY + 30, F_T, C_TEXT, C_BG, TC_DATUM, 120);
-    }
-    drawNeedle(sp.shown, C_OBS);
-    tft.fillSmoothCircle(G_CX, G_CY, 10, C_TEXT2, C_BG);
-    tft.fillSmoothCircle(G_CX, G_CY, 4, C_BG, C_TEXT2);
-    sp.drawnNeedle = sp.shown;
 }
 
 void speedStart() {
-    sp.err[0] = '\0';
-    sp.cur = sp.avg = sp.mb = sp.sec = 0;
-    sp.running = true;
-    sp.done = false;
-    speedRequest(true);
-    sp.lastPoll = millis();
+    if (speedTab == 0) {
+        sp.err[0] = '\0';
+        sp.cur = sp.avg = sp.mb = sp.sec = 0;
+        sp.running = true;
+        sp.done = false;
+        speedRequest(true);
+        sp.lastPoll = millis();
+    } else {
+        ookla = OoklaState();
+        ookla.running = true;
+        ooklaRequest(true);
+        ookla.lastPoll = millis();
+        drawOoklaTable();
+        drawGaugeUnit(ooklaUnit());
+    }
     drawSpeedStatus();
     drawSpeedButtons();
+}
+
+// Переключение вкладки: если на новой вкладке теста ещё не было — запускаем
+void speedTabSelect(uint8_t tab) {
+    speedTab = tab;
+    ga.shown = 0;
+    drawCurrent(true);
+    bool fresh = tab ? !(ookla.running || ookla.done) : !(sp.running || sp.done);
+    if (fresh) speedStart();
 }
 
 // ---------- перезагрузка сервера: только через диалог подтверждения ----------
@@ -2524,11 +2702,20 @@ void closeNet() {
 }
 
 void netTouch(int x, int y) {
-    if (nw.speed) {                                // тест скорости: Назад / Ещё раз / Закрыть
+    if (nw.speed) {                                // скорость: вкладки сверху; Назад / Ещё раз / Закрыть
+        if (y < S_TAB_Y + S_TAB_H + 6) {
+            if (x < S_TAB2_X - 3 && speedTab != 0) speedTabSelect(0);
+            else if (x >= S_TAB2_X - 3 && x < S_TAB2_X + S_TAB2_W + 6 && speedTab != 1) speedTabSelect(1);
+            return;
+        }
         if (y < N_BTN_Y - 6) return;
         if (x >= S_CLOSE_X) return closeNet();
         if (x >= S_AGAIN_X - 4) {
-            if (!sp.running) speedStart();
+            bool run = speedTab ? ookla.running : sp.running;
+            if (!run) {
+                ga.shown = 0;
+                speedStart();
+            }
             return;
         }
         nw.speed = false;
@@ -2559,10 +2746,10 @@ void netTouch(int x, int y) {
         return;
     }
     if (x >= N_SP_X - 4) {
-        nw.speed = true;
-        sp.shown = 0;
+        nw.speed = true;                           // открыли «Скорость» — тест на текущей вкладке сразу
+        ga.shown = 0;
         drawCurrent(true);
-        if (!sp.running) speedStart();
+        if (!(speedTab ? ookla.running : sp.running)) speedStart();
         return;
     }
     if (x >= N_QR_X - 4) {

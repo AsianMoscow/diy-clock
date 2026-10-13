@@ -11,6 +11,7 @@
                         (+ аптайм и нагрузка роутера)
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
   POST /api/v1/speed  — запустить тест скорости (GET — текущее состояние)
+  POST /api/v1/ookla  — Speedtest by Ookla: пинг, джиттер, загрузка, отдача (GET — состояние)
 """
 import os
 import re
@@ -566,6 +567,122 @@ def speed_state():
             "sec": round(Speed.elapsed, 1), "err": Speed.err}
 
 
+# ---------- Speedtest by Ookla (вкладка «Speedtest» на часах) ----------
+# Официальный консольный speedtest: пинг, джиттер, загрузка, отдача, потери, сервер, провайдер.
+# Ставится на роутер отдельно (см. README). Прогресс читаем построчно: -f jsonl -p yes.
+OOKLA_BIN = os.environ.get("OOKLA_BIN") or shutil.which("speedtest") or "/usr/bin/speedtest"
+OOKLA_SERVER = os.environ.get("OOKLA_SERVER", "")           # id сервера; пусто — выберет сам
+OOKLA_TIMEOUT = 120
+
+
+class Ookla:
+    running = False
+    done = False
+    phase = ""          # start / ping / download / upload / done
+    progress = 0.0      # 0..1 текущей фазы
+    ping = None
+    jitter = None
+    dl = None           # Мбит/с
+    ul = None
+    loss = None         # %
+    server = ""
+    isp = ""
+    url = ""
+    err = ""
+    task = None
+
+
+def _mbps(bw):
+    return round(bw * 8 / 1e6, 1) if isinstance(bw, (int, float)) else None
+
+
+def ookla_line(ev):
+    t = ev.get("type")
+    if t == "testStart":
+        srv = ev.get("server") or {}
+        Ookla.server = ", ".join(x for x in (srv.get("name"), srv.get("location")) if x)[:60]
+        Ookla.isp = (ev.get("isp") or "")[:40]
+        Ookla.phase = "start"
+    elif t == "ping":
+        p = ev.get("ping") or {}
+        Ookla.phase, Ookla.progress = "ping", p.get("progress", 0) or 0
+        Ookla.ping, Ookla.jitter = p.get("latency"), p.get("jitter")
+    elif t in ("download", "upload"):
+        d = ev.get(t) or {}
+        Ookla.phase, Ookla.progress = t, d.get("progress", 0) or 0
+        if t == "download":
+            Ookla.dl = _mbps(d.get("bandwidth"))
+        else:
+            Ookla.ul = _mbps(d.get("bandwidth"))
+    elif t == "result":
+        p = ev.get("ping") or {}
+        Ookla.ping, Ookla.jitter = p.get("latency", Ookla.ping), p.get("jitter", Ookla.jitter)
+        Ookla.dl = _mbps((ev.get("download") or {}).get("bandwidth")) or Ookla.dl
+        Ookla.ul = _mbps((ev.get("upload") or {}).get("bandwidth")) or Ookla.ul
+        Ookla.loss = ev.get("packetLoss")
+        Ookla.url = ((ev.get("result") or {}).get("url") or "")[:80]
+        Ookla.phase, Ookla.progress = "done", 1.0
+    elif t == "log" and ev.get("level") == "error":
+        Ookla.err = (ev.get("message") or "ошибка")[:60]
+
+
+async def ookla_run():
+    Ookla.running, Ookla.done, Ookla.err = True, False, ""
+    Ookla.phase, Ookla.progress = "start", 0.0
+    Ookla.ping = Ookla.jitter = Ookla.dl = Ookla.ul = Ookla.loss = None
+    Ookla.server = Ookla.isp = Ookla.url = ""
+    if not os.path.exists(OOKLA_BIN):
+        Ookla.err = "Нет speedtest на роутере"
+        Ookla.running, Ookla.done = False, True
+        return
+    args = [OOKLA_BIN, "--accept-license", "--accept-gdpr", "-f", "jsonl", "-p", "yes"]
+    if OOKLA_SERVER:
+        args += ["-s", OOKLA_SERVER]
+    env = {**os.environ, "HOME": os.environ.get("HOME") or "/root"}   # туда speedtest пишет согласие с лицензией
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE, env=env)
+
+        async def read():
+            async for raw in proc.stdout:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("{"):
+                    try:
+                        ookla_line(json.loads(line))
+                    except ValueError:
+                        pass
+            await proc.wait()
+
+        await asyncio.wait_for(read(), OOKLA_TIMEOUT)
+        if proc.returncode and not Ookla.err:
+            tail = (await proc.stderr.read()).decode("utf-8", "replace").strip().splitlines()
+            Ookla.err = (tail[-1] if tail else f"код {proc.returncode}")[:60]
+    except asyncio.TimeoutError:
+        Ookla.err = "таймаут"
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        Ookla.err = (str(e) or type(e).__name__)[:60]
+    finally:
+        if proc and proc.returncode is None:
+            proc.kill()
+        Ookla.running, Ookla.done = False, True
+        log.info("[ookla] пинг %s мс, джиттер %s, ↓%s ↑%s Мбит/с, потери %s%s", Ookla.ping, Ookla.jitter,
+                 Ookla.dl, Ookla.ul, Ookla.loss, f", ошибка: {Ookla.err}" if Ookla.err else "")
+
+
+def _r(x, n=1):
+    return round(x, n) if isinstance(x, (int, float)) else None
+
+
+def ookla_state():
+    return {"running": Ookla.running, "done": Ookla.done, "phase": Ookla.phase,
+            "progress": _r(Ookla.progress, 2) or 0, "ping": _r(Ookla.ping), "jitter": _r(Ookla.jitter),
+            "dl": Ookla.dl, "ul": Ookla.ul, "loss": _r(Ookla.loss), "server": Ookla.server,
+            "isp": Ookla.isp, "url": Ookla.url, "err": Ookla.err}
+
+
 def net_summary():
     res = NetState.results
     if not NetState.updated:
@@ -834,6 +951,15 @@ async def speed_handler(request):
     return web.json_response(speed_state())
 
 
+async def ookla_handler(request):
+    """GET — состояние Speedtest by Ookla; POST — запустить (если уже идёт — просто состояние)."""
+    note_client(request)
+    if request.method == "POST" and not Ookla.running:
+        Ookla.running = True
+        Ookla.task = asyncio.create_task(ookla_run())
+    return web.json_response(ookla_state())
+
+
 async def reboot_handler(request):
     """Перезагрузка роутера с часов. Только POST с заголовком X-Token = REBOOT_TOKEN из server.conf;
     без REBOOT_TOKEN перезагрузка выключена (иначе её мог бы дёрнуть любой гость в сети)."""
@@ -905,6 +1031,8 @@ app.router.add_get("/api/v1/net", net_handler)
 app.router.add_post("/api/v1/reboot", reboot_handler)
 app.router.add_get("/api/v1/speed", speed_handler)
 app.router.add_post("/api/v1/speed", speed_handler)
+app.router.add_get("/api/v1/ookla", ookla_handler)
+app.router.add_post("/api/v1/ookla", ookla_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 

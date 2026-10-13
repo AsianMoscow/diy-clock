@@ -62,7 +62,17 @@ uci set dhcp.@host[-1].ip='192.168.10.64'
 uci commit dhcp && /etc/init.d/dnsmasq restart
 ```
 
-## 6. Проверка
+## 6. Speedtest by Ookla (вкладка «Speedtest» на часах)
+
+```sh
+cd /tmp
+wget https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-aarch64.tgz
+tar xzf ookla-speedtest-1.2.0-linux-aarch64.tgz speedtest
+mv speedtest /usr/bin/ && chmod +x /usr/bin/speedtest
+speedtest --accept-license --accept-gdpr
+```
+
+## 7. Проверка
 
 ```sh
 curl -s http://192.168.10.10:8080/api/v1/status
