@@ -123,3 +123,9 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 #ifndef DECOR_TEST
 #define DECOR_TEST 0
 #endif
+// Отладка праздников (лучше в local.h): 1 — на главном экране касание строки состояния внизу
+// листает подряд: по календарю → Рождество → 8 Марта → 1 Мая → 9 Мая → День России →
+// День независимости Украины → 31 декабря → 1 января → снова по календарю.
+#ifndef HOLIDAY_DEBUG
+#define HOLIDAY_DEBUG 0
+#endif

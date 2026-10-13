@@ -533,6 +533,12 @@ bool calOpen = false;   // окно календаря открыто повер
 Screen current = S_CLOCK;
 Screen homeScreen();    // главный экран, а 31 декабря и 1 января — праздничная страница
 enum Decor : uint8_t { DEC_NONE, DEC_XMAS, DEC_MAR8, DEC_MAY1, DEC_MAY9, DEC_RUSSIA, DEC_UKRAINE };
+// Отладка праздников (HOLIDAY_DEBUG): 0 — по календарю, 1..6 — украшения (как Decor),
+// 7 — праздничная страница «31 декабря», 8 — «1 января»
+constexpr uint8_t HDBG_COUNT = 9;
+uint8_t holidayDbg = 0;
+const char* const HDBG_NAMES[HDBG_COUNT] = {"по календарю", "Рождество", "8 Марта", "1 Мая", "9 Мая",
+                                            "День России", "Украина", "31 декабря", "1 января"};
 Decor decorToday();     // праздник сегодня — украшаем главный экран
 const char* decorGreeting(Decor d);
 void decorDraw(Decor d, bool full);
@@ -996,6 +1002,12 @@ void drawStatusBar() {
     char buf[96] = "";
     if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
     else if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
+#if HOLIDAY_DEBUG
+    char d[96];                       // отладка: номер и имя режима; касание строки — следующий
+    if (holidayDbg == 0) snprintf(d, sizeof(d), "[0/%d %s] коснитесь, чтобы листать", HDBG_COUNT - 1, HDBG_NAMES[0]);
+    else snprintf(d, sizeof(d), "[%d/%d] %s", holidayDbg, HDBG_COUNT - 1, buf[0] ? buf : HDBG_NAMES[holidayDbg]);
+    if (linkOk) strlcpy(buf, d, sizeof(buf));
+#endif
     txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
 }
 
@@ -3039,6 +3051,9 @@ void drawTree() {
 //  флаги, шарики), нижние углы; поздравление — в строке состояния.
 // ---------------------------------------------------------------------
 Decor decorToday() {
+#if HOLIDAY_DEBUG
+    if (holidayDbg) return holidayDbg <= DEC_UKRAINE ? (Decor)holidayDbg : DEC_NONE;
+#endif
 #if DECOR_TEST
     return (Decor)DECOR_TEST;
 #else
@@ -3318,6 +3333,9 @@ void nyCountdown(time_t now, long& days, long& secs, int& year, float& progress,
 //  как бы проходят за ними.
 // ---------------------------------------------------------------------
 int festiveMode() {          // 0 — обычный отсчёт, 1 — «31 декабря», 2 — «1 января»
+#if HOLIDAY_DEBUG
+    if (holidayDbg) return holidayDbg >= 7 ? holidayDbg - 6 : 0;
+#endif
 #if NY_FESTIVE_TEST
     return NY_FESTIVE_TEST;
 #else
@@ -3547,6 +3565,13 @@ void drawFestive(bool full) {
         for (const auto& g : GIFTS) drawGift(g);
         drawNavDots();
         festiveInitParticles();
+#if HOLIDAY_DEBUG
+        {
+            char dl[48];
+            snprintf(dl, sizeof(dl), "[%d/%d %s] коснитесь здесь", holidayDbg, HDBG_COUNT - 1, HDBG_NAMES[holidayDbg]);
+            nyText(dl, 16, 286, F_S, NY_DIM);
+        }
+#endif
         if (mode == 1) {
             nyText("Сегодня", 16, FS_TEXT_Y + 4, F_M, NY_TEXT2);
             nyText("Новый год!", 16, FS_TEXT_Y + 30, F_T, NY_GOLD);
@@ -4297,6 +4322,12 @@ void loop() {
             openNet();
         } else if (current == S_CLOCK && tx >= W - 56 && ty >= H - 48) {
             openSettings();
+#if HOLIDAY_DEBUG
+        } else if ((current == S_CLOCK || current == S_NEWYEAR) && ty >= FOOTER_Y - 10 && ty < 306 && tx >= 12 && tx < W - 56) {
+            holidayDbg = (holidayDbg + 1) % HDBG_COUNT;   // отладка: следующий праздник
+            current = homeScreen();
+            drawCurrent(true);
+#endif
         } else if (current == S_CLOCK && ty < CARD_Y) {
             openCalendar();
         } else {
