@@ -11,3 +11,12 @@ PORT=8080
 # LAT=45.0245
 # LON=37.5022
 # LOW_BALANCE=100
+
+# Пробив интернета (шарик на часах): свои контрольные точки, до 8, «Название|ping|dns|http|адрес[@интерфейс]»
+# NET_INTERVAL=120
+# NET_CHECKS='
+# Шлюз Keenetic|ping|192.168.10.1
+# Яндекс|http|https://ya.ru
+# Туннель AWG|ping|1.1.1.1@awg3pl
+# YouTube через туннель|http|https://www.youtube.com@awg3pl
+# '
