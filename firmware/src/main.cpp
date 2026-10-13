@@ -652,16 +652,17 @@ constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 3
 
 // Фон и точки навигации внизу
 void drawNavDots() {
+    if (current == S_GRAPH) return;                  // графики вне карусели — без точек
+    const int n = S_COUNT - 1;                       // экраны карусели (без графиков)
+    const int y = 312, span = (n - 1) * 14;
     // «ручка» для свайпа: тонкие полоски по бокам от точек — здесь листают влево/вправо
-    const int hy = 312, hw = 36, gap = (S_COUNT - 1) * 7 + 14;
-    tft.fillRoundRect(CX - gap - hw, hy - 1, hw, 3, 1, C_LINE);
-    tft.fillRoundRect(CX + gap, hy - 1, hw, 3, 1, C_LINE);
-    const int y = 312;
-    const int span = (S_COUNT - 1) * 14;
-    for (int i = 0; i < S_COUNT; i++) {
-        int cx = CX - span / 2 + i * 14;
-        if (i == current) tft.fillCircle(cx, y, 3, C_TEXT);
-        else tft.fillCircle(cx, y, 3, C_DIM);
+    const int hw = 36, gap = span / 2 + 14;
+    tft.fillRoundRect(CX - gap - hw, y - 1, hw, 3, 1, C_LINE);
+    tft.fillRoundRect(CX + gap, y - 1, hw, 3, 1, C_LINE);
+    for (int i = 0, k = 0; i < S_COUNT; i++) {
+        if (i == S_GRAPH) continue;
+        int cx = CX - span / 2 + k++ * 14;
+        tft.fillCircle(cx, y, 3, i == current ? C_TEXT : C_DIM);
     }
 }
 
@@ -6411,14 +6412,21 @@ void setup() {
 // прошёл SWIPE_MIN, не дожидаясь отпускания. Свайпы в остальной части экрана не листают —
 // там только касания (при отпускании): кнопки, карточки, календарь. Удержание глаза на
 // экране потерь снимает блюр.
-constexpr int SWIPE_MIN = 36;                     // px по горизонтали — это свайп
+constexpr int SWIPE_MIN = 130;                    // px по горизонтали — длинный свайп, случайно не сработает
 constexpr int SWIPE_ZONE_Y = H - 56;              // нижняя полоса экрана…
-constexpr int SWIPE_ZONE_HALF = 120;              // …шириной ±120 px от центра
+constexpr int SWIPE_ZONE_HALF = 150;              // …шириной ±150 px от центра
 constexpr int TAP_SLOP = 18;                      // px — дрожание пальца при касании
 constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без касания — палец убран
 
 void mainTap(int tx, int ty) {
-    if (current == S_CLOCK && tx < 56 && ty < 56) {
+    if (current == S_GRAPH) {                        // графики: касание — назад на главный
+        current = homeScreen();
+        drawCurrent(true);
+    } else if (current == S_CLOCK && ty >= CARD_Y && ty < CARD_Y + CARD_H &&
+               tx >= CARD_X[1] && tx < CARD_X[1] + CARD_W) {
+        current = S_GRAPH;                           // карточка «Дома» — графики за сутки
+        drawCurrent(true);
+    } else if (current == S_CLOCK && tx < 56 && ty < 56) {
         openQuotes();
     } else if (current == S_CLOCK && tx >= W - 56 && ty < 56) {
         openNet();
@@ -6469,8 +6477,9 @@ int mainTouchPoll() {
         mt.y = y;
         if (mt.swipe && !mt.done && abs(mt.x - mt.x0) >= SWIPE_MIN) {   // листаем сразу
             int dir = mt.x < mt.x0 ? 1 : -1;          // влево — следующий, вправо — предыдущий
-            mt.done = true;
-            current = (Screen)((current + dir + S_COUNT) % S_COUNT);
+            mt.done = true;                           // один свайп — один экран
+            do current = (Screen)((current + dir + S_COUNT) % S_COUNT);
+            while (current == S_GRAPH);               // графики не в карусели — по касанию «Дома»
             drawCurrent(true);
             return 2;
         }
