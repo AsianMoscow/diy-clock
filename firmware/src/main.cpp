@@ -565,6 +565,7 @@ const char* monthsNom[] = {"Январь", "Февраль", "Март", "Апр
 const char* calDays[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
 
 constexpr int FOOTER_Y = 284;
+constexpr int DBG_BTN_X = 6, DBG_BTN_Y = 284, DBG_BTN_W = 104, DBG_BTN_H = 30;   // кнопка DEBUG (HOLIDAY_DEBUG)
 constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 30;   // касание: угол 56x48
 
 // Фон и точки навигации внизу
@@ -1012,12 +1013,30 @@ void drawStatusBar() {
     if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
     else if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
 #if HOLIDAY_DEBUG
-    char d[96];                       // отладка: номер и имя режима; касание строки — следующий
-    if (holidayDbg == 0) snprintf(d, sizeof(d), "[0/%d %s] коснитесь, чтобы листать", HDBG_COUNT - 1, decorName(0));
-    else snprintf(d, sizeof(d), "[%d] %s", holidayDbg, buf[0] ? buf : decorName(holidayDbg));
+    // отладка: справа от кнопки DEBUG — номер и что сейчас показано
+    char d[96];
+    if (holidayDbg == 0) snprintf(d, sizeof(d), "0/%d: %s", HDBG_COUNT - 1, decorName(0));
+    else snprintf(d, sizeof(d), "%d/%d: %s", holidayDbg, HDBG_COUNT - 1, buf[0] ? buf : decorName(holidayDbg));
     if (linkOk) strlcpy(buf, d, sizeof(buf));
-#endif
+    const int x0 = DBG_BTN_X + DBG_BTN_W + 8, wMax = SET_BTN_X - 6 - x0;
+    useFont(F_S);
+    while (buf[0] && tft.textWidth(buf) > wMax) {          // длинное — обрезать, не заезжая на шестерёнку
+        int l = strlen(buf) - 1;
+        while (l > 0 && (buf[l] & 0xC0) == 0x80) l--;
+        buf[l] = '\0';
+    }
+    txt(buf, x0, FOOTER_Y, F_S, C_WARN, C_BG, TL_DATUM, wMax);
+#else
     txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
+#endif
+}
+
+// Заметная кнопка DEBUG: следующий праздник (только при HOLIDAY_DEBUG)
+void drawDebugButton() {
+    const uint16_t bg = RGB(255, 140, 0), fg = RGB(20, 20, 20);
+    tft.fillRoundRect(DBG_BTN_X, DBG_BTN_Y, DBG_BTN_W, DBG_BTN_H, 8, bg);
+    useFont(F_S);
+    txt("DEBUG ▶", DBG_BTN_X + DBG_BTN_W / 2, DBG_BTN_Y + (DBG_BTN_H - tft.fontHeight()) / 2, F_S, fg, bg, TC_DATUM, 0, false);
 }
 
 // Дата под часами: день недели красный в выходные, число — красное в государственный праздник
@@ -1184,6 +1203,9 @@ void drawClock(struct tm* t, bool full) {
         }
     }
     if (decorToday()) decorDraw(decorToday(), full);
+#if HOLIDAY_DEBUG
+    if (full) drawDebugButton();                // поверх украшений в углу
+#endif
 }
 
 // =====================================================================
@@ -4193,10 +4215,11 @@ void drawFestive(bool full) {
         drawNavDots();
         festiveInitParticles();
 #if HOLIDAY_DEBUG
+        drawDebugButton();
         {
             char dl[48];
-            snprintf(dl, sizeof(dl), "[%d %s] коснитесь здесь", holidayDbg, decorName(holidayDbg));
-            nyText(dl, 16, 286, F_S, NY_DIM);
+            snprintf(dl, sizeof(dl), "%d/%d: %s", holidayDbg, HDBG_COUNT - 1, decorName(holidayDbg));
+            nyText(dl, DBG_BTN_X + DBG_BTN_W + 8, 286, F_S, NY_TEXT2);
         }
 #endif
         if (mode == 1) {
@@ -4950,7 +4973,7 @@ void loop() {
         } else if (current == S_CLOCK && tx >= W - 56 && ty >= H - 48) {
             openSettings();
 #if HOLIDAY_DEBUG
-        } else if ((current == S_CLOCK || current == S_NEWYEAR) && ty >= FOOTER_Y - 10 && ty < 306 && tx >= 12 && tx < W - 56) {
+        } else if ((current == S_CLOCK || current == S_NEWYEAR) && tx < DBG_BTN_X + DBG_BTN_W + 8 && ty >= DBG_BTN_Y - 10) {
             holidayDbg = (holidayDbg + 1) % HDBG_COUNT;   // отладка: следующий праздник
             current = homeScreen();
             drawCurrent(true);
