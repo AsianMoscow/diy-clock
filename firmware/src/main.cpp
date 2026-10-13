@@ -3848,6 +3848,27 @@ void drawUpdateLogo(int cx, int cy) {
 
 constexpr int UPD_BAR_X = 90, UPD_BAR_Y = 252, UPD_BAR_W = W - 180, UPD_BAR_H = 10;
 
+// Значок обратного отсчёта до возврата на главный экран: кольцо убывает, в центре — секунды
+constexpr int CD_X = W - 20, CD_Y = H - 20, CD_R = 15;
+
+void drawCountdown(unsigned long leftMs) {
+    tft.fillSmoothCircle(CD_X, CD_Y, CD_R + 2, C_CARD, C_BG);
+    int end = 360 * (int)leftMs / (int)COUNTDOWN_MS;          // доля оставшегося времени, по часовой с 12 часов
+    tft.drawSmoothArc(CD_X, CD_Y, CD_R, CD_R - 3, 0, 360, C_LINE, C_CARD, false);
+    if (end > 0) {
+        int a0 = 180, a1 = 180 + end;                           // в TFT_eSPI 0° — низ, 180° — верх
+        if (a1 <= 360) tft.drawSmoothArc(CD_X, CD_Y, CD_R, CD_R - 3, a0, a1, C_ACCENT, C_CARD, false);
+        else {
+            tft.drawSmoothArc(CD_X, CD_Y, CD_R, CD_R - 3, a0, 360, C_ACCENT, C_CARD, false);
+            if (a1 - 360 > 0) tft.drawSmoothArc(CD_X, CD_Y, CD_R, CD_R - 3, 0, a1 - 360, C_ACCENT, C_CARD, false);
+        }
+    }
+    char b[4];
+    snprintf(b, sizeof(b), "%lu", (leftMs + 999) / 1000);
+    useFont(F_S);
+    txt(b, CD_X, CD_Y - tft.fontHeight() / 2 + 1, F_S, C_TEXT, C_CARD, TC_DATUM);
+}
+
 void setupOTA() {
     ArduinoOTA.setHostname(OTA_HOSTNAME);
 #ifdef OTA_PASSWORD
@@ -3857,11 +3878,13 @@ void setupOTA() {
     ArduinoOTA.onStart([]() {
         tft.fillScreen(C_BG);
         drawUpdateLogo(CX, 108);
-        txt("UPDATE", CX, 200, F_T, C_TEXT, C_BG, TC_DATUM);
+        txt("Обновление прошивки…", CX, 200, F_M, C_TEXT, C_BG, TC_DATUM);
         tft.fillRoundRect(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, UPD_BAR_H, UPD_BAR_H / 2, C_CARD);
     });
     ArduinoOTA.onEnd([]() {
         tft.fillRoundRect(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, UPD_BAR_H, UPD_BAR_H / 2, C_GOOD);
+        tft.fillRect(0, 196, W, 40, C_BG);
+        txt("Готово, перезагрузка…", CX, 200, F_M, C_GOOD, C_BG, TC_DATUM);
     });
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
         int w = (int)((uint32_t)progress * UPD_BAR_W / total);
@@ -3982,9 +4005,14 @@ void loop() {
 
     // Тач. Календарь открыт — касания его. На главном экране касание часов и даты открывает
     // календарь. В остальных случаях левая половина экрана — назад, правая — вперёд.
+    static bool countdownShown = false;
     uint16_t tx = 0, ty = 0;
     if (tft.getTouch(&tx, &ty) && millis() - lastTouch > TOUCH_DEBOUNCE_MS) {
         lastTouch = lastInteraction = millis();
+        if (countdownShown) {                 // отсчёт отменён касанием — убрать значок
+            countdownShown = false;
+            drawCurrent(true);
+        }
         if (qs.open) {
             quotesTouch(tx, ty);
         } else if (nw.open) {
@@ -4008,10 +4036,21 @@ void loop() {
         }
     }
 
-    // Возврат на часы после простоя (цитаты и новогодний экран можно разглядывать дольше)
-    unsigned long idle = (qs.open || current == S_NEWYEAR || current == S_GRAPH) ? 3 * SCREEN_TIMEOUT_MS
-                                                                                : SCREEN_TIMEOUT_MS;
-    if ((qs.open || nw.open || st.open || calOpen || current != homeScreen()) && millis() - lastInteraction > idle) {
+    // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
+    // обратный отсчёт в правом нижнем углу. Пока идёт тест скорости или проверка — не уходим.
+    bool away = qs.open || nw.open || st.open || calOpen || current != homeScreen();
+    if (away && (sp.running || ookla.running || nw.busy)) lastInteraction = millis();
+    unsigned long idleFor = millis() - lastInteraction;
+    if (away && idleFor <= SCREEN_TIMEOUT_MS && idleFor + COUNTDOWN_MS > SCREEN_TIMEOUT_MS) {
+        static unsigned long lastCd = 0;
+        if (!countdownShown || millis() - lastCd >= 100) {
+            lastCd = millis();
+            countdownShown = true;
+            drawCountdown(SCREEN_TIMEOUT_MS - idleFor);
+        }
+    }
+    if (away && idleFor > SCREEN_TIMEOUT_MS) {
+        countdownShown = false;
         if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
         else if (st.open) closeSettings();
