@@ -538,6 +538,9 @@ enum Decor : uint8_t {
     DEC_SNOWMAN, DEC_HUGS, DEC_NONET, DEC_BRICKS, DEC_GROUNDHOG, DEC_BATTERY, DEC_CATS, DEC_PI,
     DEC_LAUGH, DEC_STARWARS, DEC_TOWEL, DEC_LADYBUG, DEC_SELFIE, DEC_UFO, DEC_CHOCO, DEC_EMOJI,
     DEC_TRAFFIC,
+    DEC_LEFTY, DEC_TELNYASHKA, DEC_LAZY, DEC_DOG, DEC_BEARD, DEC_GLASS, DEC_PIRATE, DEC_SMILE, DEC_EGG,
+    DEC_TIE, DEC_TEDDY, DEC_PUMPKIN, DEC_COFFEE, DEC_BLACKCAT, DEC_DEDMOROZ, DEC_RECORD, DEC_SHOPPING,
+    DEC_NINJA, DEC_SLEEP, DEC_MITTEN, DEC_PAPERFLAKE,
     DEC_COUNT
 };
 // Отладка праздников (HOLIDAY_DEBUG): 0 — по календарю, 1..6 — украшения (как Decor),
@@ -3057,13 +3060,32 @@ void drawTree() {
 //  флаги, шарики), нижние углы; поздравление — в строке состояния.
 // ---------------------------------------------------------------------
 // Шуточные праздники: дата → украшение
-struct FunDay { uint8_t m, d; Decor dec; };
+// d > 0 — фиксированная дата; d == 0 — «nth-й день недели wday месяца» (+ off дней),
+// wday: 0 — воскресенье … 6 — суббота
+struct FunDay { uint8_t m, d; Decor dec; uint8_t nth, wday; int8_t off; };
 const FunDay FUN_DAYS[] = {
     {1, 18, DEC_SNOWMAN}, {1, 21, DEC_HUGS}, {1, 25, DEC_NONET}, {1, 28, DEC_BRICKS},
     {2, 2, DEC_GROUNDHOG}, {2, 18, DEC_BATTERY}, {3, 1, DEC_CATS}, {3, 14, DEC_PI},
     {4, 1, DEC_LAUGH}, {5, 4, DEC_STARWARS}, {5, 25, DEC_TOWEL}, {6, 13, DEC_LADYBUG},
     {6, 21, DEC_SELFIE}, {7, 2, DEC_UFO}, {7, 11, DEC_CHOCO}, {7, 17, DEC_EMOJI}, {8, 5, DEC_TRAFFIC},
+    {8, 8, DEC_CATS}, {8, 13, DEC_LEFTY}, {8, 19, DEC_TELNYASHKA}, {8, 20, DEC_LAZY}, {8, 26, DEC_DOG},
+    {9, 0, DEC_BEARD, 1, 6}, {9, 11, DEC_GLASS}, {9, 19, DEC_PIRATE}, {10, 0, DEC_SMILE, 1, 5},
+    {10, 0, DEC_EGG, 2, 5}, {10, 18, DEC_TIE}, {10, 27, DEC_TEDDY}, {10, 31, DEC_PUMPKIN},
+    {11, 1, DEC_COFFEE}, {11, 17, DEC_BLACKCAT}, {11, 18, DEC_DEDMOROZ}, {11, 0, DEC_RECORD, 3, 4},
+    {11, 0, DEC_SHOPPING, 4, 4, 1}, {12, 5, DEC_NINJA}, {12, 7, DEC_SLEEP}, {12, 24, DEC_MITTEN},
+    {12, 27, DEC_PAPERFLAKE},
 };
+
+// День месяца для «nth-го дня недели» (1-я суббота, 3-й четверг…)
+int nthWeekday(int year, int month, int nth, int wday) {
+    struct tm t = {};
+    t.tm_year = year - 1900;
+    t.tm_mon = month - 1;
+    t.tm_mday = 1;
+    t.tm_hour = 12;
+    mktime(&t);                                       // заполнит tm_wday для 1-го числа
+    return 1 + (wday - t.tm_wday + 7) % 7 + (nth - 1) * 7;
+}
 
 Decor decorToday() {
 #if HOLIDAY_DEBUG
@@ -3083,8 +3105,11 @@ Decor decorToday() {
     if ((DECOR_ENABLED & 16) && m == 6 && d == 12) return DEC_RUSSIA;
     if ((DECOR_ENABLED & 32) && m == 8 && d == 24) return DEC_UKRAINE;
     if (DECOR_ENABLED & 64)
-        for (const auto& f : FUN_DAYS)
-            if (f.m == m && f.d == d) return f.dec;
+        for (const auto& f : FUN_DAYS) {
+            if (f.m != m) continue;
+            int day = f.d ? f.d : nthWeekday(t.tm_year + 1900, m, f.nth, f.wday) + f.off;
+            if (day == d) return f.dec;
+        }
     return DEC_NONE;
 #endif
 }
@@ -3114,6 +3139,27 @@ const char* decorGreeting(Decor d) {
         case DEC_CHOCO:     return "· Всемирный день шоколада ·";
         case DEC_EMOJI:     return "· Всемирный день эмоджи ·";
         case DEC_TRAFFIC:   return "· Международный день светофора ·";
+        case DEC_LEFTY:     return "· Международный день левшей ·";
+        case DEC_TELNYASHKA:return "· С днём рождения, тельняшка! ·";
+        case DEC_LAZY:      return "· Всемирный день лени. Не вставайте ·";
+        case DEC_DOG:       return "· День благодарности собаке ·";
+        case DEC_BEARD:     return "· Всемирный день бороды ·";
+        case DEC_GLASS:     return "· День гранёного стакана ·";
+        case DEC_PIRATE:    return "· День смайлика и пиратов. Йо-хо-хо! ·";
+        case DEC_SMILE:     return "· Всемирный день улыбки :-) ·";
+        case DEC_EGG:       return "· Всемирный день яйца ·";
+        case DEC_TIE:       return "· День галстука и конфет ·";
+        case DEC_TEDDY:     return "· День плюшевого мишки ·";
+        case DEC_PUMPKIN:   return "· Тыквенный спас ·";
+        case DEC_COFFEE:    return "· День гадания на кофейной гуще ·";
+        case DEC_BLACKCAT:  return "· День чёрных котов ·";
+        case DEC_DEDMOROZ:  return "· С днём рождения, Дед Мороз! ·";
+        case DEC_RECORD:    return "· Всемирный день рекордов ·";
+        case DEC_SHOPPING:  return "· Чёрная пятница. Держите кошелёк ·";
+        case DEC_NINJA:     return "· День ниндзя ·";
+        case DEC_SLEEP:     return "· День любителей поспать. Zzz… ·";
+        case DEC_MITTEN:    return "· День варежки ·";
+        case DEC_PAPERFLAKE:return "· День снежинок из бумаги ·";
         default:          return "";
     }
 }
@@ -3121,7 +3167,10 @@ const char* decorGreeting(Decor d) {
 const char* decorName(uint8_t i) {          // для отладки праздников
     static const char* const N[] = {"по календарю", "Рождество", "8 Марта", "1 Мая", "9 Мая", "День России",
         "Украина", "снеговик", "объятия", "без интернета", "ЛЕГО", "сурок", "батарейка", "кошки", "число Пи",
-        "смех", "Звёздные войны", "полотенце", "божьи коровки", "селфи", "НЛО", "шоколад", "эмоджи", "светофор"};
+        "смех", "Звёздные войны", "полотенце", "божьи коровки", "селфи", "НЛО", "шоколад", "эмоджи", "светофор",
+        "левши", "тельняшка", "лень", "собака", "борода", "гранёный стакан", "пираты", "улыбка", "яйцо",
+        "галстук", "мишка", "тыква", "кофе", "чёрный кот", "Дед Мороз", "рекорды", "чёрная пятница",
+        "ниндзя", "поспать", "варежка", "бумажные снежинки"};
     if (i < DEC_COUNT) return N[i];
     return i == DEC_COUNT ? "31 декабря" : "1 января";
 }
@@ -3325,19 +3374,18 @@ void battery(int cx, int level, uint16_t c) {            // 0..4 делений,
         tft.fillRect(cx - 9, FUN_Y + 18 - k * 12, 18, 10, k < level ? c : C_BG);
 }
 
-void catFace(int cx, bool blink) {
-    const uint16_t fur = RGB(240, 150, 60);
+void catFace(int cx, bool blink, uint16_t fur = RGB(240, 150, 60), uint16_t eye = RGB(120, 220, 80)) {
     tft.fillTriangle(cx - 15, FUN_Y - 4, cx - 12, FUN_Y - 24, cx - 2, FUN_Y - 12, fur);
     tft.fillTriangle(cx + 15, FUN_Y - 4, cx + 12, FUN_Y - 24, cx + 2, FUN_Y - 12, fur);
     tft.fillSmoothCircle(cx, FUN_Y, 16, fur, C_BG);
     tft.fillRect(cx - 11, FUN_Y - 7, 22, 7, fur);                             // стереть прошлые глаза
     if (blink) {
-        tft.drawFastHLine(cx - 9, FUN_Y - 4, 6, 0);
-        tft.drawFastHLine(cx + 3, FUN_Y - 4, 6, 0);
+        tft.drawFastHLine(cx - 9, FUN_Y - 4, 6, lerp565(fur, 0, 160));
+        tft.drawFastHLine(cx + 3, FUN_Y - 4, 6, lerp565(fur, 0, 160));
     } else {
-        tft.fillEllipse(cx - 6, FUN_Y - 4, 3, 4, RGB(120, 220, 80));
-        tft.fillEllipse(cx + 6, FUN_Y - 4, 3, 4, RGB(120, 220, 80));
-        tft.fillRect(cx - 6, FUN_Y - 7, 1, 6, 0);
+        tft.fillEllipse(cx - 6, FUN_Y - 4, 3, 4, eye);
+        tft.fillEllipse(cx + 6, FUN_Y - 4, 3, 4, eye);
+        tft.fillRect(cx - 6, FUN_Y - 7, 1, 6, 0);       // зрачки
         tft.fillRect(cx + 6, FUN_Y - 7, 1, 6, 0);
     }
     tft.fillTriangle(cx - 3, FUN_Y + 3, cx + 3, FUN_Y + 3, cx, FUN_Y + 6, RGB(255, 120, 150));
@@ -3434,6 +3482,268 @@ void trafficLight(int cx, int phase) {                   // 0 — красный
         tft.fillSmoothCircle(cx, FUN_Y - 22 + k * 22, 8, k == phase ? on[k] : lerp565(RGB(40, 40, 45), on[k], 50), RGB(40, 40, 45));
 }
 
+
+// ---------- шуточные праздники второй половины года ----------
+const uint16_t SKIN = RGB(250, 205, 165);
+
+void pencil(int cx) {
+    tft.fillRect(cx - 5, FUN_Y - 26, 10, 44, RGB(255, 200, 40));
+    tft.drawFastVLine(cx - 2, FUN_Y - 26, 44, RGB(230, 170, 20));
+    tft.drawFastVLine(cx + 2, FUN_Y - 26, 44, RGB(230, 170, 20));
+    tft.fillRoundRect(cx - 5, FUN_Y - 38, 10, 8, 2, RGB(255, 140, 160));      // ластик
+    tft.fillRect(cx - 5, FUN_Y - 31, 10, 5, RGB(180, 180, 190));              // обойма
+    tft.fillTriangle(cx - 5, FUN_Y + 18, cx + 5, FUN_Y + 18, cx, FUN_Y + 32, RGB(230, 190, 140));
+    tft.fillTriangle(cx - 2, FUN_Y + 27, cx + 2, FUN_Y + 27, cx, FUN_Y + 32, RGB(40, 40, 40));
+}
+
+void telnyashka(int cx) {
+    const uint16_t b = RGB(20, 40, 140), w = RGB(245, 245, 250);
+    for (int y = FUN_Y - 20; y < FUN_Y + 26; y++) {
+        uint16_t c = ((y - FUN_Y) / 3) % 2 ? b : w;
+        tft.drawFastHLine(cx - 14, y, 29, c);                                  // корпус
+        if (y < FUN_Y - 4) tft.drawFastHLine(cx - 25, y, 11, c), tft.drawFastHLine(cx + 15, y, 11, c);   // рукава
+    }
+    tft.fillSmoothCircle(cx, FUN_Y - 21, 6, C_BG, w);                          // ворот
+}
+
+void sleepyMoon(int cx, int step) {
+    iconClear(cx);
+    tft.fillSmoothCircle(cx - 4, FUN_Y + 8, 16, RGB(255, 220, 90), C_BG);
+    tft.fillSmoothCircle(cx + 4, FUN_Y + 2, 14, C_BG, RGB(255, 220, 90));      // серп
+    const char* z[] = {"z", "Z", "Z"};
+    for (int k = 0; k < 3; k++) {
+        int dy = (step + k * 3) % 9;                                           // «Z» всплывают
+        txt(z[k], cx + 2 + k * 7, FUN_Y - 14 - k * 10 - dy, F_S, C_TEXT2, C_BG);
+    }
+}
+
+void dogFace(int cx, bool tongue) {
+    const uint16_t fur = RGB(220, 180, 120), ear = RGB(140, 90, 50);
+    tft.fillEllipse(cx - 15, FUN_Y + 2, 6, 14, ear);
+    tft.fillEllipse(cx + 15, FUN_Y + 2, 6, 14, ear);
+    tft.fillSmoothCircle(cx, FUN_Y, 14, fur, C_BG);
+    tft.fillEllipse(cx, FUN_Y + 7, 8, 6, RGB(240, 220, 190));
+    tft.fillCircle(cx - 5, FUN_Y - 4, 2, 0);
+    tft.fillCircle(cx + 5, FUN_Y - 4, 2, 0);
+    tft.fillEllipse(cx, FUN_Y + 3, 4, 3, RGB(30, 20, 20));
+    tft.fillRect(cx - 3, FUN_Y + 12, 7, 8, C_BG);
+    if (tongue) tft.fillRoundRect(cx - 3, FUN_Y + 11, 7, 8, 3, RGB(240, 100, 120));
+}
+
+void beardFace(int cx) {
+    const uint16_t hair = RGB(120, 70, 30);
+    tft.fillSmoothCircle(cx, FUN_Y - 8, 13, SKIN, C_BG);
+    tft.fillEllipse(cx, FUN_Y + 8, 15, 16, hair);                              // борода
+    tft.fillEllipse(cx, FUN_Y - 1, 9, 3, hair);                                 // усы
+    tft.fillSmoothCircle(cx, FUN_Y - 17, 10, hair, C_BG);                      // макушка
+    tft.fillRect(cx - 10, FUN_Y - 17, 20, 6, SKIN);
+    tft.fillCircle(cx - 5, FUN_Y - 10, 2, 0);
+    tft.fillCircle(cx + 5, FUN_Y - 10, 2, 0);
+}
+
+void facetedGlass(int cx) {
+    const uint16_t edge = RGB(200, 220, 230);
+    tft.fillTriangle(cx - 14, FUN_Y - 26, cx + 14, FUN_Y - 26, cx - 11, FUN_Y + 26, lerp565(C_BG, edge, 50));
+    tft.fillTriangle(cx + 14, FUN_Y - 26, cx + 11, FUN_Y + 26, cx - 11, FUN_Y + 26, lerp565(C_BG, edge, 50));
+    tft.fillTriangle(cx - 13, FUN_Y - 8, cx + 13, FUN_Y - 8, cx - 11, FUN_Y + 24, RGB(190, 110, 30));   // чай
+    tft.fillTriangle(cx + 13, FUN_Y - 8, cx + 11, FUN_Y + 24, cx - 11, FUN_Y + 24, RGB(190, 110, 30));
+    for (int k = -2; k <= 2; k++) tft.drawLine(cx + k * 6, FUN_Y - 26, cx + k * 5, FUN_Y + 26, edge);   // грани
+    tft.drawFastHLine(cx - 14, FUN_Y - 26, 29, edge);
+    tft.fillRect(cx - 12, FUN_Y + 24, 25, 4, edge);
+}
+
+void pirateFace(int cx) {
+    smiley(cx, FUN_Y + 4, 17, 0);
+    tft.fillSmoothCircle(cx + 6, FUN_Y, 5, RGB(20, 20, 20), RGB(255, 210, 40));                     // повязка
+    tft.drawLine(cx - 16, FUN_Y - 8, cx + 16, FUN_Y + 2, RGB(20, 20, 20));
+    tft.fillRect(cx - 17, FUN_Y - 16, 34, 7, RGB(200, 30, 40));                                     // бандана
+    tft.fillTriangle(cx + 15, FUN_Y - 14, cx + 24, FUN_Y - 6, cx + 22, FUN_Y - 16, RGB(200, 30, 40));
+}
+
+void friedEgg(int cx) {
+    const uint16_t w = RGB(250, 250, 245);
+    tft.fillSmoothCircle(cx - 6, FUN_Y + 2, 13, w, C_BG);
+    tft.fillSmoothCircle(cx + 8, FUN_Y - 4, 11, w, C_BG);
+    tft.fillSmoothCircle(cx + 4, FUN_Y + 10, 10, w, C_BG);
+    tft.fillSmoothCircle(cx + 1, FUN_Y + 1, 8, RGB(255, 180, 20), w);
+    tft.fillSmoothCircle(cx - 2, FUN_Y - 2, 2, RGB(255, 240, 180), RGB(255, 180, 20));
+}
+
+void necktie(int cx) {
+    const uint16_t c = RGB(200, 30, 50), st = RGB(250, 200, 60);
+    tft.fillRect(cx - 9, FUN_Y - 34, 18, 6, RGB(240, 240, 245));                // воротник
+    tft.fillTriangle(cx - 6, FUN_Y - 28, cx + 6, FUN_Y - 28, cx, FUN_Y - 20, c); // узел
+    tft.fillTriangle(cx, FUN_Y - 22, cx - 10, FUN_Y + 22, cx + 10, FUN_Y + 22, c);
+    tft.fillTriangle(cx - 10, FUN_Y + 22, cx + 10, FUN_Y + 22, cx, FUN_Y + 32, c);
+    for (int k = 0; k < 4; k++) tft.drawLine(cx - 8, FUN_Y - 6 + k * 9, cx + 8, FUN_Y - 12 + k * 9, st);
+}
+
+void candy(int cx) {
+    const uint16_t c = RGB(240, 60, 120);
+    tft.fillTriangle(cx - 12, FUN_Y, cx - 26, FUN_Y - 10, cx - 26, FUN_Y + 10, RGB(255, 170, 200));
+    tft.fillTriangle(cx + 12, FUN_Y, cx + 26, FUN_Y - 10, cx + 26, FUN_Y + 10, RGB(255, 170, 200));
+    tft.fillEllipse(cx, FUN_Y, 15, 11, c);
+    for (int k = -1; k <= 1; k++) tft.drawWideLine(cx - 6 + k * 8, FUN_Y + 9, cx + 2 + k * 8, FUN_Y - 9, 2, 0xFFFF, c);
+}
+
+void teddy(int cx) {
+    const uint16_t fur = RGB(170, 110, 60), m = RGB(230, 190, 140);
+    tft.fillSmoothCircle(cx - 12, FUN_Y - 12, 6, fur, C_BG);
+    tft.fillSmoothCircle(cx + 12, FUN_Y - 12, 6, fur, C_BG);
+    tft.fillSmoothCircle(cx, FUN_Y, 15, fur, C_BG);
+    tft.fillSmoothCircle(cx - 12, FUN_Y - 12, 3, m, fur);
+    tft.fillSmoothCircle(cx + 12, FUN_Y - 12, 3, m, fur);
+    tft.fillEllipse(cx, FUN_Y + 6, 7, 6, m);
+    tft.fillCircle(cx - 5, FUN_Y - 3, 2, 0);
+    tft.fillCircle(cx + 5, FUN_Y - 3, 2, 0);
+    tft.fillEllipse(cx, FUN_Y + 3, 3, 2, RGB(40, 25, 20));
+    heart(cx, FUN_Y + 28, 7, RGB(230, 50, 80));
+}
+
+void pumpkin(int cx) {
+    const uint16_t o = RGB(240, 130, 20), d = RGB(200, 95, 10);
+    tft.fillEllipse(cx - 9, FUN_Y + 6, 11, 17, d);
+    tft.fillEllipse(cx + 9, FUN_Y + 6, 11, 17, d);
+    tft.fillEllipse(cx, FUN_Y + 6, 11, 18, o);
+    tft.fillRect(cx - 2, FUN_Y - 18, 5, 8, RGB(80, 120, 40));                   // хвостик
+    tft.fillEllipse(cx + 8, FUN_Y - 14, 6, 3, RGB(70, 150, 60));               // листик
+}
+
+void coffeeCup(int cx, int step) {
+    tft.fillRect(cx - 18, FUN_Y - 40, 37, 30, C_BG);                          // пар — заново
+    for (int k = -1; k <= 1; k++) {
+        int px = cx + k * 7, py = FUN_Y - 12;
+        for (int j = 1; j <= 8; j++) {
+            int x = cx + k * 7 + (int)(sinf((j + step) * 0.8f) * 2), y = FUN_Y - 12 - j * 3;
+            tft.drawLine(px, py, x, y, C_TEXT2);
+            px = x;
+            py = y;
+        }
+    }
+    tft.fillEllipse(cx, FUN_Y + 26, 22, 4, RGB(230, 230, 235));                // блюдце
+    tft.fillRoundRect(cx - 15, FUN_Y - 8, 30, 32, 8, RGB(245, 245, 250));      // чашка
+    tft.drawSmoothCircle(cx + 17, FUN_Y + 6, 6, RGB(245, 245, 250), C_BG);     // ручка
+    tft.drawSmoothCircle(cx + 17, FUN_Y + 6, 5, RGB(245, 245, 250), C_BG);
+    tft.fillEllipse(cx, FUN_Y - 6, 13, 3, RGB(90, 50, 20));                    // кофе
+}
+
+void dedMoroz(int cx) {
+    tft.fillSmoothCircle(cx, FUN_Y - 4, 11, SKIN, C_BG);
+    tft.fillTriangle(cx - 13, FUN_Y - 10, cx + 13, FUN_Y - 10, cx + 4, FUN_Y - 36, RGB(210, 30, 40));   // шапка
+    tft.fillRoundRect(cx - 14, FUN_Y - 13, 28, 6, 3, 0xFFFF);
+    tft.fillSmoothCircle(cx + 5, FUN_Y - 36, 4, 0xFFFF, C_BG);
+    for (int k = 0; k < 5; k++) tft.fillSmoothCircle(cx - 10 + k * 5, FUN_Y + 10 + (k % 2) * 4, 7, 0xFFFF, C_BG);   // борода
+    tft.fillSmoothCircle(cx, FUN_Y + 22, 6, 0xFFFF, C_BG);
+    tft.fillEllipse(cx - 4, FUN_Y + 2, 5, 2, 0xFFFF);                          // усы
+    tft.fillEllipse(cx + 4, FUN_Y + 2, 5, 2, 0xFFFF);
+    tft.fillCircle(cx - 4, FUN_Y - 6, 1, 0);
+    tft.fillCircle(cx + 4, FUN_Y - 6, 1, 0);
+    tft.fillCircle(cx, FUN_Y - 2, 2, RGB(240, 120, 120));
+}
+
+void trophy(int cx, bool shine) {
+    const uint16_t g = RGB(250, 200, 40), gd = RGB(200, 150, 20);
+    tft.drawSmoothCircle(cx - 14, FUN_Y - 12, 6, g, C_BG);                     // ручки
+    tft.drawSmoothCircle(cx + 14, FUN_Y - 12, 6, g, C_BG);
+    tft.fillSmoothCircle(cx, FUN_Y - 14, 14, g, C_BG);
+    tft.fillRect(cx - 15, FUN_Y - 30, 31, 16, C_BG);                           // срез чаши
+    tft.fillRect(cx - 14, FUN_Y - 16, 29, 3, gd);
+    tft.fillRect(cx - 3, FUN_Y, 6, 12, g);                                     // ножка
+    tft.fillRoundRect(cx - 12, FUN_Y + 12, 24, 7, 2, gd);                      // подставка
+    tft.fillRoundRect(cx - 15, FUN_Y + 19, 30, 6, 2, g);
+    tft.fillSmoothCircle(cx - 6, FUN_Y - 8, 2, shine ? 0xFFFF : g, g);         // блик
+}
+
+void shoppingBag(int cx, int cy, uint16_t c, const char* mark) {
+    tft.drawSmoothCircle(cx, cy - 12, 7, RGB(200, 200, 200), C_BG);
+    tft.fillRoundRect(cx - 14, cy - 12, 28, 30, 3, c);
+    txt(mark, cx, cy - 6, F_S, 0xFFFF, c, TC_DATUM);
+}
+
+void ninja(int cx) {
+    tft.fillSmoothCircle(cx, FUN_Y, 16, RGB(25, 25, 35), C_BG);
+    tft.fillRoundRect(cx - 12, FUN_Y - 6, 24, 9, 3, SKIN);                     // прорезь для глаз
+    tft.fillRect(cx - 7, FUN_Y - 4, 4, 3, 0);
+    tft.fillRect(cx + 3, FUN_Y - 4, 4, 3, 0);
+    tft.fillRect(cx - 16, FUN_Y - 14, 32, 4, RGB(210, 30, 40));                // повязка
+    tft.fillTriangle(cx + 14, FUN_Y - 13, cx + 25, FUN_Y - 6, cx + 24, FUN_Y - 16, RGB(210, 30, 40));
+    tft.fillTriangle(cx + 14, FUN_Y - 12, cx + 22, FUN_Y + 2, cx + 25, FUN_Y - 2, RGB(210, 30, 40));
+}
+
+void mitten(int cx, int cy, bool mirror, uint16_t c) {
+    int t = mirror ? 1 : -1;
+    tft.fillEllipse(cx + t * 10, cy + 2, 5, 8, c);                             // большой палец
+    tft.fillRoundRect(cx - 9, cy - 14, 18, 30, 9, c);
+    tft.fillRect(cx - 10, cy + 12, 20, 8, 0xFFFF);                             // манжета
+    drawFlake({(int16_t)cx, (int16_t)(cy - 2), 4}, 0xFFFF);
+}
+
+void paperFlake(int cx, int s, uint16_t c) {
+    for (int k = 0; k < 6; k++) {
+        float a = k * PI / 3, ca = cosf(a), sa = sinf(a);
+        tft.drawWideLine(cx, FUN_Y, cx + ca * s, FUN_Y + sa * s, 2, c, C_BG);
+        for (int j = 1; j <= 2; j++) {                                          // веточки
+            float bx = cx + ca * s * j / 3, by = FUN_Y + sa * s * j / 3, b = s / 4.0f;
+            tft.drawLine(bx, by, bx + cosf(a + 0.7f) * b, by + sinf(a + 0.7f) * b, c);
+            tft.drawLine(bx, by, bx + cosf(a - 0.7f) * b, by + sinf(a - 0.7f) * b, c);
+        }
+    }
+    tft.fillSmoothCircle(cx, FUN_Y, 3, c, C_BG);
+}
+
+void funDraw2(Decor d, bool full, bool tick, int step) {
+    const int L = DEC_LX, R = DEC_RX;
+    switch (d) {
+    case DEC_LEFTY:      if (full) { pencil(L); pencil(R); } break;
+    case DEC_TELNYASHKA: if (full) { telnyashka(L); telnyashka(R); } break;
+    case DEC_LAZY:
+    case DEC_SLEEP:      if (tick) { sleepyMoon(L, step); sleepyMoon(R, step + 4); } break;
+    case DEC_DOG:        if (tick) { dogFace(L, step % 4 < 2); dogFace(R, step % 4 >= 2); } break;
+    case DEC_BEARD:      if (full) { beardFace(L); beardFace(R); } break;
+    case DEC_GLASS:      if (full) { facetedGlass(L); facetedGlass(R); } break;
+    case DEC_PIRATE:
+        if (full) pirateFace(R);
+        if (tick) smiley(L, FUN_Y, 18, step % 5 == 0);
+        break;
+    case DEC_SMILE:      if (tick) { smiley(L, FUN_Y, 18, step % 6 == 0); smiley(R, FUN_Y, 18, step % 6 == 3); } break;
+    case DEC_EGG:        if (full) { friedEgg(L); friedEgg(R); } break;
+    case DEC_TIE:        if (full) { necktie(L); candy(R); } break;
+    case DEC_TEDDY:      if (full) { teddy(L); teddy(R); } break;
+    case DEC_PUMPKIN:    if (full) { pumpkin(L); pumpkin(R); } break;
+    case DEC_COFFEE:     if (tick) { coffeeCup(L, step); coffeeCup(R, step + 3); } break;
+    case DEC_BLACKCAT:
+        if (tick) {
+            catFace(L, step % 7 == 0, RGB(30, 30, 35), RGB(250, 210, 40));
+            catFace(R, step % 9 == 3, RGB(30, 30, 35), RGB(250, 210, 40));
+        }
+        break;
+    case DEC_DEDMOROZ:   if (full) { dedMoroz(L); dedMoroz(R); } break;
+    case DEC_RECORD:     if (tick) { trophy(L, step % 4 == 0); trophy(R, step % 4 == 2); } break;
+    case DEC_SHOPPING:
+        if (full) {
+            shoppingBag(L - 6, FUN_Y + 10, RGB(30, 30, 30), "%");
+            shoppingBag(L + 10, FUN_Y - 14, RGB(240, 120, 20), "%");
+            shoppingBag(R, FUN_Y, RGB(30, 30, 30), "-50");
+        }
+        break;
+    case DEC_NINJA:      if (full) { ninja(L); ninja(R); } break;
+    case DEC_MITTEN:
+        if (full) {
+            mitten(L, FUN_Y, false, RGB(210, 30, 40));
+            mitten(R, FUN_Y, true, RGB(210, 30, 40));
+        }
+        break;
+    case DEC_PAPERFLAKE:
+        if (tick) {
+            uint16_t c = (step % 2) ? 0xFFFF : RGB(190, 220, 255);
+            paperFlake(L, 20, c);
+            paperFlake(R, 20, (step % 2) ? RGB(190, 220, 255) : 0xFFFF);
+        }
+        break;
+    default: break;
+    }
+}
+
 void funDraw(Decor d, bool full, bool tick, int step) {
     if (full) garlandWire(RGB(120, 120, 130));
     if (tick) confettiStrip(full);
@@ -3515,7 +3825,7 @@ void funDraw(Decor d, bool full, bool tick, int step) {
             trafficLight(R, 2 - p);
         }
         break;
-    default: break;
+    default: funDraw2(d, full, tick, step); break;
     }
 }
 
