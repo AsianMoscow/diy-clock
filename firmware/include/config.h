@@ -76,7 +76,7 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 #define QR_WIFI_SSID WIFI_SSID
 #define QR_WIFI_PASS WIFI_PASS
 #endif
-#define QR_SHOW_PASS 1   // 1 — пароль виден текстом рядом с кодом, 0 — только код
+#define QR_SHOW_PASS 0   // 1 — пароль виден текстом рядом с кодом, 0 — только код
 
 // --- Перезагрузка роутера из окна «Пробив интернета» ---
 // Токен должен совпадать с REBOOT_TOKEN в server.conf; задаётся в secrets.h.
