@@ -655,10 +655,11 @@ void drawNavDots() {
     if (current == S_GRAPH) return;                  // графики вне карусели — без точек
     const int n = S_COUNT - 1;                       // экраны карусели (без графиков)
     const int y = 312, span = (n - 1) * 14;
-    // «ручка» для свайпа: тонкие полоски по бокам от точек — здесь листают влево/вправо
-    const int hw = 36, gap = span / 2 + 14;
-    tft.fillRoundRect(CX - gap - hw, y - 1, hw, 3, 1, C_LINE);
-    tft.fillRoundRect(CX + gap, y - 1, hw, 3, 1, C_LINE);
+    // подсказка: касание внизу слева — назад, справа — вперёд
+    useFont(F_S);
+    const int ty = y - tft.fontHeight() / 2;
+    txt("‹", CX - span / 2 - 22, ty, F_S, C_TEXT2, C_BG, TC_DATUM, 0, false);
+    txt("›", CX + span / 2 + 22, ty, F_S, C_TEXT2, C_BG, TC_DATUM, 0, false);
     for (int i = 0, k = 0; i < S_COUNT; i++) {
         if (i == S_GRAPH) continue;
         int cx = CX - span / 2 + k++ * 14;
@@ -6283,9 +6284,9 @@ struct CalcState {
 } clc;
 
 constexpr int CALC_DISP_Y = 14, CALC_DISP_H = 76;   // без заголовка — табло крупнее
-constexpr int CALC_GX = 12, CALC_GY = 102, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
+constexpr int CALC_GX = 12, CALC_GY = 100, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
 constexpr int CALC_BW = (W - 2 * CALC_GX - (CALC_COLS - 1) * CALC_GAP) / CALC_COLS;   // 86
-constexpr int CALC_BH = 46;
+constexpr int CALC_BH = 42;
 const char* const CALC_KEYS[CALC_ROWS][CALC_COLS] = {
     {"7", "8", "9", ":", "C"},
     {"4", "5", "6", "·", "←"},
@@ -6726,14 +6727,11 @@ void setup() {
 }
 
 // ---------- Касания главных экранов: касание, свайп, удержание ----------
-// Экраны листаются свайпом по нижней полосе: палец ставится внизу посередине (у точек)
-// и ведётся влево — следующий экран, вправо — предыдущий. Срабатывает сразу, как палец
-// прошёл SWIPE_MIN, не дожидаясь отпускания. Свайпы в остальной части экрана не листают —
-// там только касания (при отпускании): кнопки, карточки, календарь. Удержание глаза на
-// экране потерь снимает блюр.
-constexpr int SWIPE_MIN = 130;                    // px по горизонтали — длинный свайп, случайно не сработает
-constexpr int SWIPE_ZONE_Y = H - 56;              // нижняя полоса экрана…
-constexpr int SWIPE_ZONE_HALF = 150;              // …шириной ±150 px от центра
+// Листание экранов — касанием нижней полосы (у точек): левая половина — предыдущий экран,
+// правая — следующий. Никаких свайпов: просто ткнуть внизу слева или справа.
+// Касание срабатывает при отпускании. На главном экране шестерёнка и DEBUG в углах важнее.
+constexpr int NAV_Y = H - 26;                     // нижняя полоса экрана
+
 constexpr int TAP_SLOP = 18;                      // px — дрожание пальца при касании
 constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без касания — палец убран
 
@@ -6773,7 +6771,7 @@ void mainTap(int tx, int ty) {
 }
 
 struct MainTouch {
-    bool down = false, hold = false, done = false, swipe = false;
+    bool down = false, hold = false, done = false;
     int x0 = 0, y0 = 0, x = 0, y = 0;
     unsigned long lastSeen = 0;
 } mt;
@@ -6793,19 +6791,11 @@ int mainTouchPoll() {
             mt.lastSeen = now;
             mt.hold = eyeHit(x, y);
             if (mt.hold) eyeHoldStart();
-            mt.swipe = y >= SWIPE_ZONE_Y && abs((int)x - CX) <= SWIPE_ZONE_HALF;
             return 1;
         }
         mt.x = x;
         mt.y = y;
-        if (mt.swipe && !mt.done && abs(mt.x - mt.x0) >= SWIPE_MIN) {   // листаем сразу
-            int dir = mt.x < mt.x0 ? 1 : -1;          // влево — следующий, вправо — предыдущий
-            mt.done = true;                           // один свайп — один экран
-            do current = (Screen)((current + dir + S_COUNT) % S_COUNT);
-            while (current == S_GRAPH);               // графики не в карусели — по касанию «Дома»
-            drawCurrent(true);
-            return 2;
-        }
+
         if (mt.hold) {
             if (!eyeHit(x, y)) {                      // палец съехал с глаза
                 mt.hold = false;
@@ -6826,7 +6816,18 @@ int mainTouchPoll() {
         }
         if (mt.done) return 2;
         const int dx = mt.x - mt.x0, dy = mt.y - mt.y0;
-        if (abs(dx) <= TAP_SLOP && abs(dy) <= TAP_SLOP) {
+        if (abs(dx) > TAP_SLOP || abs(dy) > TAP_SLOP) return 2;   // палец поехал — не касание
+        const bool corner = current == S_CLOCK && (mt.x0 >= W - 56
+#if HOLIDAY_DEBUG
+                                                   || mt.x0 < DBG_BTN_X + DBG_BTN_W + 8
+#endif
+                                                   );
+        if (mt.y0 >= NAV_Y && current != S_GRAPH && !corner) {     // нижняя полоса — листание
+            int dir = mt.x0 < CX ? -1 : 1;
+            do current = (Screen)((current + dir + S_COUNT) % S_COUNT);
+            while (current == S_GRAPH);               // графики не в карусели — по касанию «Дома»
+            drawCurrent(true);
+        } else {
             mainTap(mt.x0, mt.y0);
         }
         return 2;
