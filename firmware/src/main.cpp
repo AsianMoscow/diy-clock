@@ -569,7 +569,25 @@ constexpr int DBG_BTN_X = 6, DBG_BTN_Y = 284, DBG_BTN_W = 104, DBG_BTN_H = 30;  
 constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 30;   // касание: угол 56x48
 
 // Фон и точки навигации внизу
+// Стрелки-уголки по краям экрана: подсказка, что касание слева/справа листает экраны.
+// Полупрозрачные — цвет текста, смешанный с фоном, со сглаживанием. Рисуются в полях
+// шириной 12 px, куда не заходят карточки.
+uint16_t lerp565(uint16_t a, uint16_t b, int k);
+constexpr int PAGE_ARROW_Y = 220, PAGE_ARROW_H = 17, PAGE_ARROW_W = 7;
+
+void drawPageArrows() {
+    if (current == S_NEWYEAR) return;                    // там свой фон-градиент
+    const uint16_t c = lerp565(C_BG, C_TEXT, 110);       // ~43 % цвета текста — полупрозрачно
+    const int y = PAGE_ARROW_Y, h = PAGE_ARROW_H, w = PAGE_ARROW_W;
+    const int lx = 3, rx = W - 4;                          // острия уголков
+    tft.drawWideLine(lx + w, y - h, lx, y, 2.5f, c, C_BG);
+    tft.drawWideLine(lx, y, lx + w, y + h, 2.5f, c, C_BG);
+    tft.drawWideLine(rx - w, y - h, rx, y, 2.5f, c, C_BG);
+    tft.drawWideLine(rx, y, rx - w, y + h, 2.5f, c, C_BG);
+}
+
 void drawNavDots() {
+    drawPageArrows();
     const int y = 312;
     const int span = (S_COUNT - 1) * 14;
     for (int i = 0; i < S_COUNT; i++) {
