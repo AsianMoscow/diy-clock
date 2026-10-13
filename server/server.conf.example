@@ -24,3 +24,7 @@ PORT=8080
 # Перезагрузка роутера с часов (окно Internet checker): придумайте длинный токен и впишите
 # такой же REBOOT_TOKEN в firmware/include/secrets.h. Без токена кнопка на часах не сработает.
 # REBOOT_TOKEN='k7Qx2mP9vLr4Tz8w'   # только латиница и цифры
+
+# Тест скорости (кнопка «Скорость» в Internet checker)
+# SPEED_URL=https://speedtest.selectel.ru/100MB
+# SPEED_MAX_SEC=15

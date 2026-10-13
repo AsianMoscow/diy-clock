@@ -10,6 +10,7 @@
   GET /api/v1/net     — Internet checker: проверка контрольных точек: ?force=1 — проверить сейчас
                         (+ аптайм и нагрузка роутера)
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
+  POST /api/v1/speed  — запустить тест скорости (GET — текущее состояние)
 """
 import os
 import re
@@ -26,7 +27,7 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.5.0"
+__version__ = "2.6.0"
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):
@@ -470,6 +471,72 @@ async def net_loop(session):
         await asyncio.sleep(NET_INTERVAL)
 
 
+# ---------- Тест скорости ----------
+# Роутер качает файл (по умолчанию 100 МБ с speedtest.selectel.ru) и считает скорость;
+# часы раз в ~0,4 с спрашивают текущее значение и двигают стрелку.
+SPEED_URL = os.environ.get("SPEED_URL", "https://speedtest.selectel.ru/100MB")
+SPEED_MAX_SEC = float(os.environ.get("SPEED_MAX_SEC", 15))   # дольше не качаем, даже если файл не кончился
+SPEED_WINDOW = 1.0                                          # текущая скорость — за последнюю секунду
+
+
+class Speed:
+    running = False
+    task = None
+    t0 = 0.0
+    elapsed = 0.0
+    bytes = 0
+    cur = 0.0           # Мбит/с за последнюю секунду
+    avg = 0.0           # Мбит/с за весь тест
+    err = ""
+    done = False
+    finished_at = 0.0
+
+
+async def speed_run(session):
+    Speed.running, Speed.done, Speed.err = True, False, ""
+    Speed.bytes, Speed.cur, Speed.avg, Speed.elapsed = 0, 0.0, 0.0, 0.0
+    Speed.t0 = time.monotonic()
+    window = []                                   # (время, байт всего)
+    try:
+        timeout = aiohttp.ClientTimeout(total=SPEED_MAX_SEC + 20, sock_connect=10, sock_read=10)
+        async with session.get(SPEED_URL, timeout=timeout) as r:
+            if r.status != 200:
+                raise RuntimeError(f"HTTP {r.status}")
+            t_start = time.monotonic()            # считаем от первого байта ответа, без рукопожатия
+            window.append((t_start, 0))
+            async for chunk in r.content.iter_chunked(64 * 1024):
+                now = time.monotonic()
+                Speed.bytes += len(chunk)
+                window.append((now, Speed.bytes))
+                while len(window) > 2 and now - window[1][0] >= SPEED_WINDOW:
+                    window.pop(0)
+                dt = now - window[0][0]
+                if dt > 0.05:
+                    Speed.cur = (Speed.bytes - window[0][1]) * 8 / dt / 1e6
+                Speed.elapsed = now - t_start
+                if Speed.elapsed > 0:
+                    Speed.avg = Speed.bytes * 8 / Speed.elapsed / 1e6
+                if Speed.elapsed >= SPEED_MAX_SEC:
+                    break
+    except asyncio.CancelledError:
+        raise
+    except asyncio.TimeoutError:
+        Speed.err = "таймаут"
+    except Exception as e:
+        Speed.err = (str(e) or type(e).__name__)[:60]
+    finally:
+        Speed.running, Speed.done = False, True
+        Speed.finished_at = time.time()
+        log.info("[speed] %.1f Мбит/с, %.1f МБ за %.1f с%s", Speed.avg, Speed.bytes / 1e6,
+                 Speed.elapsed, f", ошибка: {Speed.err}" if Speed.err else "")
+
+
+def speed_state():
+    return {"running": Speed.running, "done": Speed.done, "cur": round(Speed.cur, 1),
+            "avg": round(Speed.avg, 1), "mb": round(Speed.bytes / 1e6, 1),
+            "sec": round(Speed.elapsed, 1), "err": Speed.err}
+
+
 def net_summary():
     res = NetState.results
     if not NetState.updated:
@@ -729,6 +796,15 @@ async def net_handler(request):
     ]})
 
 
+async def speed_handler(request):
+    """GET — состояние теста скорости; POST — запустить (если уже идёт — просто состояние)."""
+    note_client(request)
+    if request.method == "POST" and not Speed.running:
+        Speed.running = True                      # сразу, чтобы второй POST не запустил ещё один
+        Speed.task = asyncio.create_task(speed_run(request.app["session"]))
+    return web.json_response(speed_state())
+
+
 async def reboot_handler(request):
     """Перезагрузка роутера с часов. Только POST с заголовком X-Token = REBOOT_TOKEN из server.conf;
     без REBOOT_TOKEN перезагрузка выключена (иначе её мог бы дёрнуть любой гость в сети)."""
@@ -798,6 +874,8 @@ app.router.add_post("/api/v1/sensors", sensors_handler)
 app.router.add_get("/api/v1/history", history_handler)
 app.router.add_get("/api/v1/net", net_handler)
 app.router.add_post("/api/v1/reboot", reboot_handler)
+app.router.add_get("/api/v1/speed", speed_handler)
+app.router.add_post("/api/v1/speed", speed_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 

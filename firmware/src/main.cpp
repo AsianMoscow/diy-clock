@@ -1970,6 +1970,7 @@ struct NetWin {
     bool open = false;
     bool busy = false;
     bool qr = false;               // вместо списка показан QR-код Wi-Fi
+    bool speed = false;            // вместо списка — тест скорости со стрелкой
     bool confirm = false;          // открыт диалог «Перезагрузить сервер?»
     long uptime = -1;              // аптайм роутера в момент запроса, сек
     float load = -1;
@@ -1985,11 +1986,12 @@ struct NetWin {
 
 constexpr int N_CARD_X = 16, N_CARD_Y = 48, N_CARD_W = W - 32, N_CARD_H = 210;   // 8 строк по 24 px
 constexpr int N_BTN_Y = 264, N_BTN_H = 40;
-constexpr int N_CLOSE_X = 318;
-// Кнопки внизу: «Проверить» | «QR» | «Перезагрузить» | «Закрыть»
-constexpr int N_CHECK_W = 104;
-constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 48;
-constexpr int N_RB_X = N_QR_X + N_QR_W + 8, N_RB_W = N_CLOSE_X - 8 - N_RB_X;
+// Кнопки внизу: «Проверить» | «QR» | «Скорость» | «Перезагрузить» | «Закрыть»
+constexpr int N_CHECK_W = 90;
+constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 42;
+constexpr int N_SP_X = N_QR_X + N_QR_W + 8, N_SP_W = 84;
+constexpr int N_RB_X = N_SP_X + N_SP_W + 8, N_RB_W = 120;
+constexpr int N_CLOSE_X = N_RB_X + N_RB_W + 8;   // до правого края (W - 16)
 
 bool fetchNet(bool force) {
     if (WiFi.status() != WL_CONNECTED) {
@@ -2119,6 +2121,7 @@ void drawNetButtons() {
     calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
               C_BTN, nw.busy ? C_TEXT2 : C_TEXT, F_S);
     calButton(N_QR_X, N_BTN_Y, N_QR_W, N_BTN_H, "QR", C_BTN, C_TEXT, F_S);
+    calButton(N_SP_X, N_BTN_Y, N_SP_W, N_BTN_H, "Скорость", C_BTN, C_TEXT, F_S);
     calButton(N_RB_X, N_BTN_Y, N_RB_W, N_BTN_H, "Перезагрузить", C_BTN, C_BAD, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
@@ -2230,6 +2233,197 @@ void drawWifiQr() {
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
+// ---------- Тест скорости: роутер качает файл, часы показывают стрелочный прибор 0–100 Мбит/с ----------
+constexpr int G_CX = CX, G_CY = 168;              // центр шкалы
+constexpr int G_R = 112, G_IR = 100;              // дуга шкалы: внешний и внутренний радиус
+constexpr int G_NL = 84;                          // длина стрелки (внутри шкалы, не задевает подписи)
+constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
+constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
+constexpr unsigned long SPEED_POLL_MS = 400;
+constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
+
+struct SpeedState {
+    bool running = false, done = false, started = false;
+    float cur = 0, avg = 0, mb = 0, sec = 0;
+    char err[80] = "";
+    float shown = 0;                  // где стрелка сейчас (плавно догоняет цель)
+    float drawnNeedle = -1;           // значение, с которым стрелка нарисована
+    int arcEnd = G_A0;                // докуда закрашена дуга
+    uint16_t arcColor = 0;            // каким цветом
+    char drawnText[16] = "";
+    unsigned long lastPoll = 0;
+} sp;
+
+bool speedRequest(bool start) {
+    if (WiFi.status() != WL_CONNECTED) {
+        strlcpy(sp.err, "Нет Wi-Fi", sizeof(sp.err));
+        return false;
+    }
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.useHTTP10(true);
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/speed")) {
+        strlcpy(sp.err, "Неверный адрес", sizeof(sp.err));
+        return false;
+    }
+    http.setUserAgent("DIYClock/" FW_FULL);
+    int code;
+    if (start) {
+        http.addHeader("Content-Type", "application/json");
+        code = http.POST("{}");
+    } else {
+        code = http.GET();
+    }
+    if (code != HTTP_CODE_OK) {
+        if (code == 404 || code == 405) strlcpy(sp.err, "Сервер старый: обновите его", sizeof(sp.err));
+        else if (code < 0) strlcpy(sp.err, "Сервер недоступен", sizeof(sp.err));
+        else snprintf(sp.err, sizeof(sp.err), "Ошибка сервера: HTTP %d", code);
+        http.end();
+        sp.running = false;
+        sp.done = true;
+        return false;
+    }
+    JsonDocument doc;
+    DeserializationError e = deserializeJson(doc, http.getStream());
+    http.end();
+    if (e) return false;
+    sp.running = doc["running"] | false;
+    sp.done = doc["done"] | false;
+    sp.cur = doc["cur"] | 0.0f;
+    sp.avg = doc["avg"] | 0.0f;
+    sp.mb = doc["mb"] | 0.0f;
+    sp.sec = doc["sec"] | 0.0f;
+    strlcpy(sp.err, doc["err"] | "", sizeof(sp.err));
+    return true;
+}
+
+// Точка на окружности шкалы: v в Мбит/с, r — радиус
+void gaugePoint(float v, int r, int& x, int& y) {
+    float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
+    x = G_CX - (int)lroundf(r * sinf(a));
+    y = G_CY + (int)lroundf(r * cosf(a));
+}
+
+void drawNeedle(float v, uint16_t c) {
+    float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
+    float s = sinf(a), co = cosf(a);
+    int tx = G_CX - (int)lroundf(G_NL * s), ty = G_CY + (int)lroundf(G_NL * co);
+    int bx = (int)lroundf(6 * co), by = (int)lroundf(6 * s);          // поперёк стрелки у оси
+    int rx = G_CX + (int)lroundf(14 * s), ry = G_CY - (int)lroundf(14 * co);   // хвостик за осью
+    tft.fillTriangle(tx, ty, G_CX + bx, G_CY + by, G_CX - bx, G_CY - by, c);
+    tft.fillTriangle(rx, ry, G_CX + bx, G_CY + by, G_CX - bx, G_CY - by, c);
+}
+
+uint16_t speedColor(float v) {              // чем быстрее, тем «зеленее»
+    if (v < 10) return C_BAD;
+    if (v < 40) return C_WARN;
+    return C_GOOD;
+}
+
+void drawGaugeFace() {
+    tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, G_A0, G_A0 + G_SWEEP, C_LINE, C_BG, true);
+    for (int i = 0; i <= 20; i++) {                 // риски: каждые 5 Мбит/с, крупные — каждые 10
+        float v = G_MAX * i / 20;
+        int x0, y0, x1, y1;
+        gaugePoint(v, (i % 2) ? 92 : 88, x0, y0);
+        gaugePoint(v, 97, x1, y1);
+        tft.drawWideLine(x0, y0, x1, y1, (i % 2) ? 1.5f : 2.5f, (i % 2) ? C_DIM : C_TEXT2, C_BG);
+    }
+    for (int v = 0; v <= 100; v += 20) {            // подписи снаружи дуги
+        int x, y;
+        gaugePoint(v, 128, x, y);
+        char b[8];
+        snprintf(b, sizeof(b), "%d", v);
+        useFont(F_S);
+        txt(b, x, y - tft.fontHeight() / 2, F_S, C_TEXT2, C_BG, TC_DATUM);
+    }
+    txt("Мбит/с", G_CX, G_CY + 70, F_S, C_TEXT2, C_BG, TC_DATUM);
+    sp.arcEnd = G_A0;
+    sp.arcColor = 0;
+    sp.drawnNeedle = -1;
+    sp.drawnText[0] = '\0';
+}
+
+void drawSpeedStatus() {
+    char b[96];
+    if (sp.err[0]) snprintf(b, sizeof(b), "%s", sp.err);
+    else if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
+    else if (sp.done) {
+        char a[16], t[16];
+        fmtNum(a, sizeof(a), sp.mb, 0);
+        fmtNum(t, sizeof(t), sp.sec, 1);
+        snprintf(b, sizeof(b), "Готово: %s МБ за %s с", a, t);
+    } else b[0] = '\0';
+    txt(b, W - 16, 14, F_S, sp.err[0] ? C_WARN : C_TEXT2, C_BG, TR_DATUM, 300);
+}
+
+void drawSpeedButtons() {
+    calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
+    calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, sp.running ? "Идёт тест…" : "Ещё раз",
+              C_BTN, sp.running ? C_TEXT2 : C_TEXT, F_S);
+    calButton(S_CLOSE_X, N_BTN_Y, W - 16 - S_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+void drawSpeedScreen() {
+    tft.fillScreen(C_BG);
+    txt("Скорость", 16, 10, F_M, C_TEXT);
+    drawGaugeFace();
+    drawSpeedStatus();
+    drawSpeedButtons();
+}
+
+// Кадр анимации: стрелка плавно догоняет значение с сервера, дуга закрашивается за ней
+void speedFrame() {
+    bool wasRunning = sp.running;
+    if (sp.running && millis() - sp.lastPoll >= SPEED_POLL_MS) {
+        sp.lastPoll = millis();
+        speedRequest(false);
+        drawSpeedStatus();
+        if (wasRunning != sp.running) drawSpeedButtons();
+    }
+    float target = sp.running ? sp.cur : sp.avg;
+    sp.shown += (target - sp.shown) * 0.12f;          // пружинка без перелёта
+    if (fabsf(target - sp.shown) < 0.05f) sp.shown = target;
+    if (fabsf(sp.shown - sp.drawnNeedle) < 0.05f) return;
+
+    // дуга-прогресс до стрелки
+    int end = G_A0 + (int)lroundf(G_SWEEP * constrain(sp.shown, 0.0f, G_MAX) / G_MAX);
+    uint16_t col = speedColor(sp.shown);
+    if (end < sp.arcEnd) tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, end, sp.arcEnd, C_LINE, C_BG, false);
+    if (col != sp.arcColor && end > G_A0) {           // цвет сменился — перекрасить всю закрашенную часть
+        tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, G_A0, end, col, C_BG, false);
+    } else if (end > sp.arcEnd) {
+        tft.drawSmoothArc(G_CX, G_CY, G_R, G_IR, sp.arcEnd, end, col, C_BG, false);
+    }
+    sp.arcEnd = end;
+    sp.arcColor = col;
+
+    if (sp.drawnNeedle >= 0) drawNeedle(sp.drawnNeedle, C_BG);   // стереть старую стрелку
+
+    char t[16];
+    fmtNum(t, sizeof(t), sp.shown, sp.shown < 100 ? 1 : 0);
+    if (strcmp(t, sp.drawnText)) {
+        strlcpy(sp.drawnText, t, sizeof(sp.drawnText));
+        txt(t, G_CX, G_CY + 30, F_T, C_TEXT, C_BG, TC_DATUM, 120);
+    }
+    drawNeedle(sp.shown, C_OBS);
+    tft.fillSmoothCircle(G_CX, G_CY, 10, C_TEXT2, C_BG);
+    tft.fillSmoothCircle(G_CX, G_CY, 4, C_BG, C_TEXT2);
+    sp.drawnNeedle = sp.shown;
+}
+
+void speedStart() {
+    sp.err[0] = '\0';
+    sp.cur = sp.avg = sp.mb = sp.sec = 0;
+    sp.running = true;
+    sp.done = false;
+    speedRequest(true);
+    sp.lastPoll = millis();
+    drawSpeedStatus();
+    drawSpeedButtons();
+}
+
 // ---------- перезагрузка сервера: только через диалог подтверждения ----------
 constexpr int D_X = 50, D_Y = 64, D_W = W - 100, D_H = 180;
 constexpr int D_BTN_Y = D_Y + D_H - 58, D_BTN_H = 42;
@@ -2285,6 +2479,11 @@ void drawNet(bool full) {
         if (full) drawWifiQr();
         return;
     }
+    if (nw.speed) {
+        if (full) drawSpeedScreen();
+        speedFrame();
+        return;
+    }
     if (full) {
         tft.fillScreen(C_BG);
         txt("Internet checker", 54, 10, F_M, C_TEXT);
@@ -2312,6 +2511,7 @@ void netRecheck() {
 void openNet() {
     nw.open = true;
     nw.qr = false;
+    nw.speed = false;
     nw.confirm = false;
     fetchNet(false);
     drawCurrent(true);
@@ -2324,6 +2524,17 @@ void closeNet() {
 }
 
 void netTouch(int x, int y) {
+    if (nw.speed) {                                // тест скорости: Назад / Ещё раз / Закрыть
+        if (y < N_BTN_Y - 6) return;
+        if (x >= S_CLOSE_X) return closeNet();
+        if (x >= S_AGAIN_X - 4) {
+            if (!sp.running) speedStart();
+            return;
+        }
+        nw.speed = false;
+        drawCurrent(true);
+        return;
+    }
     if (nw.qr) {                                   // в окне QR: «Закрыть» или назад к списку
         if (y >= N_BTN_Y - 6 && x >= N_CLOSE_X) return closeNet();
         nw.qr = false;
@@ -2345,6 +2556,13 @@ void netTouch(int x, int y) {
     if (x >= N_RB_X - 4) {
         nw.confirm = true;
         drawRebootDialog();
+        return;
+    }
+    if (x >= N_SP_X - 4) {
+        nw.speed = true;
+        sp.shown = 0;
+        drawCurrent(true);
+        if (!sp.running) speedStart();
         return;
     }
     if (x >= N_QR_X - 4) {
