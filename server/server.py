@@ -12,6 +12,7 @@
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
   POST /api/v1/speed  — запустить тест скорости (GET — текущее состояние)
   POST /api/v1/ookla  — Speedtest by Ookla: пинг, джиттер, загрузка, отдача (GET — состояние)
+  GET /api/v1/day     — факты о дне из Википедии: ?m=10&d=13[&fmt=txt] (кэш в facts/)
 """
 import os
 import re
@@ -28,7 +29,7 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.6.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
+__version__ = "2.7.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
 
 
 def git_version(default):
@@ -771,6 +772,222 @@ def load_quotes():
     return items
 
 
+
+# ---------- Факты о дне (полноэкранная карточка даты в календаре) ----------
+# Роутер берёт статью «13 октября» из русской Википедии (разделы «Праздники и памятные дни»,
+# «События», «Родились», «Приметы»), чистит вики-разметку, отбирает самое интересное и
+# кэширует на диск: facts/MM-DD.json рядом с server.py. Часы спрашивают /api/v1/day?m=10&d=13.
+FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts"))
+FACTS_MAX_AGE = 60 * 86400                 # раз в два месяца освежать кэш
+FACTS_LIMIT = 4600                         # байт текста на день — столько часы держат в памяти
+WIKI_API = "https://ru.wikipedia.org/w/api.php"
+MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
+              "сентября", "октября", "ноября", "декабря"]
+WIKI_HEADERS = {"User-Agent": "DIYClock/1.0 (home clock; https://github.com/AsianMoscow/diy-clock)"}
+
+# шаблоны, которые на странице дают текст: берём первый (или нужный) параметр
+_TPL_FIRST = {"нп", "нп1", "нп2", "нп3", "нп4", "нп5", "iw", "comment", "s", "nobr", "nowrap", "не переводить",
+              "abbr", "ст", "с", "unicode", "sic", "w", "d", "anchor", "термин", "кавычки"}
+_BOLD = "'" * 3
+_ITAL = "'" * 2
+
+
+def _tpl(m):
+    parts = [p.strip() for p in m.group(1).split("|")]
+    name = parts[0].lower()
+    pos = [p for p in parts[1:] if "=" not in p]
+    if name in ("lang", "langi", "iw2"):
+        return pos[1] if len(pos) > 1 else ""
+    if name.startswith("нп"):                  # {{нп|Статья|как показать|язык|оригинал}}
+        return pos[1] if len(pos) > 1 and pos[1] else (pos[0] if pos else "")
+    if name in _TPL_FIRST or name.startswith("lang-"):
+        return pos[0] if pos else ""
+    if name in ("--", "—", "-"):
+        return "—"
+    if name in ("°", "градус"):
+        return "°"
+    return ""                                  # флаги, сноски, оформление — выбросить
+
+
+def wiki_clean(t):
+    import html as _html
+    t = re.sub(r"<!--.*?-->", "", t, flags=re.S)
+    t = re.sub(r"<ref[^>/]*/>", "", t)
+    t = re.sub(r"<ref[^>]*>.*?</ref>", "", t, flags=re.S)
+    t = re.sub(r"<[^>]+>", "", t)
+    for _ in range(8):                          # шаблоны бывают вложенными — снимаем изнутри
+        t, n = re.subn(r"\{\{([^{}]*)\}\}", _tpl, t)
+        if not n:
+            break
+    t = re.sub(r"\[\[(?:Файл|File|Изображение|Image|Категория|Category):[^\]]*\]\]", "", t, flags=re.I)
+    t = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", t)
+    t = re.sub(r"\[https?://\S+ ([^\]]*)\]", r"\1", t)
+    t = re.sub(r"\[https?://[^\]]*\]", "", t)
+    t = t.replace(_BOLD, "").replace(_ITAL, "")
+    t = _html.unescape(t).replace("\xa0", " ")
+    t = re.sub(r"\s+", " ", t).strip(" :;,")
+    t = re.sub(r"\s+([,.;:])", r"\1", t)
+    return t
+
+
+# В шрифтах часов только ASCII, кириллица и пара десятков значков — остальное заменяем
+_FONT_OK = set(range(0x20, 0x7F)) | {0x401, 0x451} | set(range(0x410, 0x450)) | {
+    0xB0, 0xAB, 0xBB, 0xB7, 0x2013, 0x2014, 0x2026, 0x2116, 0x2212, 0x20BD, 0x20AC, 0xA5}
+_FONT_MAP = {"‘": "'", "’": "'", "‚": "'", "“": "«", "”": "»", "„": "«", "‑": "-", "‐": "-",
+             "−": "-", "×": "x", "½": "1/2", "¼": "1/4", "²": "2", "³": "3", "і": "i", "І": "I",
+             "ї": "i", "Ї": "I", "є": "е", "Є": "Е", "ґ": "г", "Ґ": "Г", "ў": "у", "Ў": "У",
+             "π": "пи", "ß": "ss", "æ": "ae", "Æ": "AE", "ø": "o", "Ø": "O",
+             "œ": "oe", "ł": "l", "Ł": "L", "đ": "d", "ı": "i"}
+
+
+def fit_font(t):
+    import unicodedata
+    out = []
+    for ch in t:
+        if ord(ch) in _FONT_OK:
+            out.append(ch)
+            continue
+        ch = _FONT_MAP.get(ch, ch)
+        if all(ord(c) in _FONT_OK for c in ch):
+            out.append(ch)
+            continue
+        base = "".join(c for c in unicodedata.normalize("NFKD", ch) if ord(c) in _FONT_OK)
+        if base and base != " ":
+            out.append(base)                    # é → e, ü → u, ǎ → a
+    t = "".join(out).replace("( ", "(").replace(" )", ")").replace("()", "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _short(t, n=240):
+    if len(t) <= n:
+        return t
+    cut = t[:n].rsplit(" ", 1)[0].rstrip(",;:—- ")
+    return cut + "…"
+
+
+def wiki_sections(wikitext):
+    """{'holidays': [...], 'events': [...], 'births': [...], 'omens': [...]} из вики-текста статьи о дне."""
+    out = {"holidays": [], "events": [], "births": [], "omens": []}
+    sec, year = None, None
+    for raw in wikitext.splitlines():
+        line = raw.strip()
+        h = re.match(r"^(=+)\s*(.+?)\s*=+$", line)
+        if h:
+            if len(h.group(1)) == 2:
+                name = h.group(2).lower()
+                sec = ("holidays" if name.startswith("праздник") else
+                       "events" if name.startswith("событи") else
+                       "births" if name.startswith("родил") else
+                       "omens" if ("примет" in name or name.startswith("народн")) else None)
+            year = None
+            continue
+        if not sec or not line.startswith("*"):
+            continue
+        depth = len(line) - len(line.lstrip("*"))
+        text = wiki_clean(line.lstrip("*: "))
+        if not text or len(text) < 3:
+            continue
+        if sec in ("events", "births"):
+            hdr = re.match(r"^(\d{1,4}(?: год)?(?: до н\. ?э\.)?)\s*:?$", text)
+            if hdr:                                         # «* 1958:» — дальше пункты этого года
+                year = re.sub(r" год$", "", hdr.group(1))
+                continue
+            lead = re.match(r"^(\d{1,4}(?: до н\. ?э\.)?)(?: год)?\s*[—–-]\s*(.+)$", text)
+            if lead:
+                year = lead.group(1)
+                text = f"{lead.group(1)} — {lead.group(2)}"
+            elif depth >= 2 and year:
+                text = f"{year} — {text}"
+        text = fit_font(text)
+        if len(text) >= 3:
+            out[sec].append(_short(text))
+    return out
+
+
+def _spread(items, n):
+    """n пунктов, равномерно по списку — чтобы были разные века, а не только первые строки."""
+    if len(items) <= n:
+        return items
+    step = len(items) / n
+    return [items[int(i * step)] for i in range(n)]
+
+
+def day_payload(sec):
+    plan = [("Памятные дни", "holidays", 6), ("Этот день в истории", "events", 16),
+            ("Родились", "births", 6), ("Народные приметы", "omens", 3)]
+    while True:
+        sections = [{"t": title, "items": _spread(sec[key], n)} for title, key, n in plan if sec[key]]
+        size = len(json.dumps(sections, ensure_ascii=False).encode())
+        if size <= FACTS_LIMIT or all(n <= 2 for _, _, n in plan):
+            return sections
+        plan = [(t, k, max(2, n - (2 if k == "events" else 1))) for t, k, n in plan]   # не влезло — меньше
+
+
+async def fetch_day(session, month, day):
+    title = f"{day} {MONTHS_GEN[month - 1]}"
+    params = {"action": "parse", "page": title, "prop": "wikitext", "format": "json",
+              "formatversion": "2", "redirects": "1"}
+    async with session.get(WIKI_API, params=params, headers=WIKI_HEADERS,
+                           timeout=aiohttp.ClientTimeout(total=15)) as r:
+        r.raise_for_status()
+        data = await r.json(content_type=None)
+    wikitext = (data.get("parse") or {}).get("wikitext") or ""
+    if not wikitext:
+        raise RuntimeError("пустая статья")
+    return {"title": title, "src": "Википедия", "sections": day_payload(wiki_sections(wikitext))}
+
+
+def day_text(p):
+    """Простой текст для часов: «# Раздел», дальше по пункту в строке. Парсить JSON на ESP8266 — дорого."""
+    if p.get("err") and not p.get("sections"):
+        return "!" + p["err"] + "\n"
+    out = []
+    for sec in p.get("sections", []):
+        out.append("# " + sec["t"])
+        out += [i.replace("\n", " ") for i in sec["items"]]
+    return "\n".join(out) + "\n"
+
+
+async def day_handler(request):
+    note_client(request)
+    txt = request.query.get("fmt") == "txt"
+
+    def reply(p):
+        if txt:
+            return web.Response(text=day_text(p), content_type="text/plain", charset="utf-8")
+        return web.json_response(p)
+
+    try:
+        m, d = int(request.query.get("m", 0)), int(request.query.get("d", 0))
+        if not (1 <= m <= 12 and 1 <= d <= 31):
+            raise ValueError
+    except ValueError:
+        return web.json_response({"err": "нужны m и d"}, status=400)
+    os.makedirs(FACTS_DIR, exist_ok=True)
+    path = os.path.join(FACTS_DIR, f"{m:02d}-{d:02d}.json")
+    cached = None
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            cached = None
+    if cached and time.time() - os.path.getmtime(path) < FACTS_MAX_AGE:
+        return reply(cached)
+    try:
+        fresh = await fetch_day(request.app["session"], m, d)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(fresh, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return reply(fresh)
+    except Exception as e:
+        log.warning("[day] %02d-%02d: %s", m, d, e)
+        if cached:                                   # старый кэш лучше, чем ничего
+            return reply(cached)
+        return reply({"err": "Нет связи с Википедией", "sections": []})
+
+
 async def quote_handler(request):
     items = load_quotes()
     if not items:
@@ -1032,6 +1249,7 @@ app.router.add_post("/api/v1/reboot", reboot_handler)
 app.router.add_get("/api/v1/speed", speed_handler)
 app.router.add_post("/api/v1/speed", speed_handler)
 app.router.add_get("/api/v1/ookla", ookla_handler)
+app.router.add_get("/api/v1/day", day_handler)
 app.router.add_post("/api/v1/ookla", ookla_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
