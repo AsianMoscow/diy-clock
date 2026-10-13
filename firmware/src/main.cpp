@@ -6277,10 +6277,10 @@ struct CalcState {
     char expr[48] = "";            // строка над табло: «12 + »
 } clc;
 
-constexpr int CALC_DISP_Y = 50, CALC_DISP_H = 58;
-constexpr int CALC_GX = 12, CALC_GY = 116, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
+constexpr int CALC_DISP_Y = 14, CALC_DISP_H = 76;   // без заголовка — табло крупнее
+constexpr int CALC_GX = 12, CALC_GY = 102, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
 constexpr int CALC_BW = (W - 2 * CALC_GX - (CALC_COLS - 1) * CALC_GAP) / CALC_COLS;   // 86
-constexpr int CALC_BH = 42;
+constexpr int CALC_BH = 46;
 const char* const CALC_KEYS[CALC_ROWS][CALC_COLS] = {
     {"7", "8", "9", ":", "C"},
     {"4", "5", "6", "·", "←"},
@@ -6327,13 +6327,12 @@ void drawCalcDisplay() {
     txt(clc.expr, W - 28, CALC_DISP_Y + 4, F_S, C_TEXT2, C_CARD, TR_DATUM, W - 56);
     useFont(F_T);
     FontId f = tft.textWidth(b) > W - 56 ? F_M : F_T;
-    txt(b, W - 28, CALC_DISP_Y + 24, f, clc.err ? C_BAD : C_TEXT, C_CARD, TR_DATUM, W - 56);
+    txt(b, W - 28, CALC_DISP_Y + 34, f, clc.err ? C_BAD : C_TEXT, C_CARD, TR_DATUM, W - 56);
 }
 
 void drawCalc(bool full) {
     if (!full) return;
     drawChrome();
-    txt("Калькулятор", 20, 8, F_T, C_TEXT);
     tft.fillRoundRect(CALC_GX, CALC_DISP_Y - 4, W - 2 * CALC_GX, CALC_DISP_H + 8, 12, C_CARD);
     for (int r = 0; r < CALC_ROWS; r++)
         for (int c = 0; c < CALC_COLS; c++) {
