@@ -5265,10 +5265,10 @@ struct PlanetDef {
     uint16_t c;
 };
 const PlanetDef PLANETS[] = {
-    {"Меркурий", 252.25f, 4.09233f, 40, 3, RGB(180, 170, 160)},
-    {"Венера",   181.98f, 1.60213f, 63, 5, RGB(240, 200, 120)},
-    {"Земля",    100.46f, 0.98561f, 87, 5, RGB(70, 150, 255)},
-    {"Марс",     355.45f, 0.52403f, 110, 4, RGB(230, 90, 50)},
+    {"Меркурий", 252.25f, 4.09233f, 48, 3, RGB(180, 170, 160)},
+    {"Венера",   181.98f, 1.60213f, 69, 5, RGB(240, 200, 120)},
+    {"Земля",    100.46f, 0.98561f, 91, 5, RGB(70, 150, 255)},
+    {"Марс",     355.45f, 0.52403f, 114, 4, RGB(230, 90, 50)},
     {"Юпитер",    34.40f, 0.08309f, 140, 10, RGB(220, 170, 120)},
     {"Сатурн",    49.94f, 0.03346f, 168, 8, RGB(230, 205, 140)},
     {"Уран",     313.23f, 0.01173f, 194, 6, RGB(140, 220, 230)},
@@ -5316,16 +5316,26 @@ void drawOrbit(int i) {
     tft.drawEllipse(SS_CX, SS_CY, PLANETS[i].rx, ssRy(PLANETS[i].rx), i == 2 ? RGB(28, 50, 90) : RGB(30, 34, 58));
 }
 
-void drawSun() {
-    // корона «дышит»: внешние кольца меняют яркость
-    static const uint8_t PULSE[] = {0, 20, 40, 60, 70, 60, 40, 20};
-    int p = PULSE[ss.sunPhase % 8];
-    for (int k = 4; k >= 1; k--) {
-        uint16_t c = lerp565(SPACE, RGB(255, 150, 30), (40 + p) * (5 - k) / 4);
-        tft.fillCircle(SS_CX, SS_CY, SS_SUN_R + k * 2, c);
-    }
-    tft.fillSmoothCircle(SS_CX, SS_CY, SS_SUN_R, RGB(255, 200, 60), lerp565(SPACE, RGB(255, 150, 30), (40 + p) * 4 / 4));
+// Солнце: ядро рисуется один раз, «дыхание» короны — только перекраска колец вокруг него.
+// Каждое кольцо закрашивает лишь свои пиксели, поэтому ничего не мигает.
+void drawSunCore() {
+    tft.fillSmoothCircle(SS_CX, SS_CY, SS_SUN_R, RGB(255, 200, 60), SPACE);
     tft.fillSmoothCircle(SS_CX - 3, SS_CY - 3, 5, RGB(255, 235, 150), RGB(255, 200, 60));
+}
+
+void drawCorona() {
+    static const uint8_t PULSE[] = {0, 12, 24, 36, 44, 36, 24, 12};
+    int p = PULSE[ss.sunPhase % 8];
+    for (int k = 1; k <= 3; k++) {                       // до радиуса 19 — Меркурий не задевает
+        int r = SS_SUN_R + 2 * k + 1;
+        uint16_t c = lerp565(SPACE, RGB(255, 150, 30), (60 + p) * (4 - k) / 3);
+        tft.drawSmoothArc(SS_CX, SS_CY, r, r - 2, 0, 360, c, SPACE, false);
+    }
+}
+
+void drawSun() {
+    drawCorona();
+    drawSunCore();
 }
 
 void drawPlanet(int i, int x, int y) {
@@ -5341,36 +5351,33 @@ void drawPlanet(int i, int x, int y) {
     if (i == 5) tft.drawFastHLine(x - p.r - 6, y, 2 * p.r + 13, RGB(200, 180, 120));
 }
 
-void eraseBody(int x, int y, int r) {
+// Стереть место, где было тело, и восстановить под ним сцену — строго внутри этого
+// квадрата (viewport обрезает рисование), так что соседние планеты и орбиты не мигают
+void ssRestore(int x, int y, int r, int skip = -1) {
     const int x0 = x - r - 1, y0 = y - r - 1, n = 2 * r + 3;
+    tft.setViewport(x0, y0, n, n, false);
     tft.fillRect(x0, y0, n, n, SPACE);
-    for (int i = 0; i < SS_STARS; i++)                       // звёзды под стёртым местом — вернуть
+    for (int i = 0; i < SS_STARS; i++)
         if (ss.sx[i] >= x0 && ss.sx[i] < x0 + n && ss.sy[i] >= y0 && ss.sy[i] < y0 + n)
             tft.drawPixel(ss.sx[i], ss.sy[i], starColor(ss.sb[i]));
+    for (int i = 0; i < PLN; i++) drawOrbit(i);
+    if (abs(x - SS_CX) < r + 24 && abs(y - SS_CY) < r + 24) drawSun();
+    for (int i = 0; i < PLN; i++)
+        if (i != skip) drawPlanet(i, ss.px[i], ss.py[i]);
+    tft.resetViewport();
 }
 
-// Перерисовать сцену вокруг стёртого места: орбиты, Солнце и все планеты
-void ssRepaint(bool sun) {
-    for (int i = 0; i < PLN; i++) drawOrbit(i);
-    if (sun) drawSun();
-    for (int i = 0; i < PLN; i++) drawPlanet(i, ss.px[i], ss.py[i]);
-}
+// Луна ходит по своей орбите вокруг Земли и не касается её — стирать приходится только
+// саму Луну, Земля не перерисовывается и не мигает
+constexpr int MOON_RX = 12, MOON_RY = 9;
 
 void drawMoon() {
     if (!ss.drawn) return;
     const int ex = ss.px[2], ey = ss.py[2];
-    int x = ex + (int)lroundf(10 * cosf(ss.moonA)), y = ey - (int)lroundf(10 * SS_TILT * 1.4f * sinf(ss.moonA));
+    int x = ex + (int)lroundf(MOON_RX * cosf(ss.moonA)), y = ey - (int)lroundf(MOON_RY * sinf(ss.moonA));
     if (x == ss.mx && y == ss.my) return;
-    if (ss.mx > -100) {
-        eraseBody(ss.mx, ss.my, 2);
-        drawOrbit(2);
-        if (abs(ss.mx - ex) < 9 && abs(ss.my - ey) < 9) drawPlanet(2, ex, ey);
-        for (int i = 1; i <= 3; i += 2)                       // соседние орбиты могли задеться
-            drawOrbit(i);
-    }
-    bool behind = sinf(ss.moonA) > 0;                          // за Землёй — Земля поверх
-    tft.fillCircle(x, y, 2, RGB(210, 210, 210));
-    if (behind) drawPlanet(2, ex, ey);
+    if (ss.mx > -100) ssRestore(ss.mx, ss.my, 2);
+    tft.fillSmoothCircle(x, y, 2, RGB(215, 215, 215), SPACE);
     ss.mx = x;
     ss.my = y;
 }
@@ -5436,15 +5443,29 @@ void drawPlanets(bool full) {
         float k = min(1.0f, (now - ss.t0) / (float)SS_INTRO_MS);
         float e = 1 - (1 - k) * (1 - k) * (1 - k);          // плавное торможение в конце
         float days = today - SS_INTRO_DAYS * (1 - e);
-        if (ss.drawn) for (int i = 0; i < PLN; i++) eraseBody(ss.px[i], ss.py[i], PLANETS[i].r + (i == 5 ? 6 : 0));
-        for (int i = 0; i < PLN; i++) {
-            int x, y;
-            planetXY(i, days, x, y);
-            ss.px[i] = x;
-            ss.py[i] = y;
+        if (!ss.drawn) {                              // первый кадр — вся сцена
+            for (int i = 0; i < PLN; i++) {
+                int x, y;
+                planetXY(i, days, x, y);
+                ss.px[i] = x;
+                ss.py[i] = y;
+            }
+            for (int i = 0; i < PLN; i++) drawOrbit(i);
+            drawSun();
+            for (int i = 0; i < PLN; i++) drawPlanet(i, ss.px[i], ss.py[i]);
+            ss.drawn = true;
+        } else {
+            for (int i = 0; i < PLN; i++) {
+                int x, y;
+                planetXY(i, days, x, y);
+                if (x == ss.px[i] && y == ss.py[i]) continue;          // стоит на месте — не трогаем
+                int ox = ss.px[i], oy = ss.py[i];
+                ss.px[i] = x;
+                ss.py[i] = y;
+                ssRestore(ox, oy, PLANETS[i].r + (i == 5 ? 6 : 0), i); // старое место — только фон
+                drawPlanet(i, x, y);
+            }
         }
-        ss.drawn = true;
-        ssRepaint(true);
         if (k >= 1) {
             ss.intro = false;
             drawSolarLabels();
@@ -5461,8 +5482,7 @@ void drawPlanets(bool full) {
     if (now - ss.lastSun >= 140) {                // корона Солнца
         ss.lastSun = now;
         ss.sunPhase++;
-        drawSun();
-        if (abs(ss.py[0] - SS_CY) < 26 && abs(ss.px[0] - SS_CX) < 26) drawPlanet(0, ss.px[0], ss.py[0]);
+        drawCorona();
     }
     if (now - ss.lastTwinkle >= 90) {             // звёзды
         ss.lastTwinkle = now;
