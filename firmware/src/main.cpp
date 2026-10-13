@@ -3302,7 +3302,7 @@ constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
 constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
 constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
 constexpr unsigned long SPEED_POLL_MS = 1000;      // реже — меньше рывков стрелки и нагрузки на роутер
-constexpr unsigned long SPEED_HTTP_MS = 8000;      // во время теста канал забит — сервер отвечает медленнее
+constexpr unsigned long SPEED_HTTP_MS = 2500;      // короткий таймаут: часы не «висят», сбой опроса не страшен
 constexpr int SPEED_MAX_FAILS = 5;                 // столько неудачных опросов подряд — тест считаем прерванным
 constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
 constexpr int S_TAB_Y = 6, S_TAB_H = 34, S_TAB1_X = 16, S_TAB1_W = 104, S_TAB2_X = 126, S_TAB2_W = 118;
@@ -3350,16 +3350,19 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(SPEED_HTTP_MS);
+    client.setTimeout(SPEED_HTTP_MS);
     http.useHTTP10(true);
+    http.setReuse(false);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
         strlcpy(err, "Неверный адрес", errN);
         return false;
     }
+    service();
     http.setUserAgent("DIYClock/" FW_FULL);
     int code;
     if (start) {
         http.addHeader("Content-Type", "application/json");
-        code = http.POST("{}");
+        code = http.POST((uint8_t*)"{}", 2);
     } else {
         code = http.GET();
     }
@@ -3651,6 +3654,8 @@ void speedFrame() {
 }
 
 void speedStart() {
+    // Сразу показать, что кнопка сработала, — запрос к серверу идёт следом
+    txt("Запуск…", W - 16, 14, F_S, C_TEXT2, C_BG, TR_DATUM, W - 16 - (S_TAB2_X + S_TAB2_W) - 8);
     if (speedTab == 0) {
         sp.err[0] = '\0';
         sp.cur = sp.avg = sp.mb = sp.sec = 0;
@@ -6277,10 +6282,10 @@ struct CalcState {
     char expr[48] = "";            // строка над табло: «12 + »
 } clc;
 
-constexpr int CALC_DISP_Y = 50, CALC_DISP_H = 58;
-constexpr int CALC_GX = 12, CALC_GY = 116, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
+constexpr int CALC_DISP_Y = 14, CALC_DISP_H = 76;   // без заголовка — табло крупнее
+constexpr int CALC_GX = 12, CALC_GY = 102, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
 constexpr int CALC_BW = (W - 2 * CALC_GX - (CALC_COLS - 1) * CALC_GAP) / CALC_COLS;   // 86
-constexpr int CALC_BH = 42;
+constexpr int CALC_BH = 46;
 const char* const CALC_KEYS[CALC_ROWS][CALC_COLS] = {
     {"7", "8", "9", ":", "C"},
     {"4", "5", "6", "·", "←"},
@@ -6327,13 +6332,12 @@ void drawCalcDisplay() {
     txt(clc.expr, W - 28, CALC_DISP_Y + 4, F_S, C_TEXT2, C_CARD, TR_DATUM, W - 56);
     useFont(F_T);
     FontId f = tft.textWidth(b) > W - 56 ? F_M : F_T;
-    txt(b, W - 28, CALC_DISP_Y + 24, f, clc.err ? C_BAD : C_TEXT, C_CARD, TR_DATUM, W - 56);
+    txt(b, W - 28, CALC_DISP_Y + 34, f, clc.err ? C_BAD : C_TEXT, C_CARD, TR_DATUM, W - 56);
 }
 
 void drawCalc(bool full) {
     if (!full) return;
     drawChrome();
-    txt("Калькулятор", 20, 8, F_T, C_TEXT);
     tft.fillRoundRect(CALC_GX, CALC_DISP_Y - 4, W - 2 * CALC_GX, CALC_DISP_H + 8, 12, C_CARD);
     for (int r = 0; r < CALC_ROWS; r++)
         for (int c = 0; c < CALC_COLS; c++) {
