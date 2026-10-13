@@ -3082,7 +3082,8 @@ void logoBegin() {
     txt("DIY Часы", CX, 200, F_T, C_TEXT, C_BG, TC_DATUM);
 
     char v[64];
-    snprintf(v, sizeof(v), "версия %s · сборка %d", FW_VERSION, FW_BUILD);
+    if (strchr(FW_FULL, '+')) snprintf(v, sizeof(v), "версия %s · сборка %d%s", FW_VERSION, FW_BUILD, FW_DIRTY ? "*" : "");
+    else snprintf(v, sizeof(v), "версия %s", FW_VERSION);   // релиз: ровно на теге vX.Y.Z
     txt(v, CX, 290, F_S, C_DIM, C_BG, TC_DATUM);
 
     logo.drawnH = logo.drawnM = -1;

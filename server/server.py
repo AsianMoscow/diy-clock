@@ -27,7 +27,36 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.6.0"
+__version__ = "2.6.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
+
+
+def git_version(default):
+    """Версия как у прошивки: старший тег vX.Y.Z + число коммитов: «2.9.0+31»,
+    ровно на теге — «2.9.0». Теги на роутер приносит update.sh (git fetch --tags)."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+
+    def git(*args):
+        try:
+            r = subprocess.run(["git", *args], cwd=here, capture_output=True, text=True, timeout=5)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except Exception:
+            return None
+
+    best = None
+    for t in (git("tag", "-l", "v*") or "").split():
+        m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", t)
+        if m and (best is None or tuple(map(int, m.groups())) > best[0]):
+            best = (tuple(map(int, m.groups())), t)
+    count = git("rev-list", "--count", "HEAD")
+    if not best or count is None:
+        return default
+    if best[1] in (git("tag", "--points-at", "HEAD") or "").split():
+        return best[1][1:]
+    return f"{best[1][1:]}+{count}"
+
+
+__version__ = git_version(__version__)
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):
