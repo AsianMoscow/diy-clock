@@ -7,19 +7,22 @@
   GET /api/v1/quote   — одна цитата из quotes.txt: ?i=N (по номеру) или ?random=1
   POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
   GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
+  GET /api/v1/net     — пробив интернета по контрольным точкам: ?force=1 — проверить сейчас
 """
 import os
 import re
 import json
 import time
 import random
+import shutil
+import ipaddress
 import asyncio
 import logging
 
 import aiohttp
 from aiohttp import web
 
-__version__ = "2.3.1"
+__version__ = "2.4.0"
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):
@@ -288,6 +291,189 @@ def section(name, transform=None):
     return {"ok": src.error is None and src.data is not None, "age": src.age(), "data": data}
 
 
+# ---------- Пробив интернета ----------
+# Роутер раз в NET_INTERVAL секунд проверяет контрольные точки, часы показывают итог шариком
+# в углу главного экрана, а касание шарика открывает список точек.
+# NET_CHECKS в server.conf — свои точки, по одной на строку (или через «;»):
+#   Название|ping|хост             ping (на роутере)
+#   Название|dns|домен             резолвится ли имя
+#   Название|http|https://адрес    HTTP-ответ 2xx/3xx (и 4xx — сайт ответил)
+#   ...|хост@awg3pl                через интерфейс туннеля (для http нужен curl)
+# Точки на частных адресах (шлюз и т.п.) не считаются «интернетом»: если отвечают только они —
+# итог «нет интернета».
+DEFAULT_NET_CHECKS = """
+Шлюз Keenetic|ping|192.168.10.1
+Интернет (Яндекс DNS)|ping|77.88.8.8
+DNS|dns|ya.ru
+Яндекс|http|https://ya.ru
+Google|http|https://www.google.com/generate_204
+Туннель AWG|ping|1.1.1.1@awg3pl
+YouTube через туннель|http|https://www.youtube.com@awg3pl
+Instagram через туннель|http|https://www.instagram.com@awg3pl
+"""
+NET_INTERVAL = int(os.environ.get("NET_INTERVAL", 120))
+NET_MAX_CHECKS = 8          # больше на экран часов не поместится
+NET_DOH = "https://1.1.1.1/dns-query"
+
+
+def parse_net_checks(text):
+    checks = []
+    for raw in re.split(r"[;\n]", text or ""):
+        raw = raw.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        parts = [p.strip() for p in raw.split("|")]
+        if len(parts) != 3 or parts[1] not in ("ping", "dns", "http"):
+            log.warning("NET_CHECKS: не понял строку %r", raw)
+            continue
+        name, kind, target = parts
+        iface = None
+        m = re.match(r"^(.+)@([A-Za-z][\w.-]*)$", target)   # «адрес@интерфейс»
+        if m:
+            target, iface = m.group(1), m.group(2)
+        checks.append({"name": name[:30], "kind": kind, "target": target, "iface": iface})
+    return checks[:NET_MAX_CHECKS]
+
+
+NET_CHECKS = parse_net_checks(os.environ.get("NET_CHECKS") or DEFAULT_NET_CHECKS)
+
+
+def is_local_target(chk):
+    host = chk["target"]
+    if chk["kind"] == "http":
+        host = re.sub(r"^https?://", "", host).split("/")[0].split(":")[0]
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return False
+
+
+async def run_cmd(args, timeout):
+    proc = await asyncio.create_subprocess_exec(
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return None, ""
+    return proc.returncode, out.decode("utf-8", "replace")
+
+
+async def check_ping(chk):
+    if not shutil.which("ping"):
+        return False, None, "нет ping"
+    args = ["ping", "-c", "1", "-W", "2"]
+    if chk["iface"]:
+        args += ["-I", chk["iface"]]
+    t0 = time.monotonic()
+    rc, out = await run_cmd(args + [chk["target"]], 5)
+    if rc != 0:
+        return False, None, "нет ответа"
+    m = re.search(r"time[=<]([\d.]+)", out)
+    return True, round(float(m.group(1))) if m else round((time.monotonic() - t0) * 1000), ""
+
+
+async def check_dns(chk):
+    loop = asyncio.get_running_loop()
+    t0 = time.monotonic()
+    try:
+        await asyncio.wait_for(loop.getaddrinfo(chk["target"], 443), 5)
+    except Exception:
+        return False, None, "не резолвится"
+    return True, round((time.monotonic() - t0) * 1000), ""
+
+
+async def check_http(chk, session):
+    t0 = time.monotonic()
+    if not chk["iface"]:
+        try:
+            async with session.get(chk["target"], allow_redirects=False,
+                                   timeout=aiohttp.ClientTimeout(total=8)) as r:
+                code = r.status
+        except asyncio.TimeoutError:
+            return False, None, "таймаут"
+        except Exception:
+            return False, None, "нет соединения"
+        ms = round((time.monotonic() - t0) * 1000)
+        return (code < 500), ms, "" if code < 500 else f"HTTP {code}"
+
+    # Через туннель: DNS роутера может отдавать fake-IP podkop или подмену провайдера,
+    # поэтому имя резолвим по DoH через сам туннель, а потом стучимся по этому адресу.
+    host = re.sub(r"^https?://", "", chk["target"]).split("/")[0]
+    if not shutil.which("curl"):
+        return False, None, "нет curl"
+    rc, out = await run_cmd(["curl", "-s", "-m", "5", "--interface", chk["iface"],
+                             "-H", "accept: application/dns-json",
+                             f"{NET_DOH}?name={host}&type=A"], 7)
+    m = re.search(r'"data"\s*:\s*"(\d+\.\d+\.\d+\.\d+)"', out or "")
+    if rc != 0 or not m:
+        return False, None, "туннель: нет DNS"
+    t0 = time.monotonic()
+    rc, out = await run_cmd(["curl", "-s", "-o", "/dev/null", "-m", "8", "--interface", chk["iface"],
+                             "--resolve", f"{host}:443:{m.group(1)}",
+                             "-w", "%{http_code}", chk["target"]], 10)
+    ms = round((time.monotonic() - t0) * 1000)
+    code = int(out) if (out or "").isdigit() else 0
+    if code == 0:
+        return False, None, "таймаут" if rc == 28 else "нет соединения"
+    return (code < 500), ms, "" if code < 500 else f"HTTP {code}"
+
+
+class NetState:
+    results = []        # [{"name", "ok", "ms", "err", "local"}]
+    updated = 0.0
+    running = None      # asyncio.Task текущей проверки
+
+
+async def net_check_once(session):
+    async def one(chk):
+        try:
+            if chk["kind"] == "ping":
+                ok, ms, err = await check_ping(chk)
+            elif chk["kind"] == "dns":
+                ok, ms, err = await check_dns(chk)
+            else:
+                ok, ms, err = await check_http(chk, session)
+        except Exception as e:
+            ok, ms, err = False, None, (str(e) or type(e).__name__)[:24]
+        return {"name": chk["name"], "ok": ok, "ms": ms, "err": err, "local": is_local_target(chk)}
+
+    NetState.results = await asyncio.gather(*(one(c) for c in NET_CHECKS))
+    NetState.updated = time.time()
+    bad = [r["name"] for r in NetState.results if not r["ok"]]
+    if bad:
+        log.info("[net] не отвечают: %s", ", ".join(bad))
+
+
+async def net_refresh(session):
+    """Одна проверка за раз: параллельные запросы ждут уже идущую."""
+    if NetState.running is None or NetState.running.done():
+        NetState.running = asyncio.create_task(net_check_once(session))
+    await asyncio.shield(NetState.running)
+
+
+async def net_loop(session):
+    while True:
+        try:
+            await net_refresh(session)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("[net] error: %s", e)
+        await asyncio.sleep(NET_INTERVAL)
+
+
+def net_summary():
+    res = NetState.results
+    if not NetState.updated:
+        return {"state": "unknown", "ok": 0, "total": len(NET_CHECKS), "age": None}
+    ok = sum(r["ok"] for r in res)
+    inet_ok = any(r["ok"] and not r["local"] for r in res)
+    state = "down" if not inet_ok else ("ok" if ok == len(res) else "partial")
+    return {"state": state, "ok": ok, "total": len(res), "age": int(time.time() - NetState.updated)}
+
+
 # ---------- Цитаты ----------
 # Файл quotes.txt рядом с server.py (или путь в QUOTES_FILE). Формат:
 #   # комментарий
@@ -510,7 +696,18 @@ async def clock_handler(request):
         "commodities": section("commodities"),
         "crypto": section("crypto"),
         "losses": section("losses"),
+        "net": net_summary(),
     })
+
+
+async def net_handler(request):
+    """Результаты пробива. ?force=1 — проверить заново прямо сейчас (несколько секунд)."""
+    note_client(request)
+    if request.query.get("force") == "1" and time.time() - NetState.updated > 5:
+        await net_refresh(request.app["session"])
+    return web.json_response({**net_summary(), "checks": [
+        {"name": r["name"], "ok": r["ok"], "ms": r["ms"], "err": r["err"]} for r in NetState.results
+    ]})
 
 
 async def status_handler(request):
@@ -544,6 +741,7 @@ async def on_startup(app):
     app["tasks"] = [asyncio.create_task(run_source(src, app["session"])) for src in SOURCES.values()]
     history_load()
     app["tasks"].append(asyncio.create_task(history_saver()))
+    app["tasks"].append(asyncio.create_task(net_loop(app["session"])))
 
 
 async def on_cleanup(app):
@@ -562,6 +760,7 @@ app.router.add_get("/api/balance", legacy_handler)
 app.router.add_get("/api/v1/quote", quote_handler)
 app.router.add_post("/api/v1/sensors", sensors_handler)
 app.router.add_get("/api/v1/history", history_handler)
+app.router.add_get("/api/v1/net", net_handler)
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 

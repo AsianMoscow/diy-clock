@@ -15,7 +15,7 @@
 
 ```sh
 opkg update
-opkg install python3-light python3-venv python3-pip git git-http ca-bundle
+opkg install python3-light python3-venv python3-pip git git-http ca-bundle curl
 git config --global core.pager cat
 git config --global credential.helper store
 ```
