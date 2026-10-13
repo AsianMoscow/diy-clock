@@ -532,6 +532,8 @@ enum Screen : uint8_t { S_CLOCK, S_NEWYEAR, S_GRAPH, S_RATES, S_MARKETS, S_LOSSE
 bool calOpen = false;   // окно календаря открыто поверх экранов (касание часов)
 Screen current = S_CLOCK;
 Screen homeScreen();    // главный экран, а 31 декабря и 1 января — праздничная страница
+bool xmasActive();      // Рождество: украшаем главный экран
+void xmasDecor(bool full);
 
 const char* dayNames[] = {"воскресенье", "понедельник", "вторник", "среда",
                           "четверг", "пятница", "суббота"};
@@ -991,6 +993,7 @@ void drawOutdoorCard() {
 void drawStatusBar() {
     char buf[96] = "";
     if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
+    else if (xmasActive()) snprintf(buf, sizeof(buf), "· С Рождеством Христовым! ·");
     txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
 }
 
@@ -1094,6 +1097,11 @@ void drawNetButton() {
 }
 
 void drawClock(struct tm* t, bool full) {
+    static bool xmasShown = false;               // Рождество началось/кончилось — перерисовать экран
+    if (xmasActive() != xmasShown) {
+        xmasShown = !xmasShown;
+        full = true;
+    }
     static int lastDay = -1;
     static uint32_t ver = 0;
     static unsigned long lastAge = 0;
@@ -1152,6 +1160,7 @@ void drawClock(struct tm* t, bool full) {
             drawOutdoorCard();
         }
     }
+    if (xmasActive()) xmasDecor(full);
 }
 
 // =====================================================================
@@ -3020,6 +3029,91 @@ void drawTree() {
         tft.fillTriangle(NY_TREE_X, t.apex + 6, NY_TREE_X - t.hw / 3, t.base - 4, NY_TREE_X + t.hw - 8, t.base - 4, light);
     }
     drawStar(NY_TREE_X, 36, 15, 6, NY_GOLD);
+}
+
+// ---------------------------------------------------------------------
+//  Рождество: украшения главного экрана — гирлянда по верхнему краю (лампочки мигают),
+//  шар и звезда на нитках по бокам от часов, снежинки внизу, поздравление в строке состояния.
+//  Всё рисуется в свободных местах и не задевает цифры, карточки и кнопки.
+// ---------------------------------------------------------------------
+bool xmasActive() {
+#if XMAS_TEST
+    return true;
+#else
+    time_t now = time(nullptr);
+    struct tm t = *localtime(&now);
+    if ((XMAS_DATES & 1) && t.tm_mon == 0 && t.tm_mday == 7) return true;
+    if ((XMAS_DATES & 2) && t.tm_mon == 11 && t.tm_mday == 25) return true;
+    return false;
+#endif
+}
+
+constexpr int XG_X0 = 58, XG_X1 = 422, XG_SPANS = 6;     // гирлянда между кнопками цитат и интернета
+constexpr int XG_SAG = 5, XG_PER_SPAN = 3;
+constexpr int XG_BULBS = XG_SPANS * XG_PER_SPAN;
+
+void xmasBulbPos(int i, int& x, int& y) {
+    float span = (float)(XG_X1 - XG_X0) / XG_SPANS;
+    int s = i / XG_PER_SPAN, k = i % XG_PER_SPAN;
+    float tt = (k + 1) / (float)(XG_PER_SPAN + 1);        // 1/4, 1/2, 3/4 пролёта
+    x = XG_X0 + (int)(span * (s + tt));
+    y = 1 + (int)(XG_SAG * sinf(PI * tt)) + 4;            // лампочка висит под проводом
+}
+
+void xmasBulb(int i, uint16_t c) {
+    int x, y;
+    xmasBulbPos(i, x, y);
+    tft.fillRect(x - 1, y - 4, 3, 2, RGB(150, 150, 150));  // цоколь
+    tft.fillSmoothCircle(x, y, 3, c, C_BG);
+}
+
+void xmasHanging(int x, int top, int len) {               // нитка от кнопки вниз
+    tft.drawFastVLine(x, top, len, RGB(200, 170, 90));
+}
+
+void xmasBall(int cx, int cy, int r, uint16_t c) {
+    tft.fillRect(cx - 3, cy - r - 4, 7, 5, RGB(210, 180, 90));                 // колпачок
+    tft.fillSmoothCircle(cx, cy, r, c, C_BG);
+    tft.fillSmoothCircle(cx - r / 3, cy - r / 3, max(2, r / 4), lerp565(c, 0xFFFF, 170), c);   // блик
+}
+
+void xmasDecor(bool full) {
+    static unsigned long lastBlink = 0;
+    if (full) {
+        // провод гирлянды: провисающие дуги между крючками
+        float span = (float)(XG_X1 - XG_X0) / XG_SPANS;
+        for (int s = 0; s < XG_SPANS; s++) {
+            int px = XG_X0 + (int)(span * s), py = 1;
+            for (int k = 1; k <= 12; k++) {
+                float tt = k / 12.0f;
+                int x = XG_X0 + (int)(span * (s + tt)), y = 1 + (int)(XG_SAG * sinf(PI * tt));
+                tft.drawLine(px, py, x, y, RGB(40, 110, 60));
+                px = x;
+                py = y;
+            }
+        }
+        // слева — красный шар, справа — золотая звезда, на нитках под кнопками
+        xmasHanging(28, 46, 36);
+        xmasBall(28, 96, 11, RGB(220, 40, 60));
+        xmasHanging(452, 46, 30);
+        drawStar(452, 94, 14, 6, RGB(255, 200, 60));
+        // снежинки в нижних углах (не на шестерёнке)
+        const NyFlake fl[] = {{18, 300, 5}, {44, 308, 3}, {70, 298, 4}, {410, 304, 3}};
+        uint16_t snowC = lerp565(C_BG, RGB(170, 200, 255), 200);
+        for (const auto& f : fl) drawFlake(f, snowC);
+        lastBlink = 0;
+    }
+    if (millis() - lastBlink >= 500) {                      // лампочки и звезда мигают
+        bool all = lastBlink == 0;
+        lastBlink = millis();
+        for (int i = 0; i < XG_BULBS; i++) {
+            if (!all && random(3)) continue;
+            bool on = random(4) != 0;
+            uint16_t c = NY_COLORS[random(sizeof(NY_COLORS) / sizeof(NY_COLORS[0]))];
+            xmasBulb(i, on ? c : lerp565(C_BG, c, 70));
+        }
+        drawStar(452, 94, 14, 6, random(2) ? RGB(255, 200, 60) : RGB(255, 240, 160));
+    }
 }
 
 SegDigit nyDigs[4];
