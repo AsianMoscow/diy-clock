@@ -532,8 +532,10 @@ enum Screen : uint8_t { S_CLOCK, S_NEWYEAR, S_GRAPH, S_RATES, S_MARKETS, S_LOSSE
 bool calOpen = false;   // окно календаря открыто поверх экранов (касание часов)
 Screen current = S_CLOCK;
 Screen homeScreen();    // главный экран, а 31 декабря и 1 января — праздничная страница
-bool xmasActive();      // Рождество: украшаем главный экран
-void xmasDecor(bool full);
+enum Decor : uint8_t { DEC_NONE, DEC_XMAS, DEC_MAR8, DEC_MAY1, DEC_MAY9, DEC_RUSSIA, DEC_UKRAINE };
+Decor decorToday();     // праздник сегодня — украшаем главный экран
+const char* decorGreeting(Decor d);
+void decorDraw(Decor d, bool full);
 
 const char* dayNames[] = {"воскресенье", "понедельник", "вторник", "среда",
                           "четверг", "пятница", "суббота"};
@@ -993,7 +995,7 @@ void drawOutdoorCard() {
 void drawStatusBar() {
     char buf[96] = "";
     if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
-    else if (xmasActive()) snprintf(buf, sizeof(buf), "· С Рождеством Христовым! ·");
+    else if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
     txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
 }
 
@@ -1097,9 +1099,9 @@ void drawNetButton() {
 }
 
 void drawClock(struct tm* t, bool full) {
-    static bool xmasShown = false;               // Рождество началось/кончилось — перерисовать экран
-    if (xmasActive() != xmasShown) {
-        xmasShown = !xmasShown;
+    static Decor decorShown = DEC_NONE;          // праздник начался/кончился — перерисовать экран
+    if (decorToday() != decorShown) {
+        decorShown = decorToday();
         full = true;
     }
     static int lastDay = -1;
@@ -1160,7 +1162,7 @@ void drawClock(struct tm* t, bool full) {
             drawOutdoorCard();
         }
     }
-    if (xmasActive()) xmasDecor(full);
+    if (decorToday()) decorDraw(decorToday(), full);
 }
 
 // =====================================================================
@@ -3032,88 +3034,262 @@ void drawTree() {
 }
 
 // ---------------------------------------------------------------------
-//  Рождество: украшения главного экрана — гирлянда по верхнему краю (лампочки мигают),
-//  шар и звезда на нитках по бокам от часов, снежинки внизу, поздравление в строке состояния.
-//  Всё рисуется в свободных местах и не задевает цифры, карточки и кнопки.
+//  Праздничные украшения главного экрана. Всё рисуется в свободных местах: полоса над
+//  цифрами (гирлянда / флажки / лента), по бокам от часов под кнопками (игрушки, цветы,
+//  флаги, шарики), нижние углы; поздравление — в строке состояния.
 // ---------------------------------------------------------------------
-bool xmasActive() {
-#if XMAS_TEST
-    return true;
+Decor decorToday() {
+#if DECOR_TEST
+    return (Decor)DECOR_TEST;
 #else
     time_t now = time(nullptr);
     struct tm t = *localtime(&now);
-    if ((XMAS_DATES & 1) && t.tm_mon == 0 && t.tm_mday == 7) return true;
-    if ((XMAS_DATES & 2) && t.tm_mon == 11 && t.tm_mday == 25) return true;
-    return false;
+    int m = t.tm_mon + 1, d = t.tm_mday;
+    if ((DECOR_ENABLED & 1) && (((XMAS_DATES & 1) && m == 1 && d == 7) || ((XMAS_DATES & 2) && m == 12 && d == 25)))
+        return DEC_XMAS;
+    if ((DECOR_ENABLED & 2) && m == 3 && d == 8) return DEC_MAR8;
+    if ((DECOR_ENABLED & 4) && m == 5 && d == 1) return DEC_MAY1;
+    if ((DECOR_ENABLED & 8) && m == 5 && d == 9) return DEC_MAY9;
+    if ((DECOR_ENABLED & 16) && m == 6 && d == 12) return DEC_RUSSIA;
+    if ((DECOR_ENABLED & 32) && m == 8 && d == 24) return DEC_UKRAINE;
+    return DEC_NONE;
 #endif
 }
 
-constexpr int XG_X0 = 58, XG_X1 = 422, XG_SPANS = 6;     // гирлянда между кнопками цитат и интернета
-constexpr int XG_SAG = 5, XG_PER_SPAN = 3;
-constexpr int XG_BULBS = XG_SPANS * XG_PER_SPAN;
-
-void xmasBulbPos(int i, int& x, int& y) {
-    float span = (float)(XG_X1 - XG_X0) / XG_SPANS;
-    int s = i / XG_PER_SPAN, k = i % XG_PER_SPAN;
-    float tt = (k + 1) / (float)(XG_PER_SPAN + 1);        // 1/4, 1/2, 3/4 пролёта
-    x = XG_X0 + (int)(span * (s + tt));
-    y = 1 + (int)(XG_SAG * sinf(PI * tt)) + 4;            // лампочка висит под проводом
+const char* decorGreeting(Decor d) {
+    switch (d) {
+        case DEC_XMAS:    return "· С Рождеством Христовым! ·";
+        case DEC_MAR8:    return "· С 8 Марта! ·";
+        case DEC_MAY1:    return "· Мир! Труд! Май! ·";
+        case DEC_MAY9:    return "· С Днём Победы! ·";
+        case DEC_RUSSIA:  return "· С Днём России! ·";
+        case DEC_UKRAINE: return "· С Днём независимости Украины! ·";
+        default:          return "";
+    }
 }
 
+// ---------- общая разметка: полоса сверху между кнопками ----------
+constexpr int XG_X0 = 58, XG_X1 = 422, XG_SPANS = 6;
+constexpr int XG_SAG = 5, XG_PER_SPAN = 3;
+constexpr int XG_BULBS = XG_SPANS * XG_PER_SPAN;
+constexpr int DEC_LX = 28, DEC_RX = 452;              // оси левого и правого украшения
+
+void garlandWire(uint16_t c) {                         // провисающий провод между крючками
+    float span = (float)(XG_X1 - XG_X0) / XG_SPANS;
+    for (int s = 0; s < XG_SPANS; s++) {
+        int px = XG_X0 + (int)(span * s), py = 1;
+        for (int k = 1; k <= 12; k++) {
+            float tt = k / 12.0f;
+            int x = XG_X0 + (int)(span * (s + tt)), y = 1 + (int)(XG_SAG * sinf(PI * tt));
+            tft.drawLine(px, py, x, y, c);
+            px = x;
+            py = y;
+        }
+    }
+}
+
+void garlandPos(int i, int& x, int& y) {
+    float span = (float)(XG_X1 - XG_X0) / XG_SPANS;
+    int s = i / XG_PER_SPAN, k = i % XG_PER_SPAN;
+    float tt = (k + 1) / (float)(XG_PER_SPAN + 1);
+    x = XG_X0 + (int)(span * (s + tt));
+    y = 1 + (int)(XG_SAG * sinf(PI * tt)) + 4;
+}
+
+void hangThread(int x, int top, int len) { tft.drawFastVLine(x, top, len, RGB(200, 170, 90)); }
+
+// ---------- Рождество ----------
 void xmasBulb(int i, uint16_t c) {
     int x, y;
-    xmasBulbPos(i, x, y);
-    tft.fillRect(x - 1, y - 4, 3, 2, RGB(150, 150, 150));  // цоколь
+    garlandPos(i, x, y);
+    tft.fillRect(x - 1, y - 4, 3, 2, RGB(150, 150, 150));
     tft.fillSmoothCircle(x, y, 3, c, C_BG);
 }
 
-void xmasHanging(int x, int top, int len) {               // нитка от кнопки вниз
-    tft.drawFastVLine(x, top, len, RGB(200, 170, 90));
-}
-
 void xmasBall(int cx, int cy, int r, uint16_t c) {
-    tft.fillRect(cx - 3, cy - r - 4, 7, 5, RGB(210, 180, 90));                 // колпачок
+    tft.fillRect(cx - 3, cy - r - 4, 7, 5, RGB(210, 180, 90));
     tft.fillSmoothCircle(cx, cy, r, c, C_BG);
-    tft.fillSmoothCircle(cx - r / 3, cy - r / 3, max(2, r / 4), lerp565(c, 0xFFFF, 170), c);   // блик
+    tft.fillSmoothCircle(cx - r / 3, cy - r / 3, max(2, r / 4), lerp565(c, 0xFFFF, 170), c);
 }
 
-void xmasDecor(bool full) {
-    static unsigned long lastBlink = 0;
-    if (full) {
-        // провод гирлянды: провисающие дуги между крючками
-        float span = (float)(XG_X1 - XG_X0) / XG_SPANS;
-        for (int s = 0; s < XG_SPANS; s++) {
-            int px = XG_X0 + (int)(span * s), py = 1;
-            for (int k = 1; k <= 12; k++) {
-                float tt = k / 12.0f;
-                int x = XG_X0 + (int)(span * (s + tt)), y = 1 + (int)(XG_SAG * sinf(PI * tt));
-                tft.drawLine(px, py, x, y, RGB(40, 110, 60));
-                px = x;
-                py = y;
+// ---------- цветы (8 Марта) ----------
+void smallFlower(int x, int y, uint16_t petal) {
+    for (int k = 0; k < 5; k++) {
+        float a = k * 2 * PI / 5;
+        tft.fillSmoothCircle(x + cosf(a) * 3, y + sinf(a) * 3, 2, petal, C_BG);
+    }
+    tft.fillSmoothCircle(x, y, 2, RGB(255, 210, 60), petal);
+}
+
+void tulip(int x, int bloomY, int stemLen, uint16_t c) {
+    tft.drawWideLine(x, bloomY + 6, x, bloomY + stemLen, 3, RGB(60, 150, 70), C_BG);           // стебель
+    tft.fillTriangle(x, bloomY + stemLen - 8, x - 10, bloomY + 18, x - 2, bloomY + stemLen - 14, RGB(60, 150, 70));   // лист
+    tft.fillTriangle(x, bloomY + stemLen - 18, x + 10, bloomY + 26, x + 2, bloomY + stemLen - 22, RGB(60, 150, 70));
+    tft.fillSmoothCircle(x, bloomY + 4, 9, c, C_BG);                                            // бутон
+    tft.fillTriangle(x - 9, bloomY + 4, x - 7, bloomY - 9, x - 1, bloomY + 2, c);                // лепестки-зубчики
+    tft.fillTriangle(x - 4, bloomY + 2, x, bloomY - 11, x + 4, bloomY + 2, c);
+    tft.fillTriangle(x + 9, bloomY + 4, x + 7, bloomY - 9, x + 1, bloomY + 2, c);
+    tft.drawLine(x - 3, bloomY - 2, x - 3, bloomY + 9, lerp565(c, 0, 90));                      // объём
+}
+
+// ---------- флажки (1 Мая, День России, Украины) ----------
+void bunting(const uint16_t* cols, int n) {
+    garlandWire(RGB(150, 150, 150));
+    const int cnt = 15;
+    float step = (float)(XG_X1 - XG_X0 - 16) / (cnt - 1);
+    for (int i = 0; i < cnt; i++) {
+        int x = XG_X0 + 8 + (int)(step * i);
+        float tt = fmodf((x - XG_X0) / ((float)(XG_X1 - XG_X0) / XG_SPANS), 1.0f);
+        int y = 1 + (int)(XG_SAG * sinf(PI * tt));
+        tft.fillTriangle(x - 7, y, x + 7, y, x, y + 10, cols[i % n]);
+    }
+}
+
+// Флаг на древке, колышется: полосы сверху вниз, phase — фаза волны
+void wavingFlag(int poleX, int top, const uint16_t* stripes, int n, float phase) {
+    const int fw = 34, fh = 22;
+    tft.fillRect(poleX + 1, top - 3, fw + 1, fh + 7, C_BG);               // стереть прошлое положение
+    tft.drawWideLine(poleX, top - 4, poleX, top + 70, 2.5f, RGB(170, 140, 90), C_BG);   // древко
+    tft.fillSmoothCircle(poleX, top - 5, 2, RGB(230, 200, 90), C_BG);
+    for (int c = 0; c < fw; c++) {
+        int off = (int)lroundf(sinf(phase + c * 0.28f) * 2.2f * c / fw);
+        for (int k = 0; k < n; k++) {
+            int y0 = top + off + k * fh / n, y1 = top + off + (k + 1) * fh / n;
+            tft.drawFastVLine(poleX + 2 + c, y0, y1 - y0, stripes[k]);
+        }
+    }
+}
+
+// ---------- воздушный шарик (1 Мая) ----------
+void balloon(int cx, int cy, uint16_t c) {
+    tft.fillRect(cx - 14, cy - 18, 29, 60, C_BG);                              // стереть прошлое
+    tft.fillEllipse(cx, cy, 11, 14, c);
+    tft.fillSmoothCircle(cx - 4, cy - 6, 3, lerp565(c, 0xFFFF, 160), c);       // блик
+    tft.fillTriangle(cx, cy + 13, cx - 3, cy + 18, cx + 3, cy + 18, c);        // узелок
+    int px = cx, py = cy + 18;
+    for (int k = 1; k <= 8; k++) {                                             // ниточка волной
+        int x = cx + (int)(sinf(k * 0.9f) * 2), y = cy + 18 + k * 3;
+        tft.drawLine(px, py, x, y, RGB(200, 200, 200));
+        px = x;
+        py = y;
+    }
+}
+
+// ---------- 9 Мая ----------
+void stGeorgeRibbon() {                                // георгиевская лента над цифрами
+    const uint16_t orange = RGB(240, 140, 20), black = RGB(20, 20, 20);
+    const int y0 = 1;
+    for (int k = 0; k < 5; k++)
+        tft.fillRect(XG_X0, y0 + k * 2, XG_X1 - XG_X0, 2, (k % 2) ? black : orange);
+    tft.drawFastHLine(XG_X0, y0 + 10, XG_X1 - XG_X0, orange);
+}
+
+void carnation(int x, int bloomY, int stemLen) {
+    tft.drawWideLine(x, bloomY + 6, x - 2, bloomY + stemLen, 2.5f, RGB(60, 140, 70), C_BG);
+    tft.fillTriangle(x - 1, bloomY + 30, x - 11, bloomY + 22, x - 2, bloomY + 36, RGB(60, 140, 70));
+    tft.fillSmoothCircle(x, bloomY, 9, RGB(200, 20, 40), C_BG);
+    for (int k = 0; k < 8; k++) {                      // рваные края лепестков
+        float a = k * PI / 4;
+        tft.fillSmoothCircle(x + cosf(a) * 8, bloomY + sinf(a) * 7 - 2, 3, RGB(230, 40, 60), C_BG);
+    }
+    tft.fillTriangle(x - 4, bloomY + 8, x + 4, bloomY + 8, x, bloomY + 16, RGB(60, 140, 70));   // чашечка
+}
+
+// ---------- отрисовка выбранного праздника ----------
+void decorDraw(Decor d, bool full) {
+    static unsigned long lastTick = 0;
+    static float phase = 0;
+    bool tick = millis() - lastTick >= (d == DEC_XMAS || d == DEC_MAR8 ? 500UL : 120UL);
+    if (full) lastTick = 0, tick = true;
+
+    switch (d) {
+    case DEC_XMAS: {
+        if (full) {
+            garlandWire(RGB(40, 110, 60));
+            hangThread(DEC_LX, 46, 36);
+            xmasBall(DEC_LX, 96, 11, RGB(220, 40, 60));
+            hangThread(DEC_RX, 46, 30);
+            const NyFlake fl[] = {{14, 300, 5}, {36, 309, 3}, {40, 294, 3}};   // левый нижний угол
+            uint16_t snowC = lerp565(C_BG, RGB(170, 200, 255), 200);
+            for (const auto& f : fl) drawFlake(f, snowC);
+        }
+        if (tick) {
+            for (int i = 0; i < XG_BULBS; i++) {
+                if (!full && random(3)) continue;
+                uint16_t c = NY_COLORS[random(sizeof(NY_COLORS) / sizeof(NY_COLORS[0]))];
+                xmasBulb(i, random(4) ? c : lerp565(C_BG, c, 70));
             }
+            drawStar(DEC_RX, 94, 14, 6, random(2) ? RGB(255, 200, 60) : RGB(255, 240, 160));
         }
-        // слева — красный шар, справа — золотая звезда, на нитках под кнопками
-        xmasHanging(28, 46, 36);
-        xmasBall(28, 96, 11, RGB(220, 40, 60));
-        xmasHanging(452, 46, 30);
-        drawStar(452, 94, 14, 6, RGB(255, 200, 60));
-        // снежинки в нижних углах (не на шестерёнке)
-        const NyFlake fl[] = {{18, 300, 5}, {44, 308, 3}, {70, 298, 4}, {410, 304, 3}};
-        uint16_t snowC = lerp565(C_BG, RGB(170, 200, 255), 200);
-        for (const auto& f : fl) drawFlake(f, snowC);
-        lastBlink = 0;
+        break;
     }
-    if (millis() - lastBlink >= 500) {                      // лампочки и звезда мигают
-        bool all = lastBlink == 0;
-        lastBlink = millis();
-        for (int i = 0; i < XG_BULBS; i++) {
-            if (!all && random(3)) continue;
-            bool on = random(4) != 0;
-            uint16_t c = NY_COLORS[random(sizeof(NY_COLORS) / sizeof(NY_COLORS[0]))];
-            xmasBulb(i, on ? c : lerp565(C_BG, c, 70));
+    case DEC_MAR8: {
+        static const uint16_t petals[] = {RGB(255, 120, 170), RGB(255, 60, 90), RGB(255, 255, 255), RGB(255, 170, 210)};
+        if (full) {
+            garlandWire(RGB(70, 150, 80));
+            tulip(DEC_LX, 72, 70, RGB(235, 40, 70));
+            tulip(DEC_RX, 72, 70, RGB(255, 140, 190));
+            smallFlower(18, 304, RGB(255, 210, 60));                       // мимоза в углах
+            smallFlower(30, 298, RGB(255, 210, 60));
+            smallFlower(42, 307, RGB(255, 230, 90));
         }
-        drawStar(452, 94, 14, 6, random(2) ? RGB(255, 200, 60) : RGB(255, 240, 160));
+        if (tick)
+            for (int i = 0; i < XG_BULBS; i++) {
+                if (!full && random(3)) continue;
+                int x, y;
+                garlandPos(i, x, y);
+                smallFlower(x, y, petals[random(4)]);
+            }
+        break;
     }
+    case DEC_MAY1: {
+        static const uint16_t flags[] = {RGB(230, 40, 50), RGB(255, 200, 40), RGB(60, 170, 80), RGB(60, 140, 255)};
+        if (full) bunting(flags, 4);
+        if (tick) {
+            phase += 0.35f;
+            balloon(DEC_LX, 84 + (int)(sinf(phase) * 3), RGB(230, 40, 50));
+            balloon(DEC_RX, 84 + (int)(sinf(phase + 1.7f) * 3), RGB(60, 140, 255));
+        }
+        break;
+    }
+    case DEC_MAY9: {
+        if (full) {
+            stGeorgeRibbon();
+            carnation(DEC_RX, 74, 70);
+            const uint16_t orange = RGB(240, 140, 20), black = RGB(20, 20, 20);   // бантики-ленточки в углах
+            for (int k = 0; k < 5; k++) tft.fillRect(8, 296 + k * 3, 40, 3, (k % 2) ? black : orange);
+        }
+        if (tick) {                                              // звезда с золотой каймой «дышит»
+            phase += 0.25f;
+            int g = 160 + (int)(sinf(phase) * 60);
+            drawStar(DEC_LX, 92, 17, 7, RGB(255, g, 40));
+            drawStar(DEC_LX, 92, 14, 6, RGB(210, 20, 30));
+        }
+        break;
+    }
+    case DEC_RUSSIA: {
+        static const uint16_t tri[] = {RGB(255, 255, 255), RGB(0, 70, 190), RGB(220, 30, 40)};
+        if (full) bunting(tri, 3);
+        if (tick) {
+            phase += 0.45f;
+            wavingFlag(14, 58, tri, 3, phase);
+            wavingFlag(DEC_RX - 20, 58, tri, 3, phase + 1.3f);
+        }
+        break;
+    }
+    case DEC_UKRAINE: {
+        static const uint16_t ua[] = {RGB(0, 90, 190), RGB(255, 213, 0)};
+        if (full) bunting(ua, 2);
+        if (tick) {
+            phase += 0.45f;
+            wavingFlag(14, 58, ua, 2, phase);
+            wavingFlag(DEC_RX - 20, 58, ua, 2, phase + 1.3f);
+        }
+        break;
+    }
+    default: break;
+    }
+    if (tick) lastTick = millis();
 }
 
 SegDigit nyDigs[4];
