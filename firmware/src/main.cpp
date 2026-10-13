@@ -528,7 +528,7 @@ void staleLine(char* out, size_t n, const Section& s, long limit) {
 // =====================================================================
 //  Отрисовка: общее
 // =====================================================================
-enum Screen : uint8_t { S_CLOCK, S_NEWYEAR, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_COUNT };
+enum Screen : uint8_t { S_CLOCK, S_NEWYEAR, S_PLANETS, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_COUNT };
 bool calOpen = false;   // окно календаря открыто поверх экранов (касание часов)
 Screen current = S_CLOCK;
 Screen homeScreen();    // главный экран, а 31 декабря и 1 января — праздничная страница
@@ -573,17 +573,19 @@ constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 3
 // Полупрозрачные — цвет текста, смешанный с фоном, со сглаживанием. Рисуются в полях
 // шириной 12 px, куда не заходят карточки.
 uint16_t lerp565(uint16_t a, uint16_t b, int k);
+#define SPACE_BG RGB(3, 5, 18)                          // фон экрана «Солнечная система»
 constexpr int PAGE_ARROW_Y = 220, PAGE_ARROW_H = 17, PAGE_ARROW_W = 7;
 
 void drawPageArrows() {
     if (current == S_NEWYEAR) return;                    // там свой фон-градиент
-    const uint16_t c = lerp565(C_BG, C_TEXT, 110);       // ~43 % цвета текста — полупрозрачно
+    const uint16_t bg = current == S_PLANETS ? SPACE_BG : C_BG;
+    const uint16_t c = lerp565(bg, current == S_PLANETS ? (uint16_t)0xFFFF : C_TEXT, 110);   // ~43 % — полупрозрачно
     const int y = PAGE_ARROW_Y, h = PAGE_ARROW_H, w = PAGE_ARROW_W;
     const int lx = 3, rx = W - 4;                          // острия уголков
-    tft.drawWideLine(lx + w, y - h, lx, y, 2.5f, c, C_BG);
-    tft.drawWideLine(lx, y, lx + w, y + h, 2.5f, c, C_BG);
-    tft.drawWideLine(rx - w, y - h, rx, y, 2.5f, c, C_BG);
-    tft.drawWideLine(rx, y, rx - w, y + h, 2.5f, c, C_BG);
+    tft.drawWideLine(lx + w, y - h, lx, y, 2.5f, c, bg);
+    tft.drawWideLine(lx, y, lx + w, y + h, 2.5f, c, bg);
+    tft.drawWideLine(rx - w, y - h, rx, y, 2.5f, c, bg);
+    tft.drawWideLine(rx, y, rx - w, y + h, 2.5f, c, bg);
 }
 
 void drawNavDots() {
@@ -5246,6 +5248,244 @@ void drawGraph(bool full) {
 // =====================================================================
 //  Диспетчер экранов
 // =====================================================================
+// =====================================================================
+//  Солнечная система: где планеты сегодня. Орбиты — не в масштабе, а наглядно:
+//  ровные наклонные эллипсы. Углы — настоящие (средние долготы планет), вид с севера,
+//  против часовой стрелки; направление на точку весеннего равноденствия — вправо.
+//  При открытии — «перемотка» на 120 дней вперёд до сегодняшнего дня, дальше Луна
+//  кружит вокруг Земли, Солнце мерцает, звёзды перемигиваются.
+// =====================================================================
+const uint16_t SPACE = SPACE_BG;
+
+struct PlanetDef {
+    const char* name;
+    float l0, n;              // средняя долгота на J2000, градусы; скорость, градусы в сутки
+    uint8_t rx;               // полуось орбиты на экране (по горизонтали)
+    uint8_t r;                // радиус кружка
+    uint16_t c;
+};
+const PlanetDef PLANETS[] = {
+    {"Меркурий", 252.25f, 4.09233f, 40, 3, RGB(180, 170, 160)},
+    {"Венера",   181.98f, 1.60213f, 63, 5, RGB(240, 200, 120)},
+    {"Земля",    100.46f, 0.98561f, 87, 5, RGB(70, 150, 255)},
+    {"Марс",     355.45f, 0.52403f, 110, 4, RGB(230, 90, 50)},
+    {"Юпитер",    34.40f, 0.08309f, 140, 10, RGB(220, 170, 120)},
+    {"Сатурн",    49.94f, 0.03346f, 168, 8, RGB(230, 205, 140)},
+    {"Уран",     313.23f, 0.01173f, 194, 6, RGB(140, 220, 230)},
+    {"Нептун",   304.88f, 0.00598f, 218, 6, RGB(80, 110, 240)},
+};
+constexpr int PLN = sizeof(PLANETS) / sizeof(PLANETS[0]);
+constexpr int SS_CX = 240, SS_CY = 176;
+constexpr float SS_TILT = 0.48f;              // сплющенность эллипсов — «взгляд сбоку сверху»
+constexpr int SS_SUN_R = 12;
+constexpr int SS_STARS = 70;
+constexpr unsigned long SS_INTRO_MS = 2800;
+constexpr float SS_INTRO_DAYS = 120;
+
+struct SolarState {
+    int16_t px[PLN], py[PLN];                  // где нарисованы планеты
+    bool drawn = false;
+    int16_t sx[SS_STARS], sy[SS_STARS];
+    uint8_t sb[SS_STARS];                     // яркость звезды
+    unsigned long t0 = 0, lastFrame = 0, lastTwinkle = 0, lastSun = 0;
+    bool intro = false;
+    float moonA = 0;
+    int16_t mx = -100, my = -100;
+    uint8_t sunPhase = 0;
+} ss;
+
+int ssRy(int rx) { return (int)(rx * SS_TILT + 0.5f); }
+
+float planetLon(int i, float days) {           // градусы
+    float l = PLANETS[i].l0 + PLANETS[i].n * days;
+    l = fmodf(l, 360.0f);
+    return l < 0 ? l + 360 : l;
+}
+
+void planetXY(int i, float days, int& x, int& y) {
+    float a = planetLon(i, days) * DEG_TO_RAD;
+    x = SS_CX + (int)lroundf(PLANETS[i].rx * cosf(a));
+    y = SS_CY - (int)lroundf(ssRy(PLANETS[i].rx) * sinf(a));
+}
+
+float daysJ2000() { return (time(nullptr) - 946728000L) / 86400.0f; }
+
+uint16_t starColor(uint8_t b) { return RGB(b, b, min(255, b + 30)); }
+
+void drawOrbit(int i) {
+    tft.drawEllipse(SS_CX, SS_CY, PLANETS[i].rx, ssRy(PLANETS[i].rx), i == 2 ? RGB(28, 50, 90) : RGB(30, 34, 58));
+}
+
+void drawSun() {
+    // корона «дышит»: внешние кольца меняют яркость
+    static const uint8_t PULSE[] = {0, 20, 40, 60, 70, 60, 40, 20};
+    int p = PULSE[ss.sunPhase % 8];
+    for (int k = 4; k >= 1; k--) {
+        uint16_t c = lerp565(SPACE, RGB(255, 150, 30), (40 + p) * (5 - k) / 4);
+        tft.fillCircle(SS_CX, SS_CY, SS_SUN_R + k * 2, c);
+    }
+    tft.fillSmoothCircle(SS_CX, SS_CY, SS_SUN_R, RGB(255, 200, 60), lerp565(SPACE, RGB(255, 150, 30), (40 + p) * 4 / 4));
+    tft.fillSmoothCircle(SS_CX - 3, SS_CY - 3, 5, RGB(255, 235, 150), RGB(255, 200, 60));
+}
+
+void drawPlanet(int i, int x, int y) {
+    const PlanetDef& p = PLANETS[i];
+    if (i == 5) tft.drawEllipse(x, y, p.r + 6, 3, RGB(200, 180, 120));          // кольца Сатурна
+    tft.fillSmoothCircle(x, y, p.r, p.c, SPACE);
+    if (i == 4) {                                                                 // полосы Юпитера
+        tft.drawFastHLine(x - 8, y - 3, 17, RGB(180, 120, 80));
+        tft.drawFastHLine(x - 9, y + 2, 19, RGB(190, 130, 90));
+        tft.fillCircle(x + 3, y + 4, 2, RGB(200, 90, 60));                        // Большое красное пятно
+    }
+    if (i == 2) tft.drawPixel(x - 1, y - 2, RGB(120, 220, 120));                  // материк :)
+    if (i == 5) tft.drawFastHLine(x - p.r - 6, y, 2 * p.r + 13, RGB(200, 180, 120));
+}
+
+void eraseBody(int x, int y, int r) {
+    const int x0 = x - r - 1, y0 = y - r - 1, n = 2 * r + 3;
+    tft.fillRect(x0, y0, n, n, SPACE);
+    for (int i = 0; i < SS_STARS; i++)                       // звёзды под стёртым местом — вернуть
+        if (ss.sx[i] >= x0 && ss.sx[i] < x0 + n && ss.sy[i] >= y0 && ss.sy[i] < y0 + n)
+            tft.drawPixel(ss.sx[i], ss.sy[i], starColor(ss.sb[i]));
+}
+
+// Перерисовать сцену вокруг стёртого места: орбиты, Солнце и все планеты
+void ssRepaint(bool sun) {
+    for (int i = 0; i < PLN; i++) drawOrbit(i);
+    if (sun) drawSun();
+    for (int i = 0; i < PLN; i++) drawPlanet(i, ss.px[i], ss.py[i]);
+}
+
+void drawMoon() {
+    if (!ss.drawn) return;
+    const int ex = ss.px[2], ey = ss.py[2];
+    int x = ex + (int)lroundf(10 * cosf(ss.moonA)), y = ey - (int)lroundf(10 * SS_TILT * 1.4f * sinf(ss.moonA));
+    if (x == ss.mx && y == ss.my) return;
+    if (ss.mx > -100) {
+        eraseBody(ss.mx, ss.my, 2);
+        drawOrbit(2);
+        if (abs(ss.mx - ex) < 9 && abs(ss.my - ey) < 9) drawPlanet(2, ex, ey);
+        for (int i = 1; i <= 3; i += 2)                       // соседние орбиты могли задеться
+            drawOrbit(i);
+    }
+    bool behind = sinf(ss.moonA) > 0;                          // за Землёй — Земля поверх
+    tft.fillCircle(x, y, 2, RGB(210, 210, 210));
+    if (behind) drawPlanet(2, ex, ey);
+    ss.mx = x;
+    ss.my = y;
+}
+
+void drawSolarStatic() {
+    tft.fillScreen(SPACE);
+    for (int i = 0; i < SS_STARS; i++) tft.drawPixel(ss.sx[i], ss.sy[i], starColor(ss.sb[i]));
+    txt("Солнечная система", 20, 8, F_T, RGB(235, 240, 255), SPACE);
+    time_t now = time(nullptr);
+    struct tm* t = localtime(&now);
+    char d[40];
+    snprintf(d, sizeof(d), "%d %s %d", t->tm_mday, monthsGen[t->tm_mon], t->tm_year + 1900);
+    txt(d, W - 20, 18, F_S, RGB(150, 160, 190), SPACE, TR_DATUM);
+    drawNavDots();
+}
+
+bool ssBoxFree(int x0, int y0, int w, int h) {             // прямоугольник подписи никого не задевает
+    if (x0 < 16 || x0 + w > W - 16 || y0 < 46 || y0 + h > 280) return false;
+    if (x0 < SS_CX + 22 && x0 + w > SS_CX - 22 && y0 < SS_CY + 22 && y0 + h > SS_CY - 22) return false;
+    for (int i = 0; i < PLN; i++) {
+        int r = PLANETS[i].r + (i == 5 ? 7 : 2);
+        if (x0 < ss.px[i] + r && x0 + w > ss.px[i] - r && y0 < ss.py[i] + r && y0 + h > ss.py[i] - r) return false;
+    }
+    return true;
+}
+
+void drawSolarLabels() {
+    // подписи — только после перемотки; у Земли — «мы здесь», место выбираем свободное
+    const char* lab = "мы здесь";
+    useFont(F_S);
+    const int w = tft.textWidth(lab), h = 23, ex = ss.px[2], ey = ss.py[2];
+    const int cand[][2] = {{ex + 12, ey - 36}, {ex - 12 - w, ey - 36}, {ex + 12, ey + 14},
+                           {ex - 12 - w, ey + 14}, {ex - w / 2, ey - 40}, {ex - w / 2, ey + 16}};
+    int k = 0;
+    for (int i = 0; i < 6; i++)
+        if (ssBoxFree(cand[i][0], cand[i][1], w, h)) { k = i; break; }
+    txt(lab, cand[k][0], cand[k][1], F_S, RGB(120, 180, 255), SPACE, TL_DATUM, 0, false);
+    txt("не в масштабе · вид с севера", 20, 282, F_S, RGB(90, 100, 130), SPACE, TL_DATUM, 0, false);
+}
+
+void drawPlanets(bool full) {
+    unsigned long now = millis();
+    if (full) {
+        randomSeed(12345);                        // звёзды на тех же местах при каждом открытии
+        for (int i = 0; i < SS_STARS; i++) {
+            ss.sx[i] = random(4, W - 4);
+            ss.sy[i] = random(44, 300);
+            ss.sb[i] = random(60, 230);
+        }
+        randomSeed(micros());
+        drawSolarStatic();
+        ss.t0 = now;
+        ss.intro = true;
+        ss.drawn = false;
+        ss.mx = ss.my = -100;
+        ss.lastFrame = 0;
+    }
+    const float today = daysJ2000();
+
+    if (ss.intro) {                               // перемотка: планеты догоняют сегодняшний день
+        if (now - ss.lastFrame < 40) return;
+        ss.lastFrame = now;
+        float k = min(1.0f, (now - ss.t0) / (float)SS_INTRO_MS);
+        float e = 1 - (1 - k) * (1 - k) * (1 - k);          // плавное торможение в конце
+        float days = today - SS_INTRO_DAYS * (1 - e);
+        if (ss.drawn) for (int i = 0; i < PLN; i++) eraseBody(ss.px[i], ss.py[i], PLANETS[i].r + (i == 5 ? 6 : 0));
+        for (int i = 0; i < PLN; i++) {
+            int x, y;
+            planetXY(i, days, x, y);
+            ss.px[i] = x;
+            ss.py[i] = y;
+        }
+        ss.drawn = true;
+        ssRepaint(true);
+        if (k >= 1) {
+            ss.intro = false;
+            drawSolarLabels();
+        }
+        return;
+    }
+
+    if (now - ss.lastFrame >= 60) {               // Луна
+        ss.lastFrame = now;
+        ss.moonA += 0.09f;
+        if (ss.moonA > 2 * PI) ss.moonA -= 2 * PI;
+        drawMoon();
+    }
+    if (now - ss.lastSun >= 140) {                // корона Солнца
+        ss.lastSun = now;
+        ss.sunPhase++;
+        drawSun();
+        if (abs(ss.py[0] - SS_CY) < 26 && abs(ss.px[0] - SS_CX) < 26) drawPlanet(0, ss.px[0], ss.py[0]);
+    }
+    if (now - ss.lastTwinkle >= 90) {             // звёзды
+        ss.lastTwinkle = now;
+        int i = random(SS_STARS);
+        int x = ss.sx[i], y = ss.sy[i];
+        bool nearBody = abs(x - SS_CX) < 24 && abs(y - SS_CY) < 24;
+        for (int p = 0; p < PLN && !nearBody; p++)
+            nearBody = abs(x - ss.px[p]) <= PLANETS[p].r + 7 && abs(y - ss.py[p]) <= PLANETS[p].r + 3;
+        if (!nearBody && y > 40 && y < 282) {
+            ss.sb[i] = ss.sb[i] > 150 ? random(40, 110) : random(170, 255);
+            tft.drawPixel(x, y, starColor(ss.sb[i]));
+        }
+    }
+    // полночь — позиции чуть сдвинулись: перерисовать целиком
+    static int lastDay = -1;
+    time_t t = time(nullptr);
+    int dom = localtime(&t)->tm_mday;
+    if (lastDay != dom) {
+        if (lastDay != -1) drawPlanets(true);
+        lastDay = dom;
+    }
+}
+
 void drawCurrent(bool full) {
     time_t now = time(nullptr);
     struct tm* t = localtime(&now);
@@ -5272,6 +5512,7 @@ void drawCurrent(bool full) {
     switch (current) {
         case S_CLOCK:    drawClock(t, full); break;
         case S_NEWYEAR:  drawNewYear(full); break;
+        case S_PLANETS:  drawPlanets(full); break;
         case S_GRAPH:    drawGraph(full); break;
         case S_RATES:    drawRates(full); break;
         case S_MARKETS:  drawMarkets(full); break;
