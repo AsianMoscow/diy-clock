@@ -477,6 +477,58 @@ void txt(const char* s, int x, int y, FontId f, uint16_t fg, uint16_t bg = C_BG,
     }
 }
 
+// ---------- без мерцания: не перерисовывать то, что уже на экране ----------
+// Экраны данных обновляются раз в минуту, но значения меняются редко. Элементы, которые
+// рисуются «стереть → нарисовать» (плашки, иконки), сначала сверяются с кэшем: тот же текст
+// и цвета на том же месте — ничего не трогаем. Кэш сбрасывается при полной перерисовке экрана.
+uint32_t hashStr(const char* s, uint32_t h = 2166136261u) {
+    while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
+    return h;
+}
+uint32_t hashMix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+
+struct DrawCacheEntry { int16_t x, y; uint32_t h; };
+constexpr int DRAW_CACHE_N = 48;
+DrawCacheEntry drawCache[DRAW_CACHE_N];
+int drawCacheN = 0;
+
+void drawCacheReset() { drawCacheN = 0; }
+
+// true — на месте (x, y) уже нарисовано ровно это (h); иначе запоминает и возвращает false
+bool drawnAlready(int x, int y, uint32_t h) {
+    for (int i = 0; i < drawCacheN; i++) {
+        if (drawCache[i].x == x && drawCache[i].y == y) {
+            if (drawCache[i].h == h) return true;
+            drawCache[i].h = h;
+            return false;
+        }
+    }
+    if (drawCacheN < DRAW_CACHE_N) drawCache[drawCacheN++] = {(int16_t)x, (int16_t)y, h};
+    return false;
+}
+
+// Строка в окне прокрутки без мерцания: фон под буквами рисуется вместе с ними (fill),
+// остаток ширины и промежутки сверху/снизу строки закрашиваются отдельно — заранее
+// ничего не стирается, поэтому при листании текст не «моргает».
+// Строка занимает [rowY, rowY + rowH), текст рисуется с y (rowY <= y).
+void txtRow(const char* t, int x, int y, int w, int rowY, int rowH, FontId f, uint16_t fg, uint16_t bg) {
+    useFont(f);
+    const int fh = tft.fontHeight();
+    if (y > rowY) tft.fillRect(x, rowY, w, y - rowY, bg);
+    if (*t) txt(t, x, y, f, fg, bg, TL_DATUM, w);
+    else tft.fillRect(x, y, w, min(fh, rowY + rowH - y), bg);
+    if (y + fh < rowY + rowH) tft.fillRect(x, y + fh, w, rowY + rowH - y - fh, bg);
+}
+
+// Полоса прокрутки без мерцания: дорожка и ползунок рисуются встык, без стирания
+void drawScrollbar(int bx, int y0, int track, int bw, int thumbY, int thumb, uint16_t bg) {
+    (void)bg;
+    thumbY = constrain(thumbY, y0, y0 + track - thumb);
+    if (thumbY > y0) tft.fillRect(bx, y0, bw, thumbY - y0, C_LINE);
+    tft.fillRect(bx, thumbY, bw, thumb, C_ACCENT);
+    if (thumbY + thumb < y0 + track) tft.fillRect(bx, thumbY + thumb, bw, y0 + track - thumbY - thumb, C_LINE);
+}
+
 // =====================================================================
 //  Форматирование (русские разделители: "1 234,56")
 // =====================================================================
@@ -614,6 +666,7 @@ void drawNavDots() {
 }
 
 void drawChrome() {
+    drawCacheReset();             // экран стирается целиком — всё нарисуем заново
     tft.fillScreen(C_BG);
     drawNavDots();
 }
@@ -1034,8 +1087,11 @@ void drawOutdoorCard() {
     }
     txt(tb, x, CARD_Y + CARD_VAL, F_M, stale ? C_DIM : C_TEXT, C_CARD, TL_DATUM, 76);
 
-    tft.fillRect(x0 + 90, CARD_Y + 12, 52, 52, C_CARD);
-    drawWeatherIcon(x0 + 114, CARD_Y + 38, M.weatherS.has ? M.icon : W_UNKNOWN, stale, C_CARD);
+    uint8_t icon = M.weatherS.has ? M.icon : W_UNKNOWN;
+    if (!drawnAlready(x0 + 90, CARD_Y + 12, hashMix(icon, stale))) {
+        tft.fillRect(x0 + 90, CARD_Y + 12, 52, 52, C_CARD);
+        drawWeatherIcon(x0 + 114, CARD_Y + 38, M.weatherS.has ? M.icon : W_UNKNOWN, stale, C_CARD);
+    }
 
     const char* desc = !M.weatherS.has ? "нет данных" : (M.desc[0] ? M.desc : weatherText(M.icon));
     txt(desc, x, CARD_Y + CARD_L2, F_S, stale ? C_DIM : C_TEXT2, C_CARD, TL_DATUM, CARD_IN);
@@ -1168,6 +1224,8 @@ uint16_t netColor(NetLevel lv) {
 // Цвет шарика на главном экране: без связи с сервером итог неизвестен — серый
 constexpr int NET_BTN_X = W - 50, NET_BTN_Y = 8, NET_BTN_W = 44, NET_BTN_H = 36;   // касание: правый верхний угол 56x56
 void drawNetButton() {
+    uint16_t c = netColor(linkOk ? netSum.level : NL_UNKNOWN);
+    if (drawnAlready(NET_BTN_X, NET_BTN_Y, c)) return;      // цвет тот же — шарик не трогаем
     drawGlobe(NET_BTN_X + NET_BTN_W / 2, NET_BTN_Y + NET_BTN_H / 2, 12,
               netColor(linkOk ? netSum.level : NL_UNKNOWN), C_CARD);
 }
@@ -1425,16 +1483,26 @@ void drawScrollArea() {
     const int x = sa.x, y0 = sa.y0, y1 = sa.y1;
     int maxScroll = plMaxScroll();
     sa.scroll = constrain(sa.scroll, 0, maxScroll);
-    tft.fillRect(x, y0, sa.right - 3 - x, y1 - y0, sa.bg);
+    const int bx = sa.right - 9;
+    const int rowW = bx - 18 - x;            // строки — до колонки стрелок и полосы прокрутки
 
+    // Каждая строка рисуется вместе с фоном поверх старой — без предварительного стирания
     int y = y0, i = sa.scroll;
-    if (sa.center && maxScroll == 0) y += (y1 - y0 - plHeight()) / 2;
+    if (sa.center && maxScroll == 0) {
+        int top = y0 + (y1 - y0 - plHeight()) / 2;
+        if (top > y) tft.fillRect(x, y, rowW, top - y, sa.bg);
+        y = top;
+    }
     for (; i < plCount && y + plines[i].h <= y1; i++) {
-        if (plines[i].t[0]) txt(plines[i].t, x, y, plines[i].f, plines[i].c, sa.bg);
+        txtRow(plines[i].t, x, y, rowW, y, plines[i].h, plines[i].f, plines[i].c, sa.bg);
         y += plines[i].h;
     }
+    if (y < y1) tft.fillRect(x, y, rowW, y1 - y, sa.bg);
     bool up = sa.scroll > 0, down = i < plCount;
-    if (!up && !down) return;
+    if (!up && !down) {                      // всё влезло — колонку стрелок очистить
+        tft.fillRect(x + rowW, y0, sa.right - 3 - x - rowW, y1 - y0, sa.bg);
+        return;
+    }
 
     // полоса прокрутки и стрелки
     int total = 0, before = 0;
@@ -1442,11 +1510,10 @@ void drawScrollArea() {
         total += plines[k].h;
         if (k < sa.scroll) before += plines[k].h;
     }
-    const int bx = sa.right - 9, track = y1 - y0;
+    const int track = y1 - y0;
     int thumb = max(14, track * track / total);
     int ty = y0 + (track - thumb) * before / max(1, total - track);
-    tft.fillRoundRect(bx, y0, 3, track, 1, C_LINE);
-    tft.fillRoundRect(bx, min(ty, y1 - thumb), 3, thumb, 1, C_ACCENT);
+    drawScrollbar(bx, y0, track, 3, ty, thumb, sa.bg);
     txt("↑", bx - 4, y0, F_S, up ? C_ACCENT : C_LINE, sa.bg, TR_DATUM);
     txt("↓", bx - 4, y1 - 22, F_S, down ? C_ACCENT : C_LINE, sa.bg, TR_DATUM);
 }
@@ -1531,6 +1598,20 @@ void drawDaysGrid() {
             row++;
         }
     }
+}
+
+// Рамка выбранного дня: рисуется или стирается (цвет фона) отдельно от числа — без мигания
+void dayFrame(int d, uint16_t c) {
+    int col = firstCol(cal.year, cal.month) + d - 1;
+    int cx = CAL_X0 + (col % 7) * CAL_COLW + CAL_COLW / 2, y = CAL_GRID_Y + (col / 7) * CAL_ROWH;
+    tft.drawRoundRect(cx - 16, y - 1, 32, 34, 8, c);
+    tft.drawRoundRect(cx - 15, y, 30, 32, 7, c);
+}
+
+bool isToday(int y, int m, int d) {
+    int ty, tm_, td;
+    todayYMD(ty, tm_, td);
+    return y == ty && m == tm_ && d == td;
 }
 
 // ---------- сетка месяцев ----------
@@ -1677,7 +1758,9 @@ void drawCalcDialog() {
 
 // ---------- правая панель ----------
 // Подробности выбранной даты
-void drawDayDetails() {
+// partial = true — панель уже на экране (выбран другой день): перерисовываются только тексты,
+// каждый поверх старого вместе с фоном, кнопки и пиктограмма не трогаются — ничего не мигает
+void drawDayDetails(bool partial = false) {
     const int x = PNL_X + PNL_PAD;
     int ty, tm_, td;
     todayYMD(ty, tm_, td);
@@ -1686,8 +1769,11 @@ void drawDayDetails() {
     snprintf(dn, sizeof(dn), "%d", cal.sel);
     txt(dn, x, PNL_Y + 10, F_T, C_TEXT, C_CARD);
     int w = tft.textWidth(dn);
-    txt(monthsGen[cal.month - 1], x + w + 10, PNL_Y + 10, F_S, C_TEXT, C_CARD);
-    txt(dayNames[weekdayOf(cal.year, cal.month, cal.sel)], x + w + 10, PNL_Y + 30, F_S, C_TEXT2, C_CARD);
+    tft.fillRect(x + w, PNL_Y + 10, 10, 40, C_CARD);              // зазор после числа (было «30» — стало «1»)
+    const int padW = CALC_X - 6 - (x + w + 10);                    // до пиктограммы калькулятора
+    txt(monthsGen[cal.month - 1], x + w + 10, PNL_Y + 10, F_S, C_TEXT, C_CARD, TL_DATUM, padW);
+    txt(dayNames[weekdayOf(cal.year, cal.month, cal.sel)], x + w + 10, PNL_Y + 30, F_S, C_TEXT2, C_CARD,
+        TL_DATUM, padW);
 
     long diff = dayIndex(cal.year, cal.month, cal.sel) - dayIndex(ty, tm_, td);
     char rel[48];
@@ -1701,9 +1787,11 @@ void drawDayDetails() {
         snprintf(r2, sizeof(r2), "%d г. · %s", cal.year, rel);
         strlcpy(rel, r2, sizeof(rel));
     }
-    txt(rel, x, PNL_Y + 52, F_S, diff == 0 ? C_ACCENT : C_TEXT2, C_CARD);
-    drawCalcIcon();
-    tft.drawFastHLine(x, PNL_Y + 80, PNL_IN, C_LINE);
+    txt(rel, x, PNL_Y + 52, F_S, diff == 0 ? C_ACCENT : C_TEXT2, C_CARD, TL_DATUM, PNL_IN);
+    if (!partial) {
+        drawCalcIcon();
+        tft.drawFastHLine(x, PNL_Y + 80, PNL_IN, C_LINE);
+    }
 
     HolidayEntry e[4];
     int n = holidayEntries(cal.year, cal.month, cal.sel, e, 4);
@@ -1721,8 +1809,9 @@ void drawDayDetails() {
     sa.center = false;
     sa.y0 = PNL_HOL_Y;
     sa.y1 = PNL_FACTS_Y - 6;
+    sa.scroll = partial ? 0 : sa.scroll;
     drawScrollArea();
-    calButton(x, PNL_FACTS_Y, PNL_IN, PNL_BTN_H, "Факты дня  ›", C_BTN, C_ACCENT, F_S);
+    if (!partial) calButton(x, PNL_FACTS_Y, PNL_IN, PNL_BTN_H, "Факты дня  ›", C_BTN, C_ACCENT, F_S);
 }
 
 // Список праздников показываемого месяца (когда дата не выбрана): по строке на праздник
@@ -2016,43 +2105,55 @@ int dvMaxScroll() {
     return i;
 }
 
+constexpr int DV_ROW_W = DV_RIGHT - 9 - DV_X;   // ширина строки — до полосы прокрутки
+
+// Строка карточки дня целиком, включая фон: старый текст под ней заменяется сразу, без стирания
 void drawDvLine(const DvLine& l, int y) {
-    if (l.kind == DK_GAP || !l.len) return;
+    const int h = dvHeight(l.kind);
+    if (l.kind == DK_GAP || !l.len) {
+        tft.fillRect(DV_X, y, DV_ROW_W, h, C_BG);
+        return;
+    }
     char t[260];
     dvCopy(l, t, sizeof(t));
     switch (l.kind) {
-        case DK_HEAD:  txt(t, DV_X, y + 12, F_S, C_ACCENT, C_BG, TL_DATUM, 0, false); break;
-        case DK_NOTE:  txt(t, DV_X, y + 2, F_S, C_WARN, C_BG, TL_DATUM, 0, false); break;
-        case DK_TEXT2: txt(t, DV_X, y, F_M, C_TEXT2, C_BG, TL_DATUM, 0, false); break;
-        case DK_HOL:   txt(t, DV_X, y, F_M, C_HOLIDAY, C_BG, TL_DATUM, 0, false); break;
-        case DK_OBS:   txt(t, DV_X, y, F_M, C_OBS, C_BG, TL_DATUM, 0, false); break;
+        case DK_HEAD:  txtRow(t, DV_X, y + 12, DV_ROW_W, y, h, F_S, C_ACCENT, C_BG); break;
+        case DK_NOTE:  txtRow(t, DV_X, y + 2, DV_ROW_W, y, h, F_S, C_WARN, C_BG); break;
+        case DK_TEXT2: txtRow(t, DV_X, y, DV_ROW_W, y, h, F_M, C_TEXT2, C_BG); break;
+        case DK_HOL:   txtRow(t, DV_X, y, DV_ROW_W, y, h, F_M, C_HOLIDAY, C_BG); break;
+        case DK_OBS:   txtRow(t, DV_X, y, DV_ROW_W, y, h, F_M, C_OBS, C_BG); break;
         case DK_YEAR: {                                  // год — акцентом, остальное обычным
             char* dash = strstr(t, " — ");
             if (dash) {
                 *dash = '\0';
-                txt(t, DV_X, y, F_M, C_ACCENT, C_BG, TL_DATUM, 0, false);
+                useFont(F_M);
                 int w = tft.textWidth(t);
+                txtRow(t, DV_X, y, w, y, h, F_M, C_ACCENT, C_BG);
                 *dash = ' ';
-                txt(dash, DV_X + w, y, F_M, C_TEXT, C_BG, TL_DATUM, 0, false);
+                txtRow(dash, DV_X + w, y, DV_ROW_W - w, y, h, F_M, C_TEXT, C_BG);
                 break;
             }
             [[fallthrough]];
         }
-        default:       txt(t, DV_X, y, F_M, C_TEXT, C_BG, TL_DATUM, 0, false); break;
+        default:       txtRow(t, DV_X, y, DV_ROW_W, y, h, F_M, C_TEXT, C_BG); break;
     }
 }
 
 void drawDvText() {
     int maxScroll = dvMaxScroll();
     dv.scroll = constrain(dv.scroll, 0, maxScroll);
-    tft.fillRect(0, DV_Y0 - 4, W, DV_Y1 - DV_Y0 + 6, C_BG);   // всё окно текста, до самых кнопок
+    // Строки рисуются поверх старых вместе с фоном — окно заранее не стирается, листание без мигания
     int y = DV_Y0, i = dv.scroll;
     for (; i < dv.count && y + dvHeight(dv.lines[i].kind) <= DV_Y1; i++) {
         drawDvLine(dv.lines[i], y);
         y += dvHeight(dv.lines[i].kind);
     }
+    if (y < DV_Y1 + 2) tft.fillRect(DV_X, y, DV_ROW_W, DV_Y1 + 2 - y, C_BG);   // хвост окна
     bool up = dv.scroll > 0, down = i < dv.count;
-    if (!up && !down) return;
+    if (!up && !down) {                                   // всё влезло — полосу прокрутки убрать
+        tft.fillRect(DV_RIGHT - 5, DV_Y0, 4, DV_Y1 - DV_Y0, C_BG);
+        return;
+    }
     int total = 0, before = 0;
     for (int k = 0; k < dv.count; k++) {
         total += dvHeight(dv.lines[k].kind);
@@ -2061,20 +2162,25 @@ void drawDvText() {
     const int bx = DV_RIGHT - 5, track = DV_Y1 - DV_Y0;
     int thumb = max(18, track * track / max(1, total));
     int ty = DV_Y0 + (track - thumb) * before / max(1, total - track);
-    tft.fillRoundRect(bx, DV_Y0, 4, track, 2, C_LINE);
-    tft.fillRoundRect(bx, min(ty, DV_Y1 - thumb), 4, thumb, 2, C_ACCENT);
+    drawScrollbar(bx, DV_Y0, track, 4, ty, thumb, C_BG);
 }
 
-void drawDvHeader() {
-    tft.fillRect(0, 0, W, DV_Y0 - 4, C_BG);
+// Шапка: каждый кусок рисуется поверх старого вместе с фоном (без стирания) — при смене
+// дня кнопками ◀ ▶ шапка не мигает. loading — справа «загрузка…» вместо «Википедия».
+constexpr int DV_SRC_W = 110;         // место справа под «Википедия» / «загрузка…»
+
+void drawDvHeader(bool loading = false) {
     char dn[32];
     snprintf(dn, sizeof(dn), "%d %s", cal.sel, monthsGen[cal.month - 1]);
     txt(dn, DV_X, 10, F_T, C_TEXT);
     int w = tft.textWidth(dn);
+    tft.fillRect(DV_X + w, 10, 14, 40, C_BG);
     char sub[40];
     snprintf(sub, sizeof(sub), "%s, %d", dayNames[weekdayOf(cal.year, cal.month, cal.sel)], cal.year);
-    txt(sub, DV_X + w + 14, 22, F_S, C_TEXT2);
-    if (dv.loaded) txt("Википедия", W - 16, 22, F_S, C_DIM, C_BG, TR_DATUM);
+    const int sx = DV_X + w + 14;
+    txt(sub, sx, 22, F_S, C_TEXT2, C_BG, TL_DATUM, W - 16 - DV_SRC_W - sx);
+    txt(loading ? "загрузка…" : (dv.loaded ? "Википедия" : ""), W - 16, 22, F_S, loading ? C_TEXT2 : C_DIM,
+        C_BG, TR_DATUM, DV_SRC_W);
     tft.drawFastHLine(DV_X, DV_Y0 - 6, W - 2 * DV_X, C_LINE);
 }
 
@@ -2106,14 +2212,24 @@ struct DvSwipe {
 constexpr int DV_DRAG_START = 10;     // px — с какого сдвига касание считается свайпом
 constexpr unsigned long DV_RELEASE_MS = 90;   // столько без касания — палец убран
 
-void dvLoad() {                       // собрать текст выбранного дня и показать
-    tft.fillScreen(C_BG);
+// Собрать текст выбранного дня и показать. first — карточка только открывается (экран
+// пустой); иначе (◀ ▶) старый текст остаётся до прихода нового и заменяется построчно.
+void dvLoad(bool first = false) {
     dv.loaded = false;
-    drawDvHeader();
-    txt("Загружаю…", CX, (DV_Y0 + DV_Y1) / 2 - 12, F_M, C_TEXT2, C_BG, TC_DATUM);
-    drawDvButtons();
+    if (first) {
+        tft.fillScreen(C_BG);
+        drawDvHeader(true);
+        txt("Загружаю…", CX, (DV_Y0 + DV_Y1) / 2 - 12, F_M, C_TEXT2, C_BG, TC_DATUM);
+        drawDvButtons();
+    } else {
+        drawDvHeader(true);
+    }
     dvBuild();
-    drawDayView();
+    if (first) {
+        tft.fillRect(0, DV_Y0 - 4, W, DV_Y1 - DV_Y0 + 6, C_BG);   // убрать «Загружаю…»
+    }
+    drawDvHeader();
+    drawDvText();
 }
 
 void openDayView() {
@@ -2131,7 +2247,7 @@ void openDayView() {
     dsw = DvSwipe();
     dsw.down = dsw.ignore = true;     // палец ещё на кнопке «Факты дня» — дождаться отпускания
     dsw.lastSeen = millis();
-    dvLoad();
+    dvLoad(true);
 }
 
 void freeDayView() {
@@ -2329,9 +2445,14 @@ void calendarTouch(int x, int y) {
         int col = (x - CAL_X0) / CAL_COLW, row = (y - CAL_GRID_Y) / CAL_ROWH;
         int d = row * 7 + col - firstCol(cal.year, cal.month) + 1;
         if (row < 6 && d >= 1 && d <= getDaysInMonth(cal.month - 1, cal.year) && d != cal.sel) {
+            int old = cal.sel;
             cal.sel = d;
             sa.scroll = 0;
-            drawCurrent(true);
+            if (!old) return drawCurrent(true);           // панель была со списком месяца — целиком
+            // Только рамка и тексты панели: сетка и кнопки остаются на месте
+            if (!isToday(cal.year, cal.month, old)) dayFrame(old, C_BG);
+            if (!isToday(cal.year, cal.month, d)) dayFrame(d, C_ACCENT);
+            drawDayDetails(true);
         }
     }
 }
@@ -2343,6 +2464,7 @@ void calendarTouch(int x, int y) {
 // Так соседние строки не затираются фоном ячейки шрифта.
 void txtOn(const char* s, int x, int y, int w, int h, FontId f, uint16_t fg, uint16_t bg = C_CARD,
            uint8_t datum = TL_DATUM) {
+    if (drawnAlready(x, y, hashMix(hashMix(hashStr(s), fg), (bg << 8) ^ f))) return;   // не изменилось
     int cx = datum == TR_DATUM ? x - w : x;
     tft.fillRect(cx, y, w, h, bg);
     txt(s, x, y, f, fg, bg, datum, 0, false);
@@ -2351,6 +2473,7 @@ void txtOn(const char* s, int x, int y, int w, int h, FontId f, uint16_t fg, uin
 // "Пилюля": скруглённая плашка с текстом и, если arrow != 0, треугольником ▲/▼ слева.
 // x — правый край (по умолчанию) или левый (left = true); clearW — сколько места очистить.
 void pill(int x, int y, const char* t, uint16_t fg, uint16_t bg, int clearW, int arrow = 0, bool left = false) {
+    if (drawnAlready(x, y, hashMix(hashMix(hashMix(hashStr(t), fg), bg), arrow + 2))) return;
     tft.fillRect(left ? x : x - clearW, y, clearW, 24, C_CARD);
     if (!*t) return;
     useFont(F_S);
@@ -2522,6 +2645,7 @@ void incPill(int xr, int y, long inc, bool has, bool dim, int clearW) {
 
 // Плашка "день 1 326" в шапке экрана потерь
 void drawDayBadge(bool has, long day, bool dim) {
+    if (drawnAlready(W - 200, 8, hashMix(hashMix(has, day), dim))) return;
     tft.fillRect(W - 200, 8, 192, 38, C_BG);
     if (!has) return;
     char num[16];
@@ -2653,8 +2777,9 @@ void buildQuoteLines(FontId f, uint8_t lh) {
     }
 }
 
+// Текст цитаты: строки и подпись рисуются поверх прежних вместе с фоном — при листании
+// цитат карточка не мигает (сама карточка рисуется один раз в drawQuotes)
 void drawQuoteBody() {
-    tft.fillRoundRect(Q_CARD_X, Q_CARD_Y, Q_CARD_W, Q_CARD_H, 12, C_CARD);
     sa.x = Q_TEXT_X;
     sa.right = Q_CARD_X + Q_CARD_W - 4;
     sa.y0 = Q_TEXT_Y0;
@@ -2674,11 +2799,9 @@ void drawQuoteBody() {
     }
     drawScrollArea();
 
-    if (!qs.err[0] && qs.count && qs.author[0]) {
-        char a[100];
-        snprintf(a, sizeof(a), "— %s", qs.author);
-        txt(a, Q_CARD_X + Q_CARD_W - 18, Q_CARD_Y + Q_CARD_H - 30, F_S, C_TEXT2, C_CARD, TR_DATUM);
-    }
+    char a[100] = "";
+    if (!qs.err[0] && qs.count && qs.author[0]) snprintf(a, sizeof(a), "— %s", qs.author);
+    txt(a, Q_CARD_X + Q_CARD_W - 18, Q_CARD_Y + Q_CARD_H - 30, F_S, C_TEXT2, C_CARD, TR_DATUM, Q_CARD_W - 36);
     char cnt[24] = "";
     if (qs.count && !qs.err[0]) snprintf(cnt, sizeof(cnt), "%d / %d", qs.i + 1, qs.count);
     txt(cnt, W - 16, 18, F_S, C_TEXT2, C_BG, TR_DATUM, 110);
@@ -2688,6 +2811,7 @@ void drawQuotes() {
     tft.fillScreen(C_BG);
     drawQuoteIcon(16, 12, C_ACCENT, C_BG);
     txt("Цитаты", 54, 8, F_T, C_TEXT);
+    tft.fillRoundRect(Q_CARD_X, Q_CARD_Y, Q_CARD_W, Q_CARD_H, 12, C_CARD);
     drawQuoteBody();
     calButton(16, Q_BTN_Y, 64, Q_BTN_H, "◀", C_BTN, C_TEXT, F_S);
     calButton(88, Q_BTN_Y, 150, Q_BTN_H, "Случайная", C_BTN, C_TEXT, F_S);
@@ -2843,8 +2967,12 @@ void drawNetHeader() {
 }
 
 void drawNetBody() {
-    tft.fillRoundRect(N_CARD_X, N_CARD_Y, N_CARD_W, N_CARD_H, 12, C_CARD);
-    if (nw.err[0] || nw.count == 0) {
+    // Карточка стирается, только если меняется её раскладка (число строк, ошибка/список);
+    // иначе после «Проверить» строки обновляются поверх старых — без мигания
+    const bool list = !(nw.err[0] || nw.count == 0);
+    if (!drawnAlready(N_CARD_X, N_CARD_Y, hashMix(list, list ? nw.count : 0)) || !list)
+        tft.fillRoundRect(N_CARD_X, N_CARD_Y, N_CARD_W, N_CARD_H, 12, C_CARD);
+    if (!list) {
         const char* msg = nw.err[0] ? nw.err : "Проверок ещё не было — нажмите «Проверить».";
         sa.x = N_CARD_X + 18;
         sa.right = N_CARD_X + N_CARD_W - 4;
@@ -2872,18 +3000,22 @@ void drawNetBody() {
         if (k.ok && k.ms >= 0) snprintf(right, sizeof(right), "%d мс", k.ms);
         else if (k.ok) strlcpy(right, "есть", sizeof(right));
         else strlcpy(right, k.err[0] ? k.err : "нет ответа", sizeof(right));
-        txt(right, N_CARD_X + N_CARD_W - 16, cy - th / 2, F_S, k.ok ? C_TEXT2 : C_BAD, C_CARD, TR_DATUM);
+        const int rightX = N_CARD_X + N_CARD_W - 16;
+        useFont(F_S);
         int rw = tft.textWidth(right);
+        int maxW = N_CARD_W - 16 - rw - 16 - 40;
+        // правое значение с запасом слева, чтобы стереть прежнее, более длинное
+        txt(right, rightX, cy - th / 2, F_S, k.ok ? C_TEXT2 : C_BAD, C_CARD, TR_DATUM,
+            rightX - (N_CARD_X + 40) - maxW);
         // название обрезаем, чтобы не наехало на значение справа
         char nm[64];
         strlcpy(nm, k.name, sizeof(nm));
-        int maxW = N_CARD_W - 16 - rw - 16 - 40;
         while (nm[0] && tft.textWidth(nm) > maxW) {
             int l = strlen(nm) - 1;
             while (l > 0 && (nm[l] & 0xC0) == 0x80) l--;   // не резать UTF-8 посередине символа
             nm[l] = '\0';
         }
-        txt(nm, N_CARD_X + 40, cy - th / 2, F_S, C_TEXT, C_CARD);
+        txt(nm, N_CARD_X + 40, cy - th / 2, F_S, C_TEXT, C_CARD, TL_DATUM, maxW);
     }
 }
 
@@ -5226,15 +5358,27 @@ void drawChartCard(int cx, int cy, int cw, int ch, const ChartStyle& st, const i
 
 void drawGraph(bool full) {
     static unsigned long lastDraw = 0;
+    static uint32_t shownHash = 0;
     bool due = hist24.ok && millis() - hist24.fetchedAt > HISTORY_REFRESH_MS;
     if (!full && !due) return;
     if (full || due) fetchHistory();
     lastDraw = millis();
     (void)lastDraw;
 
-    drawChrome();
-    txt("За сутки", 20, 6, F_T, C_TEXT);
-    txt("каждые 10 минут", W - 20, 16, F_S, C_TEXT2, C_BG, TR_DATUM);
+    // Плановое обновление: если данные и текущие показания те же — экран не трогаем,
+    // если изменились — перерисовываются только карточки, без стирания всего экрана
+    uint32_t h = hashMix(hist24.end, hist24.ok);
+    for (int i = 0; i < HIST_POINTS; i++) h = hashMix(hashMix(h, (uint16_t)hist24.t[i]), (uint16_t)hist24.p[i]);
+    h = hashMix(h, indoorFresh() ? (int32_t)lroundf(indoor.t * 10) : -9999);
+    h = hashMix(h, baro.present && baro.ok ? (int32_t)lroundf(baro.hpa * 0.750062f) : -9999);
+    if (!full && h == shownHash) return;
+    shownHash = h;
+
+    if (full) {
+        drawChrome();
+        txt("За сутки", 20, 6, F_T, C_TEXT);
+        txt("каждые 10 минут", W - 20, 16, F_S, C_TEXT2, C_BG, TR_DATUM);
+    }
 
     char live[24], num[16];
     const ChartStyle temp = {"Температура", "дома", "°", RGB(255, 140, 80), 20, 10};
@@ -5520,7 +5664,13 @@ void drawPlanets(bool full) {
     }
 }
 
+uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
+
 void drawCurrent(bool full) {
+    if (full) {
+        drawCacheReset();         // экран будет нарисован заново — кэш элементов недействителен
+        fullDraws++;
+    }
     time_t now = time(nullptr);
     struct tm* t = localtime(&now);
     if (qs.open) {
@@ -5885,10 +6035,11 @@ void loop() {
         }
     } else if (tft.getTouch(&tx, &ty) && millis() - lastTouch > TOUCH_DEBOUNCE_MS) {
         lastTouch = lastInteraction = millis();
-        if (countdownShown) {                 // отсчёт отменён касанием — убрать значок
-            countdownShown = false;
-            drawCurrent(true);
-        }
+        // Отсчёт отменён касанием: значок уберёт перерисовка экрана. Если касание само
+        // перерисует экран (сменит его), второй раз не рисуем — иначе двойное мигание.
+        const bool cdCancel = countdownShown;
+        const uint32_t drawsBefore = fullDraws;
+        countdownShown = false;
         if (qs.open) {
             quotesTouch(tx, ty);
         } else if (nw.open) {
@@ -5916,6 +6067,7 @@ void loop() {
             current = (Screen)((current + dir + S_COUNT) % S_COUNT);
             drawCurrent(true);
         }
+        if (cdCancel && fullDraws == drawsBefore) drawCurrent(true);   // убрать значок отсчёта
     }
 
     // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
