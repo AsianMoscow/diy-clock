@@ -16,3 +16,8 @@
 
 // Необязательно: перезагрузка роутера с часов. Тот же токен — REBOOT_TOKEN в server.conf.
 // #define REBOOT_TOKEN "k7Qx2mP9vLr4Tz8w"
+
+// Необязательно: аварийный режим (точка Wi-Fi часов, когда домашней сети нет — см. include/rescue.h).
+// Без этих строк сеть DIY-Clock-SOS, пароль «sos-xxxx» показывается на экране часов.
+// #define RESCUE_AP_SSID "DIY-Clock-SOS"
+// #define RESCUE_AP_PASS "свой-пароль-8+"

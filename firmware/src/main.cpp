@@ -2,6 +2,9 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266HTTPClient.h>
 #include <ArduinoOTA.h>
+#include <ESP8266WebServer.h>      // аварийный режим (include/rescue.h)
+#include <ESP8266HTTPUpdateServer.h>
+#include <DNSServer.h>
 #include <ArduinoJson.h>
 #include <SPI.h>
 #include <TFT_eSPI.h>
@@ -14,6 +17,7 @@
 #include <EEPROM.h>
 
 #include "config.h"
+#include "netcfg.h"   // Wi-Fi и сервер: из secrets.h или сохранённые аварийным режимом
 #include "fonts/font_s.h"
 #include "fonts/font_m.h"
 #include "fonts/font_t.h"
@@ -97,10 +101,14 @@ uint32_t dataVersion = 0;
 bool otaStarted = false;
 bool otaActive = false;       // идёт прошивка по Wi-Fi — ничего лишнего не делаем
 
+bool rescueOn();          // аварийный режим (rescue.h)
+void rescueService();
+
 // Обслуживание фоном: OTA и стек Wi-Fi. Вызывается везде, где код чего-то ждёт, —
 // вместо delay(), чтобы прошивка по Wi-Fi начиналась с первого раза.
 void service() {
     if (otaStarted) ArduinoOTA.handle();
+    rescueService();          // страница аварийного режима отвечает и во время ожиданий
     yield();
 }
 
@@ -1109,7 +1117,8 @@ void drawOutdoorCard() {
 
 void drawStatusBar() {
     char buf[96] = "";
-    if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
+    if (rescueOn()) snprintf(buf, sizeof(buf), "SOS: сеть %s · 192.168.4.1", RESCUE_AP_SSID);
+    else if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
     else if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
 #if HOLIDAY_DEBUG
     // отладка: справа от кнопки DEBUG — номер и что сейчас показано
@@ -1172,7 +1181,7 @@ void drawQuoteIcon(int x, int y, uint16_t c, uint16_t bg) {
 constexpr int QUOTE_ICON_X = 10, QUOTE_ICON_Y = 10;   // касание в углу 56x56 открывает цитаты
 
 // ---------- Тема оформления: выбор, хранение в EEPROM ----------
-constexpr int EE_SIZE = 128, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1;
+constexpr int EE_SIZE = 320, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1;
 constexpr uint8_t EE_MAGIC = 0xC7;
 
 void clockLayout();
@@ -3236,6 +3245,25 @@ int wrapChars(const char* s, int maxW, char out[][128], int maxLines, FontId f) 
     return n;
 }
 
+// QR-код в белом квадрате box x box. false — текст не влез (QR не нарисован)
+bool drawQrBox(const char* text, int x0, int y0, int box) {
+    uint8_t ver = qrVersionFor(strlen(text));
+    if (!ver) return false;
+    QRCode qr;
+    static uint8_t buf[420];                 // хватает до версии 10 (qrcode_getBufferSize(10) = 407)
+    qrcode_initText(&qr, buf, ver, ECC_MEDIUM, text);
+    const int quiet = 2;                     // белая рамка, модулей
+    int scale = box / (qr.size + 2 * quiet);
+    int side = scale * (qr.size + 2 * quiet);
+    int ox = x0 + (box - side) / 2, oy = y0 + (box - side) / 2;
+    tft.fillRoundRect(x0, y0, box, box, 10, 0xFFFF);   // всегда чёрным по белому
+    for (int y = 0; y < qr.size; y++)
+        for (int x = 0; x < qr.size; x++)
+            if (qrcode_getModule(&qr, x, y))
+                tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, 0x0000);
+    return true;
+}
+
 constexpr int QR_BOX = 228;                      // белый квадрат с кодом, px
 constexpr int QR_X = 16, QR_Y = 30;
 
@@ -3243,26 +3271,12 @@ void drawWifiQr() {
     tft.fillScreen(C_BG);
     char text[240];
     buildWifiQrText(text, sizeof(text));
-    uint8_t ver = qrVersionFor(strlen(text));
 
     const int tx = QR_X + QR_BOX + 20;           // текст справа от кода
     txt("Wi-Fi", tx, 30, F_T, C_TEXT);
-    if (!ver) {
+    if (!drawQrBox(text, QR_X, QR_Y, QR_BOX)) {
         txt("Слишком длинное имя", tx, 76, F_S, C_WARN);
         txt("или пароль сети", tx, 100, F_S, C_WARN);
-    } else {
-        QRCode qr;
-        static uint8_t buf[420];                 // хватает до версии 10 (qrcode_getBufferSize(10) = 407)
-        qrcode_initText(&qr, buf, ver, ECC_MEDIUM, text);
-        const int quiet = 2;                     // белая рамка, модулей
-        int scale = QR_BOX / (qr.size + 2 * quiet);
-        int side = scale * (qr.size + 2 * quiet);
-        int ox = QR_X + (QR_BOX - side) / 2, oy = QR_Y + (QR_BOX - side) / 2;
-        tft.fillRoundRect(QR_X, QR_Y, QR_BOX, QR_BOX, 10, 0xFFFF);   // всегда чёрным по белому
-        for (int y = 0; y < qr.size; y++)
-            for (int x = 0; x < qr.size; x++)
-                if (qrcode_getModule(&qr, x, y))
-                    tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, 0x0000);
     }
 
     // имя сети и пароль — переносим, если длинные
@@ -3848,6 +3862,8 @@ void netTouch(int x, int y) {
     netRecheck();
 }
 
+#include "rescue.h"      // аварийный режим: своя точка Wi-Fi, время с телефона, смена сети
+
 // =====================================================================
 //  Настройки: тема оформления, состояние микроконтроллера, его перезагрузка.
 //  Открываются шестерёнкой в правом нижнем углу главного экрана.
@@ -3861,6 +3877,8 @@ struct SetWin {
 constexpr int ST_SW_Y = 70, ST_SW_W = 52, ST_SW_H = 42, ST_SW_GAP = 4;    // образцы тем
 constexpr int ST_INFO_Y = 124, ST_INFO_H = 26, ST_COL_W = 216;            // таблица состояния
 constexpr int ST_CLOSE_X = 318;
+constexpr int ST_RB_W = 160;                                              // «Перезагрузить»
+constexpr int ST_SOS_X = 16 + ST_RB_W + 8;                                // «Режим SOS» — до «Закрыть»
 
 void drawThemeSwatch(int i) {
     const Theme& t = THEMES[i];
@@ -3908,7 +3926,8 @@ void drawSettingsInfo() {
 }
 
 void drawSettingsButtons() {
-    calButton(16, N_BTN_Y, ST_CLOSE_X - 8 - 16, N_BTN_H, "Перезагрузить часы", C_BTN, C_BAD, F_S);
+    calButton(16, N_BTN_Y, ST_RB_W, N_BTN_H, "Перезагрузить", C_BTN, C_BAD, F_S);
+    calButton(ST_SOS_X, N_BTN_Y, ST_CLOSE_X - 8 - ST_SOS_X, N_BTN_H, "Режим SOS", C_BTN, C_WARN, F_S);
     calButton(ST_CLOSE_X, N_BTN_Y, W - 16 - ST_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
@@ -3966,6 +3985,13 @@ void settingsTouch(int x, int y) {
     }
     if (y < N_BTN_Y - 6) return;
     if (x >= ST_CLOSE_X) return closeSettings();
+    if (x >= ST_SOS_X - 4) {                  // аварийный режим вручную: точка доступа и окно с QR
+        rescueStart(true, "Включён вручную");
+        st.open = false;
+        rs.open = true;
+        drawCurrent(true);
+        return;
+    }
     st.confirm = true;
     drawConfirmDialog("Перезагрузить часы?", "Экран погаснет", "на несколько секунд.");
 }
@@ -6432,6 +6458,10 @@ void drawCurrent(bool full) {
     if (current != S_LOSSES) lossUnlocked = false;   // ушли с потерь — снова под блюр
     time_t now = time(nullptr);
     struct tm* t = localtime(&now);
+    if (rs.open) {
+        drawRescue(full);
+        return;
+    }
     if (qs.open) {
         if (full) drawQuotes();
         return;
@@ -6690,6 +6720,8 @@ void setup() {
     tft.setRotation(1);
     tft.setTouch(touchCal);
     loadTheme();          // тема из EEPROM (внутри и clockLayout)
+    loadNetCfg();         // сеть и сервер: сохранённые аварийным режимом или из secrets.h
+    if (rtcTimeRestore()) Serial.println("Время восстановлено из RTC-памяти");
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
     logoBegin();
     baroBegin();
@@ -6708,6 +6740,15 @@ void setup() {
     configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK);
     logoStage(1, WiFi.status() == WL_CONNECTED ? "Синхронизация времени…" : "Нет Wi-Fi, ждём время…");
     waitWhile([] { return !timeValid(); }, 15000UL);
+
+    // Нет сети или времени — аварийный режим: своя точка Wi-Fi, время и новая сеть с телефона
+    if (WiFi.status() != WL_CONNECTED) {
+        char why[48];
+        snprintf(why, sizeof(why), "Нет Wi-Fi «%.24s»", netCfg.ssid);
+        rescueStart(false, why);
+    } else if (!timeValid()) {
+        rescueStart(false, "Нет точного времени");
+    }
 
     logoStage(2, "Загружаю данные…");
     readIndoor();
@@ -6848,12 +6889,16 @@ void loop() {
     static unsigned long lastDht = 0;
     static unsigned long lastBaro = 0;
 
-    if (!otaStarted && WiFi.status() == WL_CONNECTED) {
+    if (!otaStarted && (WiFi.status() == WL_CONNECTED || rs.on)) {   // в аварийном — по 192.168.4.1
         setupOTA();
         otaStarted = true;
     }
     service();
     if (otaActive) return;
+
+    // Аварийный режим: включился/выключился — перерисовать (подвал главного экрана или окно SOS)
+    if (rescueTick() && timeValid() && !logo.shown &&
+        (rs.open || !(pop || qs.open || nw.open || st.open || calOpen || dv.open))) drawCurrent(true);
 
     // Сеть — не больше одного запроса за проход loop(), между ними успевает OTA.
     bool netDone = false;
@@ -6887,8 +6932,24 @@ void loop() {
         readBaro();
     }
 
-    // Пока нет времени — логотип с анимацией
+    // Пока нет времени — логотип с анимацией, а в аварийном режиме — окно SOS:
+    // время берётся с телефона через страницу часов
     if (!timeValid()) {
+        if (rs.on) {
+            static unsigned long lastSosTouch = 0;
+            if (logo.shown || !rs.open) {
+                logo.shown = false;
+                rs.open = true;
+                drawRescue(true);
+            }
+            uint16_t sx = 0, sy = 0;
+            if (tft.getTouch(&sx, &sy) && millis() - lastSosTouch > TOUCH_DEBOUNCE_MS) {
+                lastSosTouch = millis();
+                rescueTouch(sx, sy);
+            }
+            drawRescue(false);
+            return;
+        }
         if (!logo.shown) {
             logoBegin();
             logoStage(1, "Синхронизация времени…");
@@ -6915,7 +6976,7 @@ void loop() {
                 if (dv.open) drawDvButtons();
             }
         }
-    } else if (!(pop || qs.open || nw.open || st.open || calOpen)) {   // главные экраны: свайпы
+    } else if (!(rs.open || pop || qs.open || nw.open || st.open || calOpen)) {   // главные экраны: свайпы
         int ev = mainTouchPoll();
         if (ev) {
             lastTouch = lastInteraction = millis();
@@ -6931,7 +6992,9 @@ void loop() {
         const bool cdCancel = countdownShown;
         const uint32_t drawsBefore = fullDraws;
         countdownShown = false;
-        if (pop) {
+        if (rs.open) {
+            rescueTouch(tx, ty);
+        } else if (pop) {
             closePopup();
         } else if (qs.open) {
             quotesTouch(tx, ty);
@@ -6947,10 +7010,11 @@ void loop() {
 
     // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
     // обратный отсчёт в правом нижнем углу. Пока идёт тест скорости или проверка — не уходим.
-    bool away = pop || qs.open || nw.open || st.open || calOpen || current != homeScreen();
+    bool away = rs.open || pop || qs.open || nw.open || st.open || calOpen || current != homeScreen();
     if (away && (sp.running || ookla.running || nw.busy || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
     unsigned long idleFor = millis() - lastInteraction;
-    const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
+    const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS
+                                  : rs.open ? RESCUE_IDLE_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
     if (away && idleFor <= idleLimit && idleFor + COUNTDOWN_MS > idleLimit) {
         static unsigned long lastCd = 0;
         if (!countdownShown || millis() - lastCd >= 100) {
@@ -6961,7 +7025,8 @@ void loop() {
     }
     if (away && idleFor > idleLimit) {
         countdownShown = false;
-        if (pop) closePopup();
+        if (rs.open) rescueHide();
+        else if (pop) closePopup();
         else if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
         else if (st.open) closeSettings();
