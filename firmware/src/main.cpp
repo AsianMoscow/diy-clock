@@ -2,6 +2,7 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266HTTPClient.h>
 #include <ArduinoOTA.h>
+#include <LittleFS.h>          // факты дня во флеше (data/facts, pio run -t uploadfs)
 #include <ESP8266WebServer.h>      // аварийный режим (include/rescue.h)
 #include <ESP8266HTTPUpdateServer.h>
 #include <DNSServer.h>
@@ -1504,19 +1505,25 @@ int wrapText(const char* s, int maxW, char out[][128], int maxLines, FontId f = 
 }
 
 // Праздники даты; одинаковые у обеих стран сливаются в одну запись
-struct HolidayEntry { const Holiday* h; uint8_t countries; };
+// Таблица праздников во флеше: в записи — номер, а тексты берутся holidayName()/holidayAbout()
+struct HolidayEntry { uint16_t idx; uint8_t kind; uint8_t countries; };
+constexpr int HOL_MAX = 6;                     // праздников на одну дату, не больше
 
 int holidayEntries(int y, int m, int d, HolidayEntry* out, int max) {
-    const Holiday* hs[6];
-    int n = holidaysOn(y, m, d, hs, 6), k = 0;
-    bool used[6] = {};
+    uint16_t hs[10];
+    int n = holidaysOn(y, m, d, hs, 10), k = 0;
+    bool used[10] = {};
+    char nm[HD_NAME_N], ab[HD_ABOUT_N];
     for (int i = 0; i < n && k < max; i++) {
         if (used[i]) continue;
-        out[k] = {hs[i], hs[i]->country};
+        const HolidayRule ri = holidayRule(hs[i]);
+        out[k] = {hs[i], ri.kind, ri.country};
+        holidayName(hs[i], nm, sizeof(nm));
+        holidayAbout(hs[i], ab, sizeof(ab));
         for (int j = i + 1; j < n; j++) {
-            if (!used[j] && hs[i]->kind == hs[j]->kind && !strcmp(hs[i]->name, hs[j]->name) &&
-                !strcmp(hs[i]->about, hs[j]->about)) {
-                out[k].countries |= hs[j]->country;
+            if (used[j] || holidayRule(hs[j]).kind != ri.kind) continue;
+            if (!strcmp_P(nm, HOLIDAYS[hs[j]].name) && !strcmp_P(ab, HOLIDAYS[hs[j]].about)) {
+                out[k].countries |= holidayRule(hs[j]).country;
                 used[j] = true;
             }
         }
@@ -1878,15 +1885,18 @@ void drawDayDetails(bool partial = false) {
         tft.drawFastHLine(x, PNL_Y + 80, PNL_IN, C_LINE);
     }
 
-    HolidayEntry e[4];
-    int n = holidayEntries(cal.year, cal.month, cal.sel, e, 4);
+    HolidayEntry e[HOL_MAX];
+    int n = holidayEntries(cal.year, cal.month, cal.sel, e, HOL_MAX);
     plCount = 0;
     if (!n) plAdd("Праздников нет", C_DIM);
     for (int i = 0; i < n; i++) {
+        char t[HD_ABOUT_N];
         if (i) plAdd("", C_CARD, 10);                       // отступ между праздниками
-        plAdd(countryName(e[i].countries), e[i].h->kind == HK_PUBLIC ? C_HOLIDAY : C_OBS);
-        plWrap(e[i].h->name, C_TEXT);
-        plWrap(e[i].h->about, C_TEXT2);
+        plAdd(countryName(e[i].countries), e[i].kind == HK_PUBLIC ? C_HOLIDAY : C_OBS);
+        holidayName(e[i].idx, t, sizeof(t));
+        plWrap(t, C_TEXT);
+        holidayAbout(e[i].idx, t, sizeof(t));
+        plWrap(t, C_TEXT2);
     }
     sa.x = PNL_X + PNL_PAD;
     sa.right = PNL_X + PNL_W;
@@ -1911,15 +1921,17 @@ void drawMonthHolidays() {
     plCount = 0;
     int days = getDaysInMonth(cal.month - 1, cal.year);
     for (int d = 1; d <= days; d++) {
-        HolidayEntry e[4];
-        int n = holidayEntries(cal.year, cal.month, d, e, 4);
+        HolidayEntry e[HOL_MAX];
+        int n = holidayEntries(cal.year, cal.month, d, e, HOL_MAX);
         for (int i = 0; i < n; i++) {
             if (plCount) plAdd("", C_CARD, 8);
             char head[64];
             snprintf(head, sizeof(head), "%d %s · %s", d, monthsShort[cal.month - 1],
                      e[i].countries == (HC_RU | HC_UA) ? "РФ и Украина" : countryName(e[i].countries));
-            plAdd(head, e[i].h->kind == HK_PUBLIC ? C_HOLIDAY : C_OBS);
-            plWrap(e[i].h->name, C_TEXT);
+            plAdd(head, e[i].kind == HK_PUBLIC ? C_HOLIDAY : C_OBS);
+            char nm[HD_NAME_N];
+            holidayName(e[i].idx, nm, sizeof(nm));
+            plWrap(nm, C_TEXT);
         }
     }
     if (!plCount) plAdd("в этом месяце нет", C_DIM);
@@ -2013,8 +2025,8 @@ struct DayView {
     DvLine* lines = nullptr;
     int count = 0;
     int scroll = 0;                   // первая видимая строка
-    bool loaded = false;              // факты с сервера получены
-    char err[48] = "";
+    bool loaded = false;              // факты получены (из памяти часов или с сервера)
+    char err[96] = "";
 } dv;
 
 uint8_t dvHeight(uint8_t k) {
@@ -2091,10 +2103,54 @@ bool dvIsYearItem(const char* p, const char* end) {   // «1961 — …»
     return q > p && q - p <= 4 && end - q > 4 && !strncmp(q, " — ", 5);
 }
 
-// Факты дня с сервера: текст «# Раздел» / пункты — прямо в буфер
-bool dvFetch(int m, int d) {
+// Факты дня хранятся в самих часах — во флеше, в файловой системе LittleFS:
+// /facts/MM.txt — месяц целиком. Первая строка — оглавление «IDX смещение,длина …» на 31 день,
+// дальше тексты дней в том же виде, что отдавал сервер: «# Раздел», затем пункты по строке.
+// Файлы готовит tools/build_facts.py из русской Википедии, в часы — pio run -t uploadfs.
+// Нет файла — по-старому спрашиваем сервер (/api/v1/day).
+int dvReadLocal(int m, int d) {
+    static bool cfgDone = false;
+    if (!cfgDone) {                       // файлов нет — не форматировать флеш, просто «нет»
+        LittleFSConfig cfg;
+        cfg.setAutoFormat(false);
+        LittleFS.setConfig(cfg);
+        cfgDone = true;
+    }
+    if (!LittleFS.begin()) return -1;
+    char path[20];
+    snprintf(path, sizeof(path), "/facts/%02d.txt", m);
+    File f = LittleFS.open(path, "r");
+    int got = -1;
+    if (f) {
+        char idx[460];                                         // 4 + 31 × 14 + перевод строки
+        int n = f.readBytesUntil('\n', idx, sizeof(idx) - 1);
+        idx[n] = '\0';
+        if (!strncmp(idx, "IDX ", 4)) {
+            const char* q = idx + 4;
+            long off = 0, len = 0;
+            for (int k = 1; k <= d && *q; k++) {                // d-я пара «смещение,длина»
+                off = strtol(q, (char**)&q, 10);
+                if (*q == ',') q++;
+                len = strtol(q, (char**)&q, 10);
+                while (*q == ' ') q++;
+            }
+            if (len > 0 && f.seek(off, SeekSet)) {
+                const int room = DV_BUF - 1 - dv.used;
+                got = f.read((uint8_t*)dv.buf + dv.used, min((long)room, len));
+                if (got < 0) got = -1;
+                else dv.used += got;
+            }
+        }
+        f.close();
+    }
+    LittleFS.end();                       // смонтирована только на время чтения — экономим память
+    return got;
+}
+
+// С сервера — если в часах фактов нет
+bool dvFetchServer(int m, int d) {
     if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(dv.err, "Нет Wi-Fi", sizeof(dv.err));
+        strlcpy(dv.err, "в часах нет, а Wi-Fi нет", sizeof(dv.err));
         return false;
     }
     WiFiClient client;
@@ -2110,13 +2166,12 @@ bool dvFetch(int m, int d) {
     http.setUserAgent("DIYClock/" FW_FULL);
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
-        if (code == 404) strlcpy(dv.err, "Обновите сервер", sizeof(dv.err));
-        else if (code < 0) strlcpy(dv.err, "Сервер недоступен", sizeof(dv.err));
-        else snprintf(dv.err, sizeof(dv.err), "Ошибка сервера: HTTP %d", code);
+        if (code == 404) strlcpy(dv.err, "в часах нет, на сервере тоже", sizeof(dv.err));
+        else if (code < 0) strlcpy(dv.err, "в часах нет, сервер недоступен", sizeof(dv.err));
+        else snprintf(dv.err, sizeof(dv.err), "в часах нет, сервер: HTTP %d", code);
         http.end();
         return false;
     }
-    const int start = dv.used;
     WiFiClient& s = http.getStream();
     unsigned long t0 = millis();
     while (dv.used < DV_BUF - 1 && millis() - t0 < 15000) {
@@ -2131,6 +2186,13 @@ bool dvFetch(int m, int d) {
         }
     }
     http.end();
+    return true;
+}
+
+// Факты дня: из памяти часов, иначе с сервера; текст «# Раздел» / пункты — прямо в буфер
+bool dvFetch(int m, int d) {
+    const int start = dv.used;
+    if (dvReadLocal(m, d) <= 0 && !dvFetchServer(m, d)) return false;
 
     // Разбор по строкам
     int p = start;
@@ -2161,21 +2223,23 @@ bool dvFetch(int m, int d) {
 void dvBuild() {
     dv.used = dv.count = dv.scroll = 0;
     dv.err[0] = '\0';
-    HolidayEntry e[4];
-    int n = holidayEntries(cal.year, cal.month, cal.sel, e, 4);
+    HolidayEntry e[HOL_MAX];
+    int n = holidayEntries(cal.year, cal.month, cal.sel, e, HOL_MAX);
     if (n) {
         dvPara("Праздники", DK_HEAD);
         for (int i = 0; i < n; i++) {
             if (i) dvAddLine(0, 0, DK_GAP);
-            char head[96];
-            snprintf(head, sizeof(head), "%s · %s", e[i].h->name, countryName(e[i].countries));
-            dvPara(head, e[i].h->kind == HK_PUBLIC ? DK_HOL : DK_OBS);
-            if (e[i].h->about && e[i].h->about[0]) dvPara(e[i].h->about, DK_TEXT2);
+            char t[HD_ABOUT_N], head[HD_NAME_N + 40];
+            holidayName(e[i].idx, t, sizeof(t));
+            snprintf(head, sizeof(head), "%s · %s", t, countryName(e[i].countries));
+            dvPara(head, e[i].kind == HK_PUBLIC ? DK_HOL : DK_OBS);
+            holidayAbout(e[i].idx, t, sizeof(t));
+            if (t[0]) dvPara(t, DK_TEXT2);
         }
     }
     dv.loaded = dvFetch(cal.month, cal.sel);
     if (!dv.loaded) {
-        char note[96];
+        char note[160];
         snprintf(note, sizeof(note), "Факты дня недоступны: %s", dv.err);
         if (dv.count) dvAddLine(0, 0, DK_GAP);
         dvPara(note, DK_NOTE);
