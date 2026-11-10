@@ -68,20 +68,13 @@ struct Model {
     Section lossesS;   long day = 0; Loss personnel, tanks, apv, artillery, uav;
 } M;
 
-// Internet checker: итог, который сервер присылает вместе с остальными данными
+// Интернет: итог проверок, которые делают сами часы (шарик на главном экране)
 enum NetLevel : uint8_t { NL_UNKNOWN, NL_OK, NL_PARTIAL, NL_DOWN };
 struct NetSummary {
     NetLevel level = NL_UNKNOWN;
     uint8_t ok = 0, total = 0;
 } netSum;
 
-static NetLevel parseNetLevel(const char* s) {
-    if (!s) return NL_UNKNOWN;
-    if (!strcmp(s, "ok")) return NL_OK;
-    if (!strcmp(s, "partial")) return NL_PARTIAL;
-    if (!strcmp(s, "down")) return NL_DOWN;
-    return NL_UNKNOWN;
-}
 
 struct Indoor {
     bool everOk = false;
@@ -282,11 +275,6 @@ bool fetchData() {
         readLoss(l["data"]["uav"], M.uav);
         saveLossCache();                        // копия на флеше — переживёт перезагрузку часов
     }
-
-    JsonVariantConst n = doc["net"];
-    netSum.level = parseNetLevel(n["state"] | "");
-    netSum.ok = n["ok"] | 0;
-    netSum.total = n["total"] | 0;
 
     linkErr[0] = '\0';
     return true;
@@ -1322,10 +1310,9 @@ uint16_t netColor(NetLevel lv) {
 // Цвет шарика на главном экране: без связи с сервером итог неизвестен — серый
 constexpr int NET_BTN_X = W - 50, NET_BTN_Y = 8, NET_BTN_W = 44, NET_BTN_H = 36;   // касание: правый верхний угол 56x56
 void drawNetButton() {
-    uint16_t c = netColor(linkOk ? netSum.level : NL_UNKNOWN);
+    uint16_t c = netColor(netSum.level);                     // итог проверок самих часов
     if (drawnAlready(NET_BTN_X, NET_BTN_Y, c)) return;      // цвет тот же — шарик не трогаем
-    drawGlobe(NET_BTN_X + NET_BTN_W / 2, NET_BTN_Y + NET_BTN_H / 2, 12,
-              netColor(linkOk ? netSum.level : NL_UNKNOWN), C_CARD);
+    drawGlobe(NET_BTN_X + NET_BTN_W / 2, NET_BTN_Y + NET_BTN_H / 2, 12, c, C_CARD);
 }
 
 void drawClock(struct tm* t, bool full) {
@@ -1382,7 +1369,7 @@ void drawClock(struct tm* t, bool full) {
 
     uint32_t prevVer = ver;
     if (needsUpdate(full, ver, lastAge)) {
-        drawNetButton();   // шарик: связь с сервером и итог Internet checker
+        drawNetButton();   // шарик: итог проверок интернета (окно «Интернет»)
         drawBalanceCard();
         drawStatusBar();
 
@@ -2947,97 +2934,159 @@ void quotesTouch(int x, int y) {
 }
 
 // =====================================================================
-//  Internet checker: окно со списком контрольных точек, открывается шариком
-//  в правом верхнем углу главного экрана. Проверяет сервер: /api/v1/net
+//  Интернет: проверяют сами часы, из дома. Сервер теперь на хостинге и видит только свою
+//  сеть, поэтому домашний интернет меряют часы: Wi-Fi, роутер, DNS, сервер часов и сайты
+//  (TCP до порта 443 — сайт доступен; замедление по DPI так не увидеть).
+//  Окно открывается шариком в правом верхнем углу главного экрана или плиткой в меню.
+//  Фоном — раз в NET_BG_INTERVAL_MS. Точки проверяются по одной за проход loop(), каждая
+//  не дольше NET_TIMEOUT_MS, — экран и касания между ними не замирают.
 // =====================================================================
-constexpr int NET_MAX = 8;
-constexpr unsigned long NET_FORCE_TIMEOUT_MS = 20000;   // ручная проверка идёт несколько секунд
+constexpr unsigned long NET_TIMEOUT_MS = 1500;          // на одну точку
+constexpr unsigned long NET_STEP_MS = 120;              // пауза между точками
+constexpr unsigned long NET_BG_INTERVAL_MS = 2UL * 60 * 1000;
+constexpr unsigned long NET_FIRST_MS = 20UL * 1000;     // первая фоновая проверка после включения
+
+enum NetKind : uint8_t { NK_ROUTER, NK_DNS, NK_SERVER, NK_TCP };
+struct NetPoint { const char* name; NetKind kind; const char* host; };
+const NetPoint NET_POINTS[] = {
+    {"Роутер",       NK_ROUTER, nullptr},
+    {"DNS (ya.ru)",  NK_DNS,    "ya.ru"},
+    {"Сервер часов", NK_SERVER, nullptr},
+    {"Яндекс",       NK_TCP,    "ya.ru"},
+    {"Google",       NK_TCP,    "www.google.com"},
+    {"YouTube",      NK_TCP,    "www.youtube.com"},
+    {"Telegram",     NK_TCP,    "telegram.org"},
+};
+constexpr int NET_N = sizeof(NET_POINTS) / sizeof(NET_POINTS[0]);
 
 struct NetCheck {
-    char name[64];
-    bool ok;
-    int ms;          // -1 — нет замера
-    char err[48];
+    bool done = false, ok = false;
+    int ms = -1;
+    char err[24] = "";
 };
 
 struct NetWin {
     bool open = false;
-    bool busy = false;
     bool qr = false;               // вместо списка показан QR-код Wi-Fi
-    bool speed = false;            // вместо списка — тест скорости со стрелкой
-    bool confirm = false;          // открыт диалог «Перезагрузить сервер?»
-    long uptime = -1;              // аптайм сервера в момент запроса, сек
-    float load = -1;
-    int count = 0;
-    NetLevel level = NL_UNKNOWN;
+    bool running = false;          // идёт проверка (по точке за проход loop)
+    int next = 0;                  // следующая точка
     int okCnt = 0;
-    long age = -1;                 // возраст результатов на сервере в момент запроса, сек
-    unsigned long fetchedAt = 0;
-    char err[120] = "";
-    bool info = false;             // err — не ошибка, а сообщение (перезагрузка пошла)
-    NetCheck checks[NET_MAX];
+    NetLevel level = NL_UNKNOWN;
+    unsigned long finishedAt = 0;  // 0 — проверок ещё не было
+    unsigned long nextStepAt = 0;
+    NetCheck checks[NET_N];
 } nw;
 
-constexpr int N_CARD_X = 16, N_CARD_Y = 48, N_CARD_W = W - 32, N_CARD_H = 210;   // 8 строк по 24 px
+constexpr int N_WIFI_Y = 50, N_WIFI_H = 32;                                   // строка Wi-Fi
+constexpr int N_CARD_X = 16, N_CARD_Y = 88, N_CARD_W = W - 32, N_CARD_H = 168;   // 7 строк по 24 px
+constexpr int N_ROW_H = N_CARD_H / NET_N;
 constexpr int N_BTN_Y = 264, N_BTN_H = 40;
-// Кнопки внизу: «Проверить» | «QR» | «Скорость» | «Перезагрузить» | «Закрыть»
-constexpr int N_CHECK_W = 90;
-constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 42;
-constexpr int N_SP_X = N_QR_X + N_QR_W + 8, N_SP_W = 84;
-constexpr int N_RB_X = N_SP_X + N_SP_W + 8, N_RB_W = 120;
-constexpr int N_CLOSE_X = N_RB_X + N_RB_W + 8;   // до правого края (W - 16)
+// Кнопки внизу: «Проверить» | «QR» | «Закрыть»
+constexpr int N_CHECK_W = 150;
+constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 80;
+constexpr int N_CLOSE_X = N_QR_X + N_QR_W + 8;   // до правого края (W - 16)
 
-bool fetchNet(bool force) {
+void netSetErr(NetCheck& k, const char* e) {
+    k.ok = false;
+    k.ms = -1;
+    strlcpy(k.err, e, sizeof(k.err));
+}
+
+// TCP-соединение: удалось — ok и время. Роутер, отказавший в соединении быстро (RST), тоже жив.
+void netTcp(NetCheck& k, const IPAddress* ip, const char* host, uint16_t port, bool refusedOk) {
+    WiFiClient c;
+    c.setTimeout(NET_TIMEOUT_MS);
+    const unsigned long t0 = millis();
+    bool ok = ip ? c.connect(*ip, port) : c.connect(host, port);
+    const int ms = (int)(millis() - t0);
+    c.stop();
+    if (ok || (refusedOk && ms < (int)NET_TIMEOUT_MS / 2)) {
+        k.ok = true;
+        k.ms = ms;
+    } else {
+        netSetErr(k, ms >= (int)NET_TIMEOUT_MS - 50 ? "таймаут" : "нет ответа");
+    }
+}
+
+void netRunPoint(int i) {
+    NetCheck& k = nw.checks[i];
+    k.err[0] = '\0';
     if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
-        return false;
+        netSetErr(k, "нет Wi-Fi");
+    } else {
+        const NetPoint& p = NET_POINTS[i];
+        switch (p.kind) {
+            case NK_ROUTER: {
+                IPAddress gw = WiFi.gatewayIP();
+                netTcp(k, &gw, nullptr, 80, true);
+                break;
+            }
+            case NK_DNS: {
+                IPAddress ip;
+                const unsigned long t0 = millis();
+                if (WiFi.hostByName(p.host, ip, NET_TIMEOUT_MS) == 1 && ip.isSet()) {
+                    k.ok = true;
+                    k.ms = (int)(millis() - t0);
+                } else {
+                    netSetErr(k, "не отвечает");
+                }
+                break;
+            }
+            case NK_SERVER: {                                  // «/» отвечает без токена
+                WiFiClient c;
+                HTTPClient http;
+                http.setTimeout(NET_TIMEOUT_MS);
+                const unsigned long t0 = millis();
+                int code = -1;
+                if (http.begin(c, SERVER_HOST, SERVER_PORT, "/")) {
+                    http.setUserAgent("DIYClock/" FW_FULL);
+                    code = http.GET();
+                    http.end();
+                }
+                if (code == HTTP_CODE_OK) {
+                    k.ok = true;
+                    k.ms = (int)(millis() - t0);
+                } else if (code > 0) {
+                    char e[24];
+                    snprintf(e, sizeof(e), "HTTP %d", code);
+                    netSetErr(k, e);
+                } else {
+                    netSetErr(k, "недоступен");
+                }
+                break;
+            }
+            case NK_TCP:
+                netTcp(k, nullptr, p.host, 443, false);
+                break;
+        }
     }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(force ? NET_FORCE_TIMEOUT_MS : HTTP_TIMEOUT_MS);
-    http.useHTTP10(true);
-    if (!apiBegin(http, client, force ? "/api/v1/net?force=1" : "/api/v1/net")) {
-        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
-        return false;
+    k.done = true;
+}
+
+// Итог: всё есть — зелёный; нет ни DNS, ни сайтов, ни сервера — красный; иначе жёлтый
+void netFinish() {
+    nw.running = false;
+    nw.finishedAt = millis();
+    nw.okCnt = 0;
+    int okOut = 0;                                   // всё, что за роутером
+    for (int i = 0; i < NET_N; i++) {
+        if (!nw.checks[i].ok) continue;
+        nw.okCnt++;
+        if (NET_POINTS[i].kind != NK_ROUTER) okOut++;
     }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code = http.GET();
-    if (code != HTTP_CODE_OK) {
-        if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
-        else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
-        else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
-        http.end();
-        return false;
-    }
-    JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
-    http.end();
-    if (e) {
-        strlcpy(nw.err, "Ошибка ответа сервера", sizeof(nw.err));
-        return false;
-    }
-    nw.level = parseNetLevel(doc["state"] | "");
-    nw.okCnt = doc["ok"] | 0;
-    nw.age = doc["age"].isNull() ? -1L : doc["age"].as<long>();
-    nw.fetchedAt = millis();
-    nw.uptime = doc["host"]["uptime"].isNull() ? -1L : doc["host"]["uptime"].as<long>();
-    nw.load = doc["host"]["load"] | -1.0f;
-    nw.info = false;
-    nw.count = 0;
-    for (JsonVariantConst c : doc["checks"].as<JsonArrayConst>()) {
-        if (nw.count >= NET_MAX) break;
-        NetCheck& k = nw.checks[nw.count++];
-        strlcpy(k.name, c["name"] | "?", sizeof(k.name));
-        k.ok = c["ok"] | false;
-        k.ms = c["ms"].isNull() ? -1 : c["ms"].as<int>();
-        strlcpy(k.err, c["err"] | "", sizeof(k.err));
-    }
-    // итог на главном экране — сразу свежий, не дожидаясь следующего опроса
-    netSum.level = nw.level;
+    nw.level = nw.okCnt == NET_N ? NL_OK : okOut == 0 ? NL_DOWN : NL_PARTIAL;
+    netSum.level = nw.level;                         // шарик на главном экране
     netSum.ok = nw.okCnt;
-    netSum.total = nw.count;
-    nw.err[0] = '\0';
-    return true;
+    netSum.total = NET_N;
+    dataVersion++;
+}
+
+void netStart() {
+    if (nw.running) return;
+    nw.running = true;
+    nw.next = 0;
+    nw.nextStepAt = millis();
+    for (auto& k : nw.checks) k.done = false;
 }
 
 // «3 дн 4 ч», «5 ч 12 мин», «12 мин»
@@ -3049,83 +3098,105 @@ void fmtUptime(long s, char* out, size_t n) {
 }
 
 void drawNetHeader() {
-    char a[80], up[80];
-    a[0] = up[0] = '\0';
-    if (!nw.err[0] && nw.age >= 0) {
+    char a[48];
+    if (nw.running) {
+        snprintf(a, sizeof(a), "проверяю… %d из %d", nw.next, NET_N);
+    } else if (nw.finishedAt) {
         char ag[32];
-        fmtAge(nw.age + (long)((millis() - nw.fetchedAt) / 1000), ag, sizeof(ag));
-        snprintf(a, sizeof(a), "%d из %d · %s", nw.okCnt, nw.count, ag);
+        fmtAge((long)((millis() - nw.finishedAt) / 1000), ag, sizeof(ag));
+        snprintf(a, sizeof(a), "%d из %d · %s", nw.okCnt, NET_N, ag);
+    } else {
+        strlcpy(a, "ещё не проверяли", sizeof(a));
     }
-    if (!nw.err[0] && nw.uptime >= 0) {
-        char u[32];
-        fmtUptime(nw.uptime + (long)((millis() - nw.fetchedAt) / 1000), u, sizeof(u));
-        snprintf(up, sizeof(up), "сервер: %s", u);
+    const NetLevel lv = nw.finishedAt ? nw.level : NL_UNKNOWN;
+    drawGlobe(30, 26, 13, netColor(lv), C_BG);
+    txt(a, W - 16, 4, F_S, nw.running ? C_TEXT2 : netColor(lv), C_BG, TR_DATUM, 260);
+    txt("проверяют сами часы", W - 16, 25, F_S, C_TEXT2, C_BG, TR_DATUM, 260);
+}
+
+// Wi-Fi: полоски сигнала, сеть, уровень, IP
+void drawNetWifi() {
+    const bool on = WiFi.status() == WL_CONNECTED;
+    const int rssi = on ? WiFi.RSSI() : -100;
+    const int bars = !on ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+    const uint16_t bc = bars >= 3 ? C_GOOD : bars == 2 ? C_WARN : C_BAD;
+    if (drawnAlready(N_CARD_X, N_WIFI_Y, hashMix(on, rssi))) return;
+    tft.fillRoundRect(N_CARD_X, N_WIFI_Y, N_CARD_W, N_WIFI_H, 10, C_CARD);
+    for (int i = 0; i < 4; i++) {
+        const int h = 6 + i * 4, x = N_CARD_X + 14 + i * 6;
+        tft.fillRect(x, N_WIFI_Y + N_WIFI_H - 8 - h, 4, h, i < bars ? bc : C_LINE);
     }
-    drawGlobe(30, 26, 13, netColor(nw.err[0] ? NL_UNKNOWN : nw.level), C_BG);
-    txt(a, W - 16, 4, F_S, netColor(nw.level), C_BG, TR_DATUM, 300);
-    txt(up, W - 16, 25, F_S, C_TEXT2, C_BG, TR_DATUM, 300);
+    char b[96];
+    if (on) snprintf(b, sizeof(b), "«%s» · %d дБм · IP %s", netCfg.ssid, rssi, WiFi.localIP().toString().c_str());
+    else snprintf(b, sizeof(b), "Нет Wi-Fi «%s»", netCfg.ssid);
+    useFont(F_S);
+    txt(b, N_CARD_X + 46, N_WIFI_Y + (N_WIFI_H - tft.fontHeight()) / 2, F_S, on ? C_TEXT : C_WARN, C_CARD,
+        TL_DATUM, N_CARD_W - 56);
+}
+
+void drawNetRow(int i) {
+    const NetCheck& k = nw.checks[i];
+    const int y = N_CARD_Y + i * N_ROW_H, cy = y + N_ROW_H / 2;
+    tft.fillRect(N_CARD_X + 10, y, N_CARD_W - 20, N_ROW_H, C_CARD);
+    const bool pending = nw.running && i >= nw.next;            // в этот проход ещё не дошли
+    const bool known = k.done || (!pending && nw.finishedAt);
+    uint16_t dot = !known ? C_DIM : k.ok ? C_GOOD : C_BAD;
+    tft.fillSmoothCircle(N_CARD_X + 22, cy, 6, dot, C_CARD);
+
+    char name[40];
+    if (NET_POINTS[i].kind == NK_ROUTER && WiFi.status() == WL_CONNECTED)
+        snprintf(name, sizeof(name), "Роутер %s", WiFi.gatewayIP().toString().c_str());
+    else
+        strlcpy(name, NET_POINTS[i].name, sizeof(name));
+    char right[32];
+    if (!known) strlcpy(right, pending && nw.running ? "…" : "—", sizeof(right));
+    else if (k.ok) snprintf(right, sizeof(right), "%d мс", k.ms);
+    else strlcpy(right, k.err[0] ? k.err : "нет ответа", sizeof(right));
+
+    useFont(F_S);
+    const int th = tft.fontHeight();
+    txt(name, N_CARD_X + 40, cy - th / 2, F_S, C_TEXT, C_CARD, TL_DATUM, N_CARD_W - 40 - 120);
+    txt(right, N_CARD_X + N_CARD_W - 16, cy - th / 2, F_S, known && !k.ok ? C_BAD : C_TEXT2, C_CARD, TR_DATUM, 110);
 }
 
 void drawNetBody() {
-    // Карточка стирается, только если меняется её раскладка (число строк, ошибка/список);
-    // иначе после «Проверить» строки обновляются поверх старых — без мигания
-    const bool list = !(nw.err[0] || nw.count == 0);
-    if (!drawnAlready(N_CARD_X, N_CARD_Y, hashMix(list, list ? nw.count : 0)) || !list)
-        tft.fillRoundRect(N_CARD_X, N_CARD_Y, N_CARD_W, N_CARD_H, 12, C_CARD);
-    if (!list) {
-        const char* msg = nw.err[0] ? nw.err : "Проверок ещё не было — нажмите «Проверить».";
-        sa.x = N_CARD_X + 18;
-        sa.right = N_CARD_X + N_CARD_W - 4;
-        sa.y0 = N_CARD_Y + 14;
-        sa.y1 = N_CARD_Y + N_CARD_H - 14;
-        sa.bg = C_CARD;
-        sa.center = true;
-        sa.scroll = 0;
-        plCount = 0;
-        plWrap(msg, nw.info ? C_TEXT : (nw.err[0] ? C_WARN : C_TEXT2), F_M, N_CARD_W - 54, 33);
-        drawScrollArea();
-        return;
-    }
-    const int top = N_CARD_Y + 6, avail = N_CARD_H - 12;
-    const int rowH = min(36, avail / nw.count);
-    int y = top + (avail - rowH * nw.count) / 2;
-    useFont(F_S);
-    const int th = tft.fontHeight();
-    for (int i = 0; i < nw.count; i++, y += rowH) {
-        const NetCheck& k = nw.checks[i];
-        int cy = y + rowH / 2;
-        if (i && rowH >= 28) tft.drawFastHLine(N_CARD_X + 14, y, N_CARD_W - 28, C_LINE);
-        tft.fillSmoothCircle(N_CARD_X + 22, cy, 6, k.ok ? C_GOOD : C_BAD, C_CARD);
-        char right[48];
-        if (k.ok && k.ms >= 0) snprintf(right, sizeof(right), "%d мс", k.ms);
-        else if (k.ok) strlcpy(right, "есть", sizeof(right));
-        else strlcpy(right, k.err[0] ? k.err : "нет ответа", sizeof(right));
-        const int rightX = N_CARD_X + N_CARD_W - 16;
-        useFont(F_S);
-        int rw = tft.textWidth(right);
-        int maxW = N_CARD_W - 16 - rw - 16 - 40;
-        // правое значение с запасом слева, чтобы стереть прежнее, более длинное
-        txt(right, rightX, cy - th / 2, F_S, k.ok ? C_TEXT2 : C_BAD, C_CARD, TR_DATUM,
-            rightX - (N_CARD_X + 40) - maxW);
-        // название обрезаем, чтобы не наехало на значение справа
-        char nm[64];
-        strlcpy(nm, k.name, sizeof(nm));
-        while (nm[0] && tft.textWidth(nm) > maxW) {
-            int l = strlen(nm) - 1;
-            while (l > 0 && (nm[l] & 0xC0) == 0x80) l--;   // не резать UTF-8 посередине символа
-            nm[l] = '\0';
-        }
-        txt(nm, N_CARD_X + 40, cy - th / 2, F_S, C_TEXT, C_CARD, TL_DATUM, maxW);
-    }
+    tft.fillRoundRect(N_CARD_X, N_CARD_Y, N_CARD_W, N_CARD_H, 12, C_CARD);
+    for (int i = 0; i < NET_N; i++) drawNetRow(i);
 }
 
 void drawNetButtons() {
-    calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
-              C_BTN, nw.busy ? C_TEXT2 : C_TEXT, F_S);
+    calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.running ? "Проверяю…" : "Проверить",
+              C_BTN, nw.running ? C_TEXT2 : C_TEXT, F_S);
     calButton(N_QR_X, N_BTN_Y, N_QR_W, N_BTN_H, "QR", C_BTN, C_TEXT, F_S);
-    calButton(N_SP_X, N_BTN_Y, N_SP_W, N_BTN_H, "Скорость", C_BTN, C_TEXT, F_S);
-    calButton(N_RB_X, N_BTN_Y, N_RB_W, N_BTN_H, "Перезагрузить", C_BTN, C_BAD, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+// Каждый проход loop(): фоновый запуск и одна точка за раз
+void netTick() {
+    if (!nw.running) {
+        const bool due = nw.finishedAt ? millis() - nw.finishedAt >= NET_BG_INTERVAL_MS : millis() >= NET_FIRST_MS;
+        if (!due) return;
+        if (WiFi.status() != WL_CONNECTED) {         // без Wi-Fi проверять нечего — сразу итог
+            for (auto& k : nw.checks) { netSetErr(k, "нет Wi-Fi"); k.done = true; }
+            netFinish();
+            if (nw.open && !nw.qr) { drawNetHeader(); drawNetWifi(); drawNetBody(); }
+            return;
+        }
+        netStart();
+        if (nw.open && !nw.qr) { drawNetHeader(); drawNetButtons(); }
+        return;
+    }
+    if ((long)(millis() - nw.nextStepAt) < 0) return;
+    const int i = nw.next;
+    netRunPoint(i);
+    nw.next++;
+    nw.nextStepAt = millis() + NET_STEP_MS;
+    if (nw.next >= NET_N) netFinish();
+    if (nw.open && !nw.qr) {
+        drawNetRow(i);
+        drawNetHeader();
+        if (!nw.running) drawNetButtons();
+    }
 }
 
 // ---------- QR-код Wi-Fi: телефон подключается, наведя камеру ----------
@@ -3240,399 +3311,7 @@ void drawWifiQr() {
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
-// ---------- Скорость: две вкладки ----------
-//  «Быстрый»  — сервер качает файл (Selectel), большой стрелочный прибор 0–100 Мбит/с.
-//  «Speedtest» — Speedtest by Ookla на сервере: прибор поменьше и таблица — пинг, джиттер,
-//                загрузка, отдача, потери, сервер, провайдер.
-
-// Геометрия прибора — своя на каждой вкладке
-struct GaugeGeo { int cx, cy, r, ir, nl, lab; };
-constexpr GaugeGeo GEO_FAST = {CX, 168, 112, 100, 84, 128};
-constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
-constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
-constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
-constexpr unsigned long SPEED_POLL_MS = 1000;      // реже — меньше рывков стрелки и нагрузки на сервер
-constexpr unsigned long SPEED_HTTP_MS = 2500;      // короткий таймаут: часы не «висят», сбой опроса не страшен
-constexpr int SPEED_MAX_FAILS = 5;                 // столько неудачных опросов подряд — тест считаем прерванным
-constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
-constexpr int S_TAB_Y = 6, S_TAB_H = 34, S_TAB1_X = 16, S_TAB1_W = 104, S_TAB2_X = 126, S_TAB2_W = 118;
-constexpr int O_PX = 238, O_PW = W - 16 - O_PX;   // таблица Speedtest справа от прибора
-constexpr int O_ROW_Y = 54, O_ROW_H = 29;
-
-GaugeGeo geo = GEO_FAST;
-
-// Анимация стрелки (общая для обеих вкладок, сбрасывается при перерисовке)
-struct GaugeAnim {
-    float shown = 0;              // где стрелка сейчас (плавно догоняет цель)
-    float drawnNeedle = -1;       // значение, с которым стрелка нарисована
-    int arcEnd = G_A0;            // докуда закрашена дуга
-    uint16_t arcColor = 0;
-    char drawnText[16] = "";
-} ga;
-
-// «Быстрый» тест: /api/v1/speed
-struct SpeedState {
-    bool running = false, done = false;
-    float cur = 0, avg = 0, mb = 0, sec = 0;
-    char err[80] = "";
-    unsigned long lastPoll = 0;
-} sp;
-
-// Speedtest by Ookla: /api/v1/ookla
-struct OoklaState {
-    bool running = false, done = false;
-    char phase[12] = "";          // start / ping / download / upload / done
-    float ping = -1, jitter = -1, dl = -1, ul = -1, loss = -1;
-    char server[64] = "";
-    char isp[48] = "";
-    char err[80] = "";
-    unsigned long lastPoll = 0;
-} ookla;
-
-uint8_t speedTab = 0;             // 0 — «Быстрый», 1 — «Speedtest»
-
-// Общий HTTP-запрос к серверу за состоянием теста; start — POST (запустить)
-bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc) {
-    if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(err, "Нет Wi-Fi", errN);
-        return false;
-    }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(SPEED_HTTP_MS);
-    client.setTimeout(SPEED_HTTP_MS);
-    http.useHTTP10(true);
-    http.setReuse(false);
-    if (!apiBegin(http, client, path)) {
-        strlcpy(err, "Неверный адрес", errN);
-        return false;
-    }
-    service();
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code;
-    if (start) {
-        http.addHeader("Content-Type", "application/json");
-        code = http.POST((uint8_t*)"{}", 2);
-    } else {
-        code = http.GET();
-    }
-    if (code != HTTP_CODE_OK) {
-        if (code == 404 || code == 405) strlcpy(err, "Сервер старый: обновите его", errN);
-        else if (code < 0) strlcpy(err, "Сервер недоступен", errN);
-        else snprintf(err, errN, "Ошибка сервера: HTTP %d", code);
-        http.end();
-        return false;
-    }
-    DeserializationError e = deserializeJson(doc, http.getStream());
-    http.end();
-    return !e;
-}
-
-// Опрос во время теста: одиночный сбой (сервер занят — канал забит тестом) не обрывает
-// тест на часах, сдаёмся только после SPEED_MAX_FAILS неудач подряд
-bool speedRequest(bool start) {
-    static int fails = 0;
-    JsonDocument doc;
-    char err[80];
-    if (!speedHttp("/api/v1/speed", start, err, sizeof(err), doc)) {
-        if (!start && ++fails < SPEED_MAX_FAILS) return false;
-        fails = 0;
-        strlcpy(sp.err, err, sizeof(sp.err));
-        sp.running = false;
-        sp.done = true;
-        return false;
-    }
-    fails = 0;
-    sp.running = doc["running"] | false;
-    sp.done = doc["done"] | false;
-    sp.cur = doc["cur"] | 0.0f;
-    sp.avg = doc["avg"] | 0.0f;
-    sp.mb = doc["mb"] | 0.0f;
-    sp.sec = doc["sec"] | 0.0f;
-    strlcpy(sp.err, doc["err"] | "", sizeof(sp.err));
-    return true;
-}
-
-bool ooklaRequest(bool start) {
-    static int fails = 0;
-    JsonDocument doc;
-    char err[80];
-    if (!speedHttp("/api/v1/ookla", start, err, sizeof(err), doc)) {
-        if (!start && ++fails < SPEED_MAX_FAILS) return false;
-        fails = 0;
-        strlcpy(ookla.err, err, sizeof(ookla.err));
-        ookla.running = false;
-        ookla.done = true;
-        return false;
-    }
-    fails = 0;
-    ookla.running = doc["running"] | false;
-    ookla.done = doc["done"] | false;
-    strlcpy(ookla.phase, doc["phase"] | "", sizeof(ookla.phase));
-    ookla.ping = doc["ping"].isNull() ? -1.0f : doc["ping"].as<float>();
-    ookla.jitter = doc["jitter"].isNull() ? -1.0f : doc["jitter"].as<float>();
-    ookla.dl = doc["dl"].isNull() ? -1.0f : doc["dl"].as<float>();
-    ookla.ul = doc["ul"].isNull() ? -1.0f : doc["ul"].as<float>();
-    ookla.loss = doc["loss"].isNull() ? -1.0f : doc["loss"].as<float>();
-    strlcpy(ookla.server, doc["server"] | "", sizeof(ookla.server));
-    strlcpy(ookla.isp, doc["isp"] | "", sizeof(ookla.isp));
-    strlcpy(ookla.err, doc["err"] | "", sizeof(ookla.err));
-    return true;
-}
-
-// Точка на окружности шкалы: v в Мбит/с, r — радиус
-void gaugePoint(float v, int r, int& x, int& y) {
-    float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
-    x = geo.cx - (int)lroundf(r * sinf(a));
-    y = geo.cy + (int)lroundf(r * cosf(a));
-}
-
-void drawNeedle(float v, uint16_t c) {
-    float a = (G_A0 + G_SWEEP * constrain(v, 0.0f, G_MAX) / G_MAX) * DEG_TO_RAD;
-    float s = sinf(a), co = cosf(a);
-    int tx = geo.cx - (int)lroundf(geo.nl * s), ty = geo.cy + (int)lroundf(geo.nl * co);
-    int bx = (int)lroundf(6 * co), by = (int)lroundf(6 * s);                    // поперёк стрелки у оси
-    int rx = geo.cx + (int)lroundf(14 * s), ry = geo.cy - (int)lroundf(14 * co);  // хвостик за осью
-    tft.fillTriangle(tx, ty, geo.cx + bx, geo.cy + by, geo.cx - bx, geo.cy - by, c);
-    tft.fillTriangle(rx, ry, geo.cx + bx, geo.cy + by, geo.cx - bx, geo.cy - by, c);
-}
-
-uint16_t speedColor(float v) {              // чем быстрее, тем «зеленее»
-    if (v < 10) return C_BAD;
-    if (v < 40) return C_WARN;
-    return C_GOOD;
-}
-
-int gaugeTextY() { return geo.cy + geo.r * 27 / 100; }
-int gaugeUnitY() { return geo.cy + geo.r * 62 / 100; }
-
-void drawGaugeUnit(const char* unit) {
-    txt(unit, geo.cx, gaugeUnitY(), F_S, C_TEXT2, C_BG, TC_DATUM, geo.r * 2 - 20);
-}
-
-void drawGaugeFace(const char* unit) {
-    tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, G_A0, G_A0 + G_SWEEP, C_LINE, C_BG, true);
-    for (int i = 0; i <= 20; i++) {                 // риски: каждые 5 Мбит/с, крупные — каждые 10
-        float v = G_MAX * i / 20;
-        int x0, y0, x1, y1;
-        gaugePoint(v, geo.ir - ((i % 2) ? 8 : 12), x0, y0);
-        gaugePoint(v, geo.ir - 3, x1, y1);
-        tft.drawWideLine(x0, y0, x1, y1, (i % 2) ? 1.5f : 2.5f, (i % 2) ? C_DIM : C_TEXT2, C_BG);
-    }
-    for (int v = 0; v <= 100; v += 20) {            // подписи снаружи дуги
-        int x, y;
-        gaugePoint(v, geo.lab, x, y);
-        char b[8];
-        snprintf(b, sizeof(b), "%d", v);
-        useFont(F_S);
-        txt(b, x, y - tft.fontHeight() / 2, F_S, C_TEXT2, C_BG, TC_DATUM);
-    }
-    drawGaugeUnit(unit);
-    ga.arcEnd = G_A0;
-    ga.arcColor = 0;
-    ga.drawnNeedle = -1;
-    ga.drawnText[0] = '\0';
-}
-
-// Кадр анимации: стрелка плавно догоняет target, дуга закрашивается за ней
-void gaugeAnimate(float target) {
-    ga.shown += (target - ga.shown) * 0.12f;          // пружинка без перелёта
-    if (fabsf(target - ga.shown) < 0.05f) ga.shown = target;
-    if (fabsf(ga.shown - ga.drawnNeedle) < 0.05f) return;
-
-    int end = G_A0 + (int)lroundf(G_SWEEP * constrain(ga.shown, 0.0f, G_MAX) / G_MAX);
-    uint16_t col = speedColor(ga.shown);
-    if (end < ga.arcEnd) tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, end, ga.arcEnd, C_LINE, C_BG, false);
-    if (col != ga.arcColor && end > G_A0) {           // цвет сменился — перекрасить всю закрашенную часть
-        tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, G_A0, end, col, C_BG, false);
-    } else if (end > ga.arcEnd) {
-        tft.drawSmoothArc(geo.cx, geo.cy, geo.r, geo.ir, ga.arcEnd, end, col, C_BG, false);
-    }
-    ga.arcEnd = end;
-    ga.arcColor = col;
-
-    if (ga.drawnNeedle >= 0) drawNeedle(ga.drawnNeedle, C_BG);   // стереть старую стрелку
-
-    char t[16];
-    fmtNum(t, sizeof(t), ga.shown, ga.shown < 100 ? 1 : 0);
-    if (strcmp(t, ga.drawnText)) {
-        strlcpy(ga.drawnText, t, sizeof(ga.drawnText));
-        txt(t, geo.cx, gaugeTextY(), F_T, C_TEXT, C_BG, TC_DATUM, geo.r + 8);
-    }
-    drawNeedle(ga.shown, C_OBS);
-    tft.fillSmoothCircle(geo.cx, geo.cy, 10, C_TEXT2, C_BG);
-    tft.fillSmoothCircle(geo.cx, geo.cy, 4, C_BG, C_TEXT2);
-    ga.drawnNeedle = ga.shown;
-}
-
-// ---------- шапка: вкладки и строка состояния ----------
-void drawSpeedTabs() {
-    calButton(S_TAB1_X, S_TAB_Y, S_TAB1_W, S_TAB_H, "Быстрый",
-              speedTab == 0 ? C_ACCENT : C_BTN, speedTab == 0 ? C_BG : C_TEXT, F_S);
-    calButton(S_TAB2_X, S_TAB_Y, S_TAB2_W, S_TAB_H, "Speedtest",
-              speedTab == 1 ? C_ACCENT : C_BTN, speedTab == 1 ? C_BG : C_TEXT, F_S);
-}
-
-const char* ooklaPhaseText() {
-    if (!strcmp(ookla.phase, "ping")) return "Пинг…";
-    if (!strcmp(ookla.phase, "download")) return "Загрузка…";
-    if (!strcmp(ookla.phase, "upload")) return "Отдача…";
-    if (!strcmp(ookla.phase, "done")) return "Готово";
-    return "Подключаюсь…";
-}
-
-void drawSpeedStatus() {
-    char b[96] = "";
-    const char* err = speedTab ? ookla.err : sp.err;
-    if (err[0]) {
-        snprintf(b, sizeof(b), "%s", err);
-    } else if (!(speedTab ? (ookla.running || ookla.done) : (sp.running || sp.done))) {
-        snprintf(b, sizeof(b), "Нажмите «Старт»");
-    } else if (speedTab == 0) {
-        if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
-        else if (sp.done) {
-            char a[16], t[16];
-            fmtNum(a, sizeof(a), sp.mb, 0);
-            fmtNum(t, sizeof(t), sp.sec, 1);
-            snprintf(b, sizeof(b), "%s МБ за %s с", a, t);
-        }
-    } else if (ookla.running || ookla.done) {
-        snprintf(b, sizeof(b), "%s", ooklaPhaseText());
-    }
-    txt(b, W - 16, 14, F_S, err[0] ? C_WARN : C_TEXT2, C_BG, TR_DATUM, W - 16 - (S_TAB2_X + S_TAB2_W) - 8);
-}
-
-void drawSpeedButtons() {
-    bool run = speedTab ? ookla.running : sp.running;
-    bool was = speedTab ? ookla.done : sp.done;
-    calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
-    if (run) calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, "Идёт тест…", C_BTN, C_TEXT2, F_S);
-    else calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, was ? "Ещё раз" : "▶ Старт",
-                   was ? C_BTN : C_GOOD, was ? C_TEXT : C_BG, F_S);
-    calButton(S_CLOSE_X, N_BTN_Y, W - 16 - S_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
-}
-
-// ---------- таблица Speedtest ----------
-void ooklaRow(int i, const char* label, const char* val, bool active) {
-    int y = O_ROW_Y + i * O_ROW_H;
-    useFont(F_S);
-    int lw = tft.textWidth(label);
-    txt(label, O_PX, y, F_S, active ? C_ACCENT : C_TEXT2, C_BG);
-    // значение справа; длинное (сервер, провайдер) обрезаем, чтобы не наехало на подпись
-    char v[64];
-    strlcpy(v, val, sizeof(v));
-    int maxW = O_PW - lw - 10;
-    while (v[0] && tft.textWidth(v) > maxW) {
-        int l = strlen(v) - 1;
-        while (l > 0 && (v[l] & 0xC0) == 0x80) l--;
-        v[l] = '\0';
-    }
-    txt(v, O_PX + O_PW, y, F_S, active ? C_ACCENT : C_TEXT, C_BG, TR_DATUM, maxW);
-}
-
-void fmtOpt(char* out, size_t n, float v, int dec, const char* unit) {
-    if (v < 0) {
-        strlcpy(out, "—", n);
-        return;
-    }
-    char t[16];
-    fmtNum(t, sizeof(t), v, dec);
-    snprintf(out, n, "%s %s", t, unit);
-}
-
-void drawOoklaTable() {
-    char b[32];
-    bool ph = !strcmp(ookla.phase, "ping"), pd = !strcmp(ookla.phase, "download"), pu = !strcmp(ookla.phase, "upload");
-    fmtOpt(b, sizeof(b), ookla.ping, 1, "мс");     ooklaRow(0, "Пинг", b, ph);
-    fmtOpt(b, sizeof(b), ookla.jitter, 1, "мс");   ooklaRow(1, "Джиттер", b, ph);
-    fmtOpt(b, sizeof(b), ookla.dl, 1, "Мбит/с");   ooklaRow(2, "Загрузка", b, pd);
-    fmtOpt(b, sizeof(b), ookla.ul, 1, "Мбит/с");   ooklaRow(3, "Отдача", b, pu);
-    fmtOpt(b, sizeof(b), ookla.loss, 1, "%");      ooklaRow(4, "Потери", b, false);
-    ooklaRow(5, "Сервер", ookla.server[0] ? ookla.server : "—", false);
-    ooklaRow(6, "Провайдер", ookla.isp[0] ? ookla.isp : "—", false);
-}
-
-// Что показывает стрелка на вкладке Speedtest и подпись под числом
-float ooklaGaugeValue() {
-    if (!strcmp(ookla.phase, "upload")) return max(0.0f, ookla.ul);
-    if (!strcmp(ookla.phase, "download") || !strcmp(ookla.phase, "done")) return max(0.0f, ookla.dl);
-    return 0;
-}
-const char* ooklaUnit() {
-    if (!strcmp(ookla.phase, "upload")) return "отдача, Мбит/с";
-    if (!strcmp(ookla.phase, "download") || !strcmp(ookla.phase, "done")) return "загрузка, Мбит/с";
-    return "Мбит/с";
-}
-
-void drawSpeedScreen() {
-    tft.fillScreen(C_BG);
-    geo = speedTab ? GEO_OOKLA : GEO_FAST;
-    drawSpeedTabs();
-    drawGaugeFace(speedTab ? ooklaUnit() : "Мбит/с");
-    if (speedTab) drawOoklaTable();
-    drawSpeedStatus();
-    drawSpeedButtons();
-}
-
-void speedFrame() {
-    if (speedTab == 0) {
-        bool was = sp.running;
-        if (sp.running && millis() - sp.lastPoll >= SPEED_POLL_MS) {
-            sp.lastPoll = millis();
-            speedRequest(false);
-            drawSpeedStatus();
-            if (was != sp.running) drawSpeedButtons();
-        }
-        gaugeAnimate(sp.running ? sp.cur : sp.avg);
-    } else {
-        bool was = ookla.running;
-        if (ookla.running && millis() - ookla.lastPoll >= SPEED_POLL_MS) {
-            char before[12];
-            strlcpy(before, ookla.phase, sizeof(before));
-            ookla.lastPoll = millis();
-            ooklaRequest(false);
-            drawSpeedStatus();
-            drawOoklaTable();
-            if (strcmp(before, ookla.phase)) {           // новая фаза: подпись и стрелка с нуля для отдачи
-                drawGaugeUnit(ooklaUnit());
-                if (!strcmp(ookla.phase, "upload")) ga.shown = 0;
-            }
-            if (was != ookla.running) drawSpeedButtons();
-        }
-        gaugeAnimate(ooklaGaugeValue());
-    }
-}
-
-void speedStart() {
-    // Сразу показать, что кнопка сработала, — запрос к серверу идёт следом
-    txt("Запуск…", W - 16, 14, F_S, C_TEXT2, C_BG, TR_DATUM, W - 16 - (S_TAB2_X + S_TAB2_W) - 8);
-    if (speedTab == 0) {
-        sp.err[0] = '\0';
-        sp.cur = sp.avg = sp.mb = sp.sec = 0;
-        sp.running = true;
-        sp.done = false;
-        speedRequest(true);
-        sp.lastPoll = millis();
-    } else {
-        ookla = OoklaState();
-        ookla.running = true;
-        ooklaRequest(true);
-        ookla.lastPoll = millis();
-        drawOoklaTable();
-        drawGaugeUnit(ooklaUnit());
-    }
-    drawSpeedStatus();
-    drawSpeedButtons();
-}
-
-// Переключение вкладки — только показать её; тест запускается кнопкой «Старт»
-void speedTabSelect(uint8_t tab) {
-    speedTab = tab;
-    ga.shown = 0;
-    drawCurrent(true);
-}
-
-// ---------- перезагрузка сервера: только через диалог подтверждения ----------
+// ---------- диалог подтверждения (перезагрузка часов в настройках) ----------
 constexpr int D_X = 50, D_Y = 64, D_W = W - 100, D_H = 180;
 constexpr int D_BTN_Y = D_Y + D_H - 58, D_BTN_H = 42;
 constexpr int D_CANCEL_X = D_X + 18, D_OK_X = D_X + D_W / 2 + 6, D_BTN_W = D_W / 2 - 24;
@@ -3653,84 +3332,38 @@ bool dialogOkHit(int x, int y) {
     return y >= D_BTN_Y - 6 && y < D_BTN_Y + D_BTN_H + 6 && x >= D_OK_X - 4 && x < D_OK_X + D_BTN_W + 4;
 }
 
-void drawRebootDialog() {
-    drawConfirmDialog("Перезапустить сервер?", "Данные на часах пропадут", "на несколько секунд.");
-}
-
-bool postReboot() {
-    if (!API_TOKEN[0]) {
-        strlcpy(nw.err, "Перезапуск не настроен: задайте API_TOKEN в secrets.h и server.conf", sizeof(nw.err));
-        return false;
-    }
-    if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
-        return false;
-    }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!apiBegin(http, client, "/api/v1/reboot")) {
-        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    http.addHeader("Content-Type", "application/json");
-    int code = http.POST("{}");
-    http.end();
-    if (code == HTTP_CODE_OK) {
-        strlcpy(nw.err, "Сервер перезапускается. Связь вернётся через несколько секунд.", sizeof(nw.err));
-        nw.info = true;
-        return true;
-    }
-    if (code == 401 || code == 403) strlcpy(nw.err, "Сервер отказал: проверьте API_TOKEN", sizeof(nw.err));
-    else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
-    else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
-    else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
-    return false;
-}
-
 void drawNet(bool full) {
     static unsigned long lastHdr = 0;
     if (nw.qr) {
         if (full) drawWifiQr();
         return;
     }
-    if (nw.speed) {
-        if (full) drawSpeedScreen();
-        speedFrame();
-        return;
-    }
     if (full) {
         tft.fillScreen(C_BG);
-        txt("Internet checker", 54, 10, F_M, C_TEXT);
+        txt("Интернет", 54, 10, F_M, C_TEXT);
         drawNetHeader();
+        drawNetWifi();
         drawNetBody();
         drawNetButtons();
-        if (nw.confirm) drawRebootDialog();
         lastHdr = millis();
-    } else if (!nw.confirm && millis() - lastHdr > AGE_REDRAW_MS) {   // «N мин назад» идёт само
+    } else if (millis() - lastHdr > 3000) {          // «N мин назад» и сигнал Wi-Fi — живые
         lastHdr = millis();
         drawNetHeader();
+        drawNetWifi();
     }
-}
-
-void netRecheck() {
-    nw.busy = true;
-    drawNetButtons();
-    fetchNet(true);
-    nw.busy = false;
-    drawNetHeader();
-    drawNetBody();
-    drawNetButtons();
 }
 
 void openNet() {
     nw.open = true;
     nw.qr = false;
-    nw.speed = false;
-    nw.confirm = false;
-    fetchNet(false);
     drawCurrent(true);
+    // результатам больше минуты — проверить заново сразу при открытии
+    if (!nw.running && (!nw.finishedAt || millis() - nw.finishedAt > 60000UL)) {
+        netStart();
+        drawNetHeader();
+        drawNetBody();
+        drawNetButtons();
+    }
 }
 
 void closeNet() {
@@ -3740,60 +3373,25 @@ void closeNet() {
 }
 
 void netTouch(int x, int y) {
-    if (nw.speed) {                                // скорость: вкладки сверху; Назад / Ещё раз / Закрыть
-        if (y < S_TAB_Y + S_TAB_H + 6) {
-            if (x < S_TAB2_X - 3 && speedTab != 0) speedTabSelect(0);
-            else if (x >= S_TAB2_X - 3 && x < S_TAB2_X + S_TAB2_W + 6 && speedTab != 1) speedTabSelect(1);
-            return;
-        }
-        if (y < N_BTN_Y - 6) return;
-        if (x >= S_CLOSE_X) return closeNet();
-        if (x >= S_AGAIN_X - 4) {
-            bool run = speedTab ? ookla.running : sp.running;
-            if (!run) {
-                ga.shown = 0;
-                speedStart();
-            }
-            return;
-        }
-        nw.speed = false;
-        drawCurrent(true);
-        return;
-    }
     if (nw.qr) {                                   // в окне QR: «Закрыть» или назад к списку
         if (y >= N_BTN_Y - 6 && x >= N_CLOSE_X) return closeNet();
         nw.qr = false;
         drawCurrent(true);
         return;
     }
-    if (nw.confirm) {                              // диалог: «Перезагрузить» или что угодно — отмена
-        nw.confirm = false;
-        if (dialogOkHit(x, y)) {
-            postReboot();
-            nw.count = 0;                          // список устарел — вместо него сообщение
-        }
-        drawCurrent(true);
-        return;
-    }
     if (y < N_BTN_Y - 6) return;
     if (x >= N_CLOSE_X) return closeNet();
-    if (x >= N_RB_X - 4) {
-        nw.confirm = true;
-        drawRebootDialog();
-        return;
-    }
-    if (x >= N_SP_X - 4) {
-        nw.speed = true;                           // открыли «Скорость» — тест запускается кнопкой «Старт»
-        ga.shown = 0;
-        drawCurrent(true);
-        return;
-    }
     if (x >= N_QR_X - 4) {
         nw.qr = true;
         drawCurrent(true);
         return;
     }
-    netRecheck();
+    if (!nw.running) {                             // «Проверить»
+        netStart();
+        drawNetHeader();
+        drawNetBody();
+        drawNetButtons();
+    }
 }
 
 #include "rescue.h"      // аварийный режим: своя точка Wi-Fi, время с телефона, смена сети
@@ -6385,12 +5983,13 @@ void calcTap(int x, int y) {
 // =====================================================================
 //  Меню: все экраны плитками с подписями, как на телефоне. Открывается кнопкой слева внизу
 //  главного экрана; «домик» внизу меню — назад. Экраны больше не листаются — только отсюда.
+//  Цитаты — не здесь, а в своём углу главного экрана.
 // =====================================================================
 struct LauncherState { bool open = false; } lc;
 
-enum LaunchAct : uint8_t { LA_SCREEN, LA_CALENDAR, LA_QUOTES, LA_NET, LA_SETTINGS };
+enum LaunchAct : uint8_t { LA_SCREEN, LA_CALENDAR, LA_NET, LA_SETTINGS };
 enum LaunchIcon : uint8_t { LI_TIMER, LI_TREE, LI_PLANET, LI_GRAPH, LI_RATES, LI_MARKETS, LI_LOSSES,
-                            LI_CALC, LI_CALENDAR, LI_QUOTES, LI_NET, LI_SETTINGS, LI_CLOCK };
+                            LI_CALC, LI_CALENDAR, LI_NET, LI_SETTINGS, LI_CLOCK };
 struct LaunchTile { const char* name; uint32_t color; LaunchIcon icon; LaunchAct act; Screen scr; };
 
 const LaunchTile LAUNCH_TILES[] = {
@@ -6403,7 +6002,6 @@ const LaunchTile LAUNCH_TILES[] = {
     {"Потери",      0xC0392B, LI_LOSSES,   LA_SCREEN,   S_LOSSES},
     {"Калькулятор", 0x636366, LI_CALC,     LA_SCREEN,   S_CALC},
     {"Календарь",   0xFFFFFF, LI_CALENDAR, LA_CALENDAR, S_CLOCK},
-    {"Цитаты",      0xF4B400, LI_QUOTES,   LA_QUOTES,   S_CLOCK},
     {"Интернет",    0x1E88E5, LI_NET,      LA_NET,      S_CLOCK},
     {"Настройки",   0x8E8E93, LI_SETTINGS, LA_SETTINGS, S_CLOCK},
 };
@@ -6494,9 +6092,6 @@ void drawLaunchIcon(const LaunchTile& t, int x, int y) {
             txt(d, cx, y + 24, F_M, RGB(26, 26, 26), col, TC_DATUM, 0, false);
             break;
         }
-        case LI_QUOTES:
-            drawQuoteIcon(cx - 15, cy - 11, wh, col);
-            break;
         case LI_NET:
             drawGlobe(cx, cy, 18, wh, col);
             break;
@@ -6548,7 +6143,6 @@ void launcherTap(int x, int y) {
     switch (t.act) {
         case LA_SCREEN:   current = t.scr; drawCurrent(true); break;
         case LA_CALENDAR: openCalendar(); break;
-        case LA_QUOTES:   openQuotes(); break;
         case LA_NET:      openNet(); break;
         case LA_SETTINGS: openSettings(); break;
     }
@@ -6995,10 +6589,14 @@ void loop() {
     if (!netDone && millis() - lastFetchAttempt >= nextFetchDelay) {
         lastFetchAttempt = millis();
         linkOk = fetchData();
+        netDone = true;
         if (linkOk) lastSuccess = millis();
         nextFetchDelay = linkOk ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
         dataVersion++;
     }
+
+    // Интернет: одна точка за проход, когда сервер в этот проход не опрашивали
+    if (!netDone && timeValid()) netTick();
 
     // Датчик в комнате
     if (millis() - lastDht >= DHT_INTERVAL_MS) {
@@ -7092,7 +6690,7 @@ void loop() {
     // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
     // обратный отсчёт в правом нижнем углу. Пока идёт тест скорости или проверка — не уходим.
     bool away = rs.open || lc.open || pop || qs.open || nw.open || st.open || calOpen || current != homeScreen();
-    if (away && (sp.running || ookla.running || nw.busy || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
+    if (away && ((nw.open && nw.running) || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
     unsigned long idleFor = millis() - lastInteraction;
     const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS
                                   : rs.open ? RESCUE_IDLE_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
