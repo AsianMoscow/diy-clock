@@ -1,11 +1,12 @@
 ﻿# Публикация изменений одной командой (из корня репозитория):
-#   .\deploy.ps1             — git push и обновление сервера на роутере
+#   .\deploy.ps1             — git push и обновление сервера на хостинге
 #   .\deploy.ps1 -Firmware   — то же + прошивка часов по воздуху
-# Роутер обновляется из той ветки, на которой он стоит (обычно dev).
-# Для входа на роутер без пароля нужен SSH-ключ — см. README, раздел «Обновление».
+# Сервер обновляется из той ветки, на которой он стоит (обычно dev); и без этого скрипта
+# он сам проверяет GitHub раз в 5 минут.
+# Для входа на хостинг без пароля нужен SSH-ключ — см. README, «Сервер на хостинге с нуля».
 param(
     [switch]$Firmware,
-    [string]$Router = "root@192.168.10.10"
+    [string]$Server = "root@clock.blackcamel.ru"
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,9 +30,9 @@ Step "git push"
 git push
 if ($LASTEXITCODE -ne 0) { Fail "git push не удался" }
 
-Step "Обновляю сервер на роутере"
-ssh $Router clock-update
-if ($LASTEXITCODE -ne 0) { Fail "обновление на роутере не удалось" }
+Step "Обновляю сервер на хостинге"
+ssh $Server diy-clock-update
+if ($LASTEXITCODE -ne 0) { Fail "обновление на хостинге не удалось" }
 
 if ($Firmware) {
     Step "Прошиваю часы по воздуху"

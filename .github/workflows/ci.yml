@@ -51,6 +51,7 @@ jobs:
         run: |
           python -m py_compile server/server.py
           sh -n server/update.sh server/install.sh server/run.sh
+          bash -n server/host/install.sh server/host/update.sh
 
   release:
     needs: build

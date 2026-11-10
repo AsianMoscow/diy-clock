@@ -1,5 +1,5 @@
 #pragma once
-#include "secrets.h"   // WIFI_SSID, WIFI_PASS, SERVER_HOST — см. secrets.example.h
+#include "secrets.h"   // WIFI_SSID, WIFI_PASS, SERVER_HOST, API_TOKEN — см. secrets.example.h
 
 // Личные переключатели для проверок (NY_FESTIVE_TEST, DECOR_TEST, …) — в include/local.h.
 // Его нет в git, поэтому git pull на него не ругается. Образец — local.example.h.
@@ -8,13 +8,28 @@
 #endif
 
 // --- Сервер ---
-#define SERVER_PORT  8080
+// Сервер часов на хостинге (server/host/install.sh): SERVER_HOST — в secrets.h
+// (clock.blackcamel.ru), порт — здесь или там же.
+#ifndef SERVER_PORT
+#define SERVER_PORT  777
+#endif
 #define API_PATH     "/api/v1/clock"
+
+// Токен доступа: часы шлют его в каждом запросе (заголовок X-Token). Тот же API_TOKEN —
+// в server.conf на хостинге (установщик его придумывает и показывает). Старое имя
+// REBOOT_TOKEN тоже подходит.
+#ifndef API_TOKEN
+#ifdef REBOOT_TOKEN
+#define API_TOKEN REBOOT_TOKEN
+#else
+#define API_TOKEN ""
+#endif
+#endif
 
 // --- Время ---
 #define TZ_INFO      "MSK-3"
-#define NTP_PRIMARY  SERVER_HOST      // NTP на роутере, работает без интернета
-#define NTP_FALLBACK "pool.ntp.org"
+#define NTP_PRIMARY  "ru.pool.ntp.org"
+#define NTP_FALLBACK "pool.ntp.org"     // третьим — шлюз (роутер): время и без интернета
 
 #define OTA_HOSTNAME "ESP8266-Clock-Display"
 
@@ -86,12 +101,6 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 #endif
 #ifndef QR_SHOW_PASS
 #define QR_SHOW_PASS 0   // 1 — пароль виден текстом рядом с кодом, 0 — только код
-#endif
-
-// --- Перезагрузка роутера из окна Internet checker ---
-// Токен должен совпадать с REBOOT_TOKEN в server.conf; задаётся в secrets.h.
-#ifndef REBOOT_TOKEN
-#define REBOOT_TOKEN ""
 #endif
 
 // --- Праздничная страница «Сегодня Новый год!» (салют, ёлка, подарки, снег) ---

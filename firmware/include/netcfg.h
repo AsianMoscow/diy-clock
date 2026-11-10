@@ -7,7 +7,7 @@
 
 static const char NETCFG_DEF_SSID[] = WIFI_SSID;
 static const char NETCFG_DEF_PASS[] = WIFI_PASS;
-static const char NETCFG_DEF_HOST[] = SERVER_HOST;
+static const char NETCFG_DEF_HOST[] = SERVER_HOST;     // clock.blackcamel.ru или IP
 
 #ifndef RESCUE_AP_SSID
 #define RESCUE_AP_SSID "DIY-Clock-SOS"   // точка доступа аварийного режима (rescue.h)

@@ -104,6 +104,16 @@ bool otaActive = false;       // идёт прошивка по Wi-Fi — нич
 bool rescueOn();          // аварийный режим (rescue.h)
 void rescueService();
 
+// NTP: два пула, третьим — шлюз (роутер на OpenWrt раздаёт время и без интернета).
+// Шлюз — последним: если роутер время не раздаёт, первая синхронизация не ждёт его таймаута.
+// sntp хранит указатели на имена — буфер статический.
+void startNtp() {
+    static char gw[16] = "";
+    if (WiFi.status() == WL_CONNECTED) strlcpy(gw, WiFi.gatewayIP().toString().c_str(), sizeof(gw));
+    if (gw[0] && strcmp(gw, "0.0.0.0") != 0) configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK, gw);
+    else configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK);
+}
+
 // Обслуживание фоном: OTA и стек Wi-Fi. Вызывается везде, где код чего-то ждёт, —
 // вместо delay(), чтобы прошивка по Wi-Fi начиналась с первого раза.
 void service() {
@@ -180,6 +190,14 @@ static WeatherIcon parseIcon(const char* s) {
     return W_UNKNOWN;
 }
 
+// Запрос к серверу часов: адрес и порт — из настроек (secrets.h или SOS), токен — в X-Token.
+// addHeader — только после begin(): begin() сбрасывает заголовки.
+bool apiBegin(HTTPClient& http, WiFiClient& client, const char* path) {
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) return false;
+    if (API_TOKEN[0]) http.addHeader("X-Token", API_TOKEN);
+    return true;
+}
+
 bool fetchData() {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(linkErr, "Нет Wi-Fi", sizeof(linkErr));
@@ -191,7 +209,7 @@ bool fetchData() {
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.useHTTP10(true);  // без chunked — парсим прямо из потока
 
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, API_PATH)) {
+    if (!apiBegin(http, client, API_PATH)) {
         strlcpy(linkErr, "Неверный адрес", sizeof(linkErr));
         return false;
     }
@@ -200,6 +218,7 @@ bool fetchData() {
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         if (code < 0) strlcpy(linkErr, "Сервер недоступен", sizeof(linkErr));
+        else if (code == 401 || code == 403) strlcpy(linkErr, "неверный API_TOKEN", sizeof(linkErr));
         else snprintf(linkErr, sizeof(linkErr), "HTTP %d", code);
         http.end();
         return false;
@@ -2081,7 +2100,7 @@ bool dvFetch(int m, int d) {
     http.useHTTP10(true);
     char path[48];
     snprintf(path, sizeof(path), "/api/v1/day?m=%d&d=%d&fmt=txt", m, d);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
+    if (!apiBegin(http, client, path)) {
         strlcpy(dv.err, "Неверный адрес", sizeof(dv.err));
         return false;
     }
@@ -2899,7 +2918,7 @@ bool fetchQuote(bool rnd, int idx) {
     char path[48];
     if (rnd) snprintf(path, sizeof(path), "/api/v1/quote?random=1");
     else snprintf(path, sizeof(path), "/api/v1/quote?i=%d", idx);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
+    if (!apiBegin(http, client, path)) {
         strlcpy(qs.err, "Неверный адрес", sizeof(qs.err));
         return false;
     }
@@ -3013,7 +3032,7 @@ void quotesTouch(int x, int y) {
 
 // =====================================================================
 //  Internet checker: окно со списком контрольных точек, открывается шариком
-//  в правом верхнем углу главного экрана. Проверяет роутер: /api/v1/net
+//  в правом верхнем углу главного экрана. Проверяет сервер: /api/v1/net
 // =====================================================================
 constexpr int NET_MAX = 8;
 constexpr unsigned long NET_FORCE_TIMEOUT_MS = 20000;   // ручная проверка идёт несколько секунд
@@ -3031,7 +3050,7 @@ struct NetWin {
     bool qr = false;               // вместо списка показан QR-код Wi-Fi
     bool speed = false;            // вместо списка — тест скорости со стрелкой
     bool confirm = false;          // открыт диалог «Перезагрузить сервер?»
-    long uptime = -1;              // аптайм роутера в момент запроса, сек
+    long uptime = -1;              // аптайм сервера в момент запроса, сек
     float load = -1;
     int count = 0;
     NetLevel level = NL_UNKNOWN;
@@ -3061,7 +3080,7 @@ bool fetchNet(bool force) {
     HTTPClient http;
     http.setTimeout(force ? NET_FORCE_TIMEOUT_MS : HTTP_TIMEOUT_MS);
     http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, force ? "/api/v1/net?force=1" : "/api/v1/net")) {
+    if (!apiBegin(http, client, force ? "/api/v1/net?force=1" : "/api/v1/net")) {
         strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
         return false;
     }
@@ -3306,8 +3325,8 @@ void drawWifiQr() {
 }
 
 // ---------- Скорость: две вкладки ----------
-//  «Быстрый»  — роутер качает файл (Selectel), большой стрелочный прибор 0–100 Мбит/с.
-//  «Speedtest» — Speedtest by Ookla на роутере: прибор поменьше и таблица — пинг, джиттер,
+//  «Быстрый»  — сервер качает файл (Selectel), большой стрелочный прибор 0–100 Мбит/с.
+//  «Speedtest» — Speedtest by Ookla на сервере: прибор поменьше и таблица — пинг, джиттер,
 //                загрузка, отдача, потери, сервер, провайдер.
 
 // Геометрия прибора — своя на каждой вкладке
@@ -3316,7 +3335,7 @@ constexpr GaugeGeo GEO_FAST = {CX, 168, 112, 100, 84, 128};
 constexpr GaugeGeo GEO_OOKLA = {124, 166, 92, 82, 66, 106};
 constexpr int G_A0 = 60, G_SWEEP = 240;           // углы TFT_eSPI: 0° — низ, по часовой; дуга 60°…300°
 constexpr float G_MAX = 100.0f;                   // Мбит/с на конце шкалы
-constexpr unsigned long SPEED_POLL_MS = 1000;      // реже — меньше рывков стрелки и нагрузки на роутер
+constexpr unsigned long SPEED_POLL_MS = 1000;      // реже — меньше рывков стрелки и нагрузки на сервер
 constexpr unsigned long SPEED_HTTP_MS = 2500;      // короткий таймаут: часы не «висят», сбой опроса не страшен
 constexpr int SPEED_MAX_FAILS = 5;                 // столько неудачных опросов подряд — тест считаем прерванным
 constexpr int S_BACK_W = 120, S_AGAIN_X = 16 + S_BACK_W + 8, S_CLOSE_X = 318;
@@ -3368,7 +3387,7 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     client.setTimeout(SPEED_HTTP_MS);
     http.useHTTP10(true);
     http.setReuse(false);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
+    if (!apiBegin(http, client, path)) {
         strlcpy(err, "Неверный адрес", errN);
         return false;
     }
@@ -3393,7 +3412,7 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     return !e;
 }
 
-// Опрос во время теста: одиночный сбой (роутер занят — канал забит тестом) не обрывает
+// Опрос во время теста: одиночный сбой (сервер занят — канал забит тестом) не обрывает
 // тест на часах, сдаёмся только после SPEED_MAX_FAILS неудач подряд
 bool speedRequest(bool start) {
     static int fails = 0;
@@ -3719,12 +3738,12 @@ bool dialogOkHit(int x, int y) {
 }
 
 void drawRebootDialog() {
-    drawConfirmDialog("Перезагрузить сервер?", "Интернет и часы пропадут", "примерно на 1–2 минуты.");
+    drawConfirmDialog("Перезапустить сервер?", "Данные на часах пропадут", "на несколько секунд.");
 }
 
 bool postReboot() {
-    if (!REBOOT_TOKEN[0]) {
-        strlcpy(nw.err, "Перезагрузка не настроена: задайте REBOOT_TOKEN в secrets.h и server.conf", sizeof(nw.err));
+    if (!API_TOKEN[0]) {
+        strlcpy(nw.err, "Перезапуск не настроен: задайте API_TOKEN в secrets.h и server.conf", sizeof(nw.err));
         return false;
     }
     if (WiFi.status() != WL_CONNECTED) {
@@ -3734,21 +3753,20 @@ bool postReboot() {
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/reboot")) {
+    if (!apiBegin(http, client, "/api/v1/reboot")) {
         strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
-    http.addHeader("X-Token", REBOOT_TOKEN);
     http.addHeader("Content-Type", "application/json");
     int code = http.POST("{}");
     http.end();
     if (code == HTTP_CODE_OK) {
-        strlcpy(nw.err, "Сервер перезагружается. Связь вернётся через 1–2 минуты.", sizeof(nw.err));
+        strlcpy(nw.err, "Сервер перезапускается. Связь вернётся через несколько секунд.", sizeof(nw.err));
         nw.info = true;
         return true;
     }
-    if (code == 403) strlcpy(nw.err, "Сервер отказал: проверьте REBOOT_TOKEN", sizeof(nw.err));
+    if (code == 401 || code == 403) strlcpy(nw.err, "Сервер отказал: проверьте API_TOKEN", sizeof(nw.err));
     else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
     else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
     else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
@@ -5371,7 +5389,7 @@ void postSensors() {
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/sensors")) return;
+    if (!apiBegin(http, client, "/api/v1/sensors")) return;
     http.setUserAgent("DIYClock/" FW_FULL);
     http.addHeader("Content-Type", "application/json");
     int code = http.POST(json);
@@ -5404,7 +5422,7 @@ bool fetchHistory() {
     http.useHTTP10(true);
     char path[64];
     snprintf(path, sizeof(path), "/api/v1/history?hours=24&points=%d&fields=t,p", HIST_POINTS);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) return false;
+    if (!apiBegin(http, client, path)) return false;
     http.setUserAgent("DIYClock/" FW_FULL);
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
@@ -5903,7 +5921,7 @@ bool fetchForecast() {
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/forecast")) {
+    if (!apiBegin(http, client, "/api/v1/forecast")) {
         strlcpy(fcd.err, "Неверный адрес", sizeof(fcd.err));
         return false;
     }
@@ -6737,7 +6755,7 @@ void setup() {
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     waitWhile([] { return WiFi.status() != WL_CONNECTED; }, 20000UL);
 
-    configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK);
+    startNtp();
     logoStage(1, WiFi.status() == WL_CONNECTED ? "Синхронизация времени…" : "Нет Wi-Fi, ждём время…");
     waitWhile([] { return !timeValid(); }, 15000UL);
 

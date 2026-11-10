@@ -99,4 +99,4 @@ Run push -q
 Run push -q origin $tag
 
 Run switch -q dev
-Step "Готово: $tag. Роутер на dev подхватит изменения сам; прошивка — .\deploy.ps1 -Firmware"
+Step "Готово: $tag. Сервер на dev подхватит изменения сам; прошивка — .\deploy.ps1 -Firmware"

@@ -1,5 +1,9 @@
 """Бэкенд для DIY-часов: собирает данные в фоне и отдаёт их из кэша.
 
+Работает на хостинге (clock.blackcamel.ru:777, установка — server/host/install.sh)
+или по-старому на роутере (server/install.sh). Если задан API_TOKEN, все /api/ требуют
+заголовок X-Token (или ?token=) — сервер смотрит в интернет, чужим тут делать нечего.
+
 Эндпоинты:
   GET /api/v1/clock   — всё для часов, компактный JSON
   GET /api/v1/status  — версия сервера, состояние источников, какие часы подключались
@@ -8,12 +12,13 @@
   POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
   GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
   GET /api/v1/net     — Internet checker: проверка контрольных точек: ?force=1 — проверить сейчас
-                        (+ аптайм и нагрузка роутера)
-  POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
+                        (+ аптайм и нагрузка сервера)
+  POST /api/v1/reboot — перезапустить сервер (на хостинге) или перезагрузить роутер (REBOOT_CMD)
   POST /api/v1/speed  — запустить тест скорости (GET — текущее состояние)
   POST /api/v1/ookla  — Speedtest by Ookla: пинг, джиттер, загрузка, отдача (GET — состояние)
   GET /api/v1/forecast — прогноз на сегодня и по часам на сутки (окно погоды на часах)
   GET /api/v1/day     — факты о дне из Википедии: ?m=10&d=13[&fmt=txt] (кэш в facts/)
+  GET /               — «сервер работает» и версия, без данных и без токена
 """
 import os
 import re
@@ -26,6 +31,7 @@ import subprocess
 import ipaddress
 import asyncio
 import logging
+import signal
 
 import aiohttp
 from aiohttp import web
@@ -35,13 +41,16 @@ __version__ = "3.5.0"   # запасной вариант, если git недо
 
 def git_version(default):
     """Версия как у прошивки: старший тег vX.Y.Z + число коммитов: «2.9.0+31»,
-    ровно на теге — «2.9.0». Теги на роутер приносит update.sh (git fetch --tags)."""
+    ровно на теге — «2.9.0». Теги приносит update.sh (git fetch --tags)."""
     import subprocess
     here = os.path.dirname(os.path.abspath(__file__))
 
     def git(*args):
         try:
-            r = subprocess.run(["git", *args], cwd=here, capture_output=True, text=True, timeout=5)
+            # safe.directory: на хостинге репозиторий принадлежит root, а сервер работает
+            # от своего пользователя — без этого git отказывается читать «чужой» репозиторий
+            r = subprocess.run(["git", "-c", "safe.directory=*", *args], cwd=here,
+                               capture_output=True, text=True, timeout=5)
             return r.stdout.strip() if r.returncode == 0 else None
         except Exception:
             return None
@@ -77,8 +86,17 @@ LATITUDE = float(os.environ.get("LAT", 45.0245))
 LONGITUDE = float(os.environ.get("LON", 37.5022))
 LOW_BALANCE = float(os.environ.get("LOW_BALANCE", 100))
 
-HOST = os.environ.get("HOST", "0.0.0.0")   # на роутере — LAN-адрес
-PORT = int(os.environ.get("PORT", 8080))
+HOST = os.environ.get("HOST", "0.0.0.0")   # на хостинге — 0.0.0.0, на роутере — LAN-адрес
+PORT = int(os.environ.get("PORT", 777))
+
+# Токен доступа: часы шлют его в заголовке X-Token (API_TOKEN в secrets.h).
+# Пусто — сервер открыт всем (годится только внутри домашней сети). Старое имя REBOOT_TOKEN
+# тоже подходит: тогда менять secrets.h на часах не нужно.
+API_TOKEN = os.environ.get("API_TOKEN") or os.environ.get("REBOOT_TOKEN", "")
+
+# Куда писать историю, кэш источников и факты дня. По умолчанию — рядом с server.py,
+# на хостинге — /var/lib/diy-clock (код там только для чтения).
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
 
 # Интервалы обновления источников, сек
 INTERVALS = {
@@ -153,7 +171,7 @@ async def fetch_balance(_session):
     # Для биллинга — отдельная сессия: свежие куки на каждый вход
     timeout = aiohttp.ClientTimeout(total=25)
     headers = {**DEFAULT_HEADERS, "Referer": BILL_URL}
-    async with aiohttp.ClientSession(headers=headers, timeout=timeout) as s:
+    async with aiohttp.ClientSession(headers=headers, timeout=timeout, trust_env=True) as s:
         async with s.get(BILL_URL) as r:
             r.raise_for_status()
             html = await r.text()
@@ -358,7 +376,7 @@ SOURCES = {
 
 # Последние удачные данные всех источников — на диск: после перезапуска сервера или роутера
 # часы сразу получают их (с честным возрастом), а не пустоту до первого удачного запроса.
-SOURCES_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources_cache.json")
+SOURCES_CACHE = os.path.join(DATA_DIR, "sources_cache.json")
 
 
 def save_sources():
@@ -414,28 +432,32 @@ def section(name, transform=None):
 
 
 # ---------- Internet checker ----------
-# Роутер раз в NET_INTERVAL секунд проверяет контрольные точки, часы показывают итог шариком
+# Сервер раз в NET_INTERVAL секунд проверяет контрольные точки, часы показывают итог шариком
 # в углу главного экрана, а касание шарика открывает список точек.
+# На хостинге проверяется связь самого хостинга; домашний интернет видно по тому, что часы
+# вообще достучались до сервера (иначе внизу экрана «Нет связи с сервером»).
 # NET_CHECKS в server.conf — свои точки, по одной на строку (или через «;»):
-#   Название|ping|хост             ping (на роутере)
+#   Название|ping|хост             ping (с сервера)
 #   Название|dns|домен             резолвится ли имя
 #   Название|http|https://адрес    HTTP-ответ 2xx/3xx (и 4xx — сайт ответил)
 #   ...|хост@awg3pl                через интерфейс туннеля (для http нужен curl)
 # Точки на частных адресах (шлюз и т.п.) не считаются «интернетом»: если отвечают только они —
 # итог «нет интернета».
 DEFAULT_NET_CHECKS = """
-Шлюз Keenetic|ping|192.168.10.1
-Интернет (Яндекс DNS)|ping|77.88.8.8
+Яндекс DNS|ping|77.88.8.8
+Cloudflare|ping|1.1.1.1
 DNS|dns|ya.ru
 Яндекс|http|https://ya.ru
 Google|http|https://www.google.com/generate_204
-Туннель AWG|ping|1.1.1.1@awg3pl
-YouTube через туннель|http|https://www.youtube.com@awg3pl
-Instagram через туннель|http|https://www.instagram.com@awg3pl
+YouTube|http|https://www.youtube.com
+Telegram|http|https://telegram.org
+GitHub|http|https://github.com
 """
 NET_INTERVAL = int(os.environ.get("NET_INTERVAL", 120))
-REBOOT_TOKEN = os.environ.get("REBOOT_TOKEN", "")      # пусто — перезагрузка с часов выключена
-REBOOT_CMD = os.environ.get("REBOOT_CMD", "reboot")
+# Кнопка «Перезагрузить» в Internet checker. self — перезапустить только сервер часов
+# (systemd поднимет его за пару секунд); на хостинге так по умолчанию — перезагружать чужую
+# машину с часов незачем. На роутере (запуск не из systemd) — по-старому reboot.
+REBOOT_CMD = os.environ.get("REBOOT_CMD") or ("self" if os.environ.get("INVOCATION_ID") else "reboot")
 NET_MAX_CHECKS = 8          # больше на экран часов не поместится
 NET_DOH = "https://1.1.1.1/dns-query"
 
@@ -656,7 +678,7 @@ def speed_state():
 
 # ---------- Speedtest by Ookla (вкладка «Speedtest» на часах) ----------
 # Официальный консольный speedtest: пинг, джиттер, загрузка, отдача, потери, сервер, провайдер.
-# Ставится на роутер отдельно (см. README). Прогресс читаем построчно: -f jsonl -p yes.
+# Ставится на сервер отдельно (см. README). Прогресс читаем построчно: -f jsonl -p yes.
 OOKLA_BIN = os.environ.get("OOKLA_BIN") or shutil.which("speedtest") or "/usr/bin/speedtest"
 OOKLA_SERVER = os.environ.get("OOKLA_SERVER", "")           # id сервера; пусто — выберет сам
 OOKLA_TIMEOUT = 120
@@ -719,7 +741,7 @@ async def ookla_run():
     Ookla.ping = Ookla.jitter = Ookla.dl = Ookla.ul = Ookla.loss = None
     Ookla.server = Ookla.isp = Ookla.url = ""
     if not os.path.exists(OOKLA_BIN):
-        Ookla.err = "Нет speedtest на роутере"
+        Ookla.err = "Нет speedtest на сервере"
         Ookla.running, Ookla.done = False, True
         return
     args = [OOKLA_BIN, "--accept-license", "--accept-gdpr", "-f", "jsonl", "-p", "yes"]
@@ -863,7 +885,7 @@ def load_quotes():
 # Роутер берёт статью «13 октября» из русской Википедии (разделы «Праздники и памятные дни»,
 # «События», «Родились», «Приметы»), чистит вики-разметку, отбирает самое интересное и
 # кэширует на диск: facts/MM-DD.json рядом с server.py. Часы спрашивают /api/v1/day?m=10&d=13.
-FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts"))
+FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(DATA_DIR, "facts"))
 FACTS_MAX_AGE = 60 * 86400                 # раз в два месяца освежать кэш
 FACTS_VER = 2                              # меняется формат/порядок — старый кэш пересобирается
 FACTS_LIMIT = 4600                         # байт текста на день — столько часы держат в памяти
@@ -1115,7 +1137,7 @@ async def quote_handler(request):
 # ---------- История датчиков (графики) ----------
 # Минутные показания часов: {минута_unix: {"t": °C, "h": %, "p": гПа}}. Храним 25 часов,
 # раз в 10 минут и при остановке сохраняем в файл (не в /tmp — там оперативная память).
-HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json"))
+HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(DATA_DIR, "history.json"))
 HISTORY_KEEP_MIN = 25 * 60
 HISTORY_SAVE_SEC = 600
 SENSORS = {}
@@ -1246,7 +1268,7 @@ async def clock_handler(request):
 
 
 def host_info():
-    """Аптайм и нагрузка роутера, на котором работает сервер."""
+    """Аптайм и нагрузка машины, на которой работает сервер (хостинг или роутер)."""
     info = {"uptime": None, "load": None}
     try:
         with open("/proc/uptime") as f:
@@ -1286,21 +1308,48 @@ async def ookla_handler(request):
     return web.json_response(ookla_state())
 
 
+def restart_self():
+    """SIGTERM себе: aiohttp штатно останавливается (история сохраняется), systemd запускает заново."""
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
 async def reboot_handler(request):
-    """Перезагрузка роутера с часов. Только POST с заголовком X-Token = REBOOT_TOKEN из server.conf;
-    без REBOOT_TOKEN перезагрузка выключена (иначе её мог бы дёрнуть любой гость в сети)."""
+    """Перезапуск сервера (или перезагрузка роутера — REBOOT_CMD) с часов. Только с токеном:
+    без API_TOKEN кнопка выключена (иначе её мог бы дёрнуть кто угодно)."""
     note_client(request)
-    if not REBOOT_TOKEN:
+    if not API_TOKEN:
         return web.json_response({"ok": False, "err": "Перезагрузка выключена на сервере"}, status=403)
-    if not hmac.compare_digest(request.headers.get("X-Token", "").encode("utf-8", "replace"),
-                               REBOOT_TOKEN.encode("utf-8")):
+    if not token_ok(request):
         log.warning("перезагрузка: неверный токен от %s", request.remote)
         return web.json_response({"ok": False, "err": "Неверный токен"}, status=403)
-    log.warning("перезагрузка роутера по запросу %s (%s)", request.remote,
+    log.warning("перезагрузка (%s) по запросу %s (%s)", REBOOT_CMD, request.remote,
                 request.headers.get("User-Agent", "?"))
-    # ответить часам и только потом перезагрузиться
-    asyncio.get_running_loop().call_later(2, lambda: subprocess.Popen(REBOOT_CMD.split()))
-    return web.json_response({"ok": True})
+    # ответить часам и только потом перезапуститься
+    if REBOOT_CMD == "self":
+        asyncio.get_running_loop().call_later(1, restart_self)
+    else:
+        asyncio.get_running_loop().call_later(2, lambda: subprocess.Popen(REBOOT_CMD.split()))
+    return web.json_response({"ok": True, "mode": "restart" if REBOOT_CMD == "self" else "reboot"})
+
+
+def token_ok(request):
+    got = request.headers.get("X-Token") or request.query.get("token") or ""
+    return hmac.compare_digest(got.encode("utf-8", "replace"), API_TOKEN.encode("utf-8"))
+
+
+@web.middleware
+async def auth_middleware(request, handler):
+    """С API_TOKEN всё под /api/ — только с токеном. Ответ 401 часы показывают как «неверный токен»."""
+    if API_TOKEN and request.path.startswith("/api/") and not token_ok(request):
+        log.warning("без токена: %s %s от %s (%s)", request.method, request.path, request.remote,
+                    request.headers.get("User-Agent", "?"))
+        return web.json_response({"ok": False, "err": "Нужен токен (X-Token)"}, status=401)
+    return await handler(request)
+
+
+async def root_handler(request):
+    return web.Response(text=f"DIY Clock server {__version__}: работает\n",
+                        content_type="text/plain", charset="utf-8")
 
 
 async def status_handler(request):
@@ -1329,8 +1378,10 @@ async def legacy_handler(request):
 
 async def on_startup(app):
     load_sources()
+    # trust_env: HTTPS_PROXY / NO_PROXY из server.conf — если хостинг не видит часть
+    # источников (заблокированы в стране хостинга), их можно пустить через прокси
     app["session"] = aiohttp.ClientSession(
-        headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=15)
+        headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=15), trust_env=True
     )
     app["tasks"] = [asyncio.create_task(run_source(src, app["session"])) for src in SOURCES.values()]
     history_load()
@@ -1347,7 +1398,8 @@ async def on_cleanup(app):
     history_save()
 
 
-app = web.Application()
+app = web.Application(middlewares=[auth_middleware])
+app.router.add_get("/", root_handler)
 app.router.add_get("/api/v1/clock", clock_handler)
 app.router.add_get("/api/v1/status", status_handler)
 app.router.add_get("/api/balance", legacy_handler)
@@ -1366,5 +1418,6 @@ app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 
 if __name__ == "__main__":
-    log.info("clock server v%s on http://%s:%d", __version__, HOST, PORT)
+    log.info("clock server v%s on http://%s:%d, токен %s, данные в %s", __version__, HOST, PORT,
+             "задан" if API_TOKEN else "НЕ задан — сервер открыт всем", DATA_DIR)
     web.run_app(app, host=HOST, port=PORT, print=None)

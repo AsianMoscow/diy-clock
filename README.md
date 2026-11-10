@@ -1,7 +1,7 @@
 # DIY-часы
 
-Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на роутере
-(Raspberry Pi 4B, OpenWrt 24.x, 192.168.10.10).
+Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на хостинге
+`http://clock.blackcamel.ru:777` (Python, служба systemd; раньше жил на роутере).
 
 ```
 diy-clock/
@@ -29,14 +29,16 @@ diy-clock/
     ├── requirements.txt
     ├── install.sh            создаёт venv и ставит зависимости
     ├── run.sh                запуск из venv (для автозагрузки)
-    ├── update.sh             обновление на роутере (cron раз в 5 мин, clock-update)
-    ├── server.conf.example   -> server.conf (логин, пароль, адрес)
+    ├── update.sh             обновление на роутере (старый вариант, clock-update)
+    ├── host/install.sh       установка на хостинг одной командой (systemd, порт 777)
+    ├── host/update.sh        обновление на хостинге (таймер раз в 5 мин, diy-clock-update)
+    ├── server.conf.example   -> server.conf (логин, пароль, токен, порт)
     └── quotes.txt            цитаты для читалки на часах
 ```
 
 ## Оглавление
 
-- [Переустановка сервера на роутере — коротко](REINSTALL.md)
+- [Переустановка сервера — коротко](REINSTALL.md)
 - [Шпаргалка](#шпаргалка)
   - [Где что лежит](#где-что-лежит)
   - [Ветки](#ветки)
@@ -46,7 +48,7 @@ diy-clock/
   - [Всё проверено → релиз в main](#всё-проверено--релиз-в-main)
   - [Срочное исправление того, что уже в main](#срочное-исправление-того-что-уже-в-main)
   - [Откат](#откат)
-  - [Роутер](#роутер)
+  - [Сервер на хостинге](#сервер-на-хостинге)
   - [Полный цикл](#полный-цикл)
   - [Если что-то пошло не так](#если-что-то-пошло-не-так)
 - [Полный цикл разработки — по шагам](#полный-цикл-разработки--по-шагам)
@@ -87,8 +89,10 @@ diy-clock/
   - [Дисплей MHS-3.5"](#дисплей-mhs-35)
   - [Барометр BMP280](#барометр-bmp280)
   - [Датчик DHT22](#датчик-dht22)
-- [Сервер на роутере с нуля](#сервер-на-роутере-с-нуля)
-  - [Эндпоинты (порт 8080)](#эндпоинты-порт-8080)
+- [Сервер на хостинге с нуля](#сервер-на-хостинге-с-нуля)
+  - [Переезд с роутера](#переезд-с-роутера)
+  - [Эндпоинты (порт 777)](#эндпоинты-порт-777)
+- [Сервер на роутере (старый вариант)](#сервер-на-роутере-старый-вариант)
 
 ## Шпаргалка
 
@@ -98,10 +102,12 @@ diy-clock/
 |---|---|
 | Репозиторий на компьютере | `C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock` |
 | Репозиторий на GitHub | `https://github.com/AsianMoscow/diy-clock` (приватный) |
-| Сервер на роутере | `/root/diy-clock/server` (только папка `server`, sparse checkout) |
-| Лог сервера | `/tmp/clock-server.log` |
-| Журнал обновлений | `/tmp/clock-update.log` |
-| Секреты (не в git!) | `firmware/include/secrets.h` (Wi-Fi), `server/server.conf` (биллинг) |
+| Сервер на хостинге | `/opt/diy-clock/server` (только папка `server`, sparse checkout), `http://clock.blackcamel.ru:777` |
+| Настройки сервера | `/etc/diy-clock/server.conf` (логин кабинета, токен) |
+| Данные сервера | `/var/lib/diy-clock` (история графиков, кэш, факты дня) |
+| Журнал сервера | `journalctl -u diy-clock` |
+| Журнал обновлений | `journalctl -u diy-clock-update` |
+| Секреты (не в git!) | `firmware/include/secrets.h` (Wi-Fi, токен), `/etc/diy-clock/server.conf` (биллинг, токен) |
 
 VS Code открывать через **File → Open Workspace from File → `diy-clock.code-workspace`**.
 Команды git можно запускать из любой подпапки — репозиторий один на весь `diy-clock`.
@@ -112,13 +118,13 @@ VS Code открывать через **File → Open Workspace from File → `d
 ```
 feature/имя ──●──●──●─┐                  новая, не тестированная возможность
                       ↓ заработало
-dev        ──●────────●──●──┐            рабочая: на ней часы и роутер для проверки
+dev        ──●────────●──●──┐            рабочая: на ней часы и сервер для проверки
                             ↓ всё проверено
 main       ──●──────────────●            только проверенные версии, с тегами v2.7.0, v2.8.0…
 ```
 
 - В `main` руками не коммитим — туда попадает только `merge` из `dev` (или `hotfix/...`).
-- Роутер обновляется из той ветки, на которой стоит (обычно `dev`).
+- Сервер обновляется из той ветки, на которой стоит (обычно `dev`).
 - Тег ставим на каждый релиз в `main` — по нему всегда можно вернуться к прошитой версии.
 
 ### Каждый день
@@ -134,7 +140,7 @@ main       ──●──────────────●            т�
 | История | `git log --oneline --graph --all -20` |
 | Чем отличается от прошлой версии | `git diff v2.7.0 --stat` |
 
-Сервер обновится и сам: роутер проверяет GitHub раз в 5 минут. `deploy.ps1` — когда не хочется ждать.
+Сервер обновится и сам: сервер проверяет GitHub раз в 5 минут. `deploy.ps1` — когда не хочется ждать.
 
 ### Новая возможность
 
@@ -148,10 +154,10 @@ git commit -m "Батарея: замер напряжения на A0"
 git push -u origin feature/battery     # первый push ветки; дальше просто git push
 ```
 
-Пока работаете в `feature/...`, роутер стоит на `dev` и сервер не меняется. Если фича
-затрагивает сервер и его надо проверить — временно переключите роутер на эту ветку:
-`cd /root/diy-clock && git fetch && git switch feature/battery && clock-update -f`
-(обратно: `git switch dev && clock-update -f`).
+Пока работаете в `feature/...`, сервер стоит на `dev` и сервер не меняется. Если фича
+затрагивает сервер и его надо проверить — временно переключите сервер на эту ветку:
+`cd /opt/diy-clock && git fetch && git switch feature/battery && diy-clock-update -f`
+(обратно: `git switch dev && diy-clock-update -f`).
 
 Не взлетело — выбросить ветку:
 
@@ -167,7 +173,7 @@ git push origin --delete feature/battery
 git switch dev
 git pull
 git merge --no-ff feature/battery -m "Фича: батарея"
-git push                                 # роутер подхватит сам в течение 5 минут
+git push                                 # сервер подхватит сам в течение 5 минут
 git branch -d feature/battery
 git push origin --delete feature/battery
 ```
@@ -211,26 +217,28 @@ git branch -d hotfix/quotes
 | Что | Команды |
 |---|---|
 | Прошить часы проверенной версией | `git switch --detach v2.7.0` → `cd firmware` → `pio run -e ota -t upload` → `cd ..` → `git switch dev` |
-| Вернуть сервер на последний релиз (на роутере) | `cd /root/diy-clock && git switch main && clock-update -f` |
-| Вернуть роутер на рабочую ветку | `cd /root/diy-clock && git switch dev && clock-update -f` |
+| Вернуть сервер на последний релиз (на сервере) | `cd /opt/diy-clock && git switch main && diy-clock-update -f` |
+| Вернуть сервер на рабочую ветку | `cd /opt/diy-clock && git switch dev && diy-clock-update -f` |
 | Выбросить незакоммиченные правки файла | `git restore путь/к/файлу` |
 | Отменить последний коммит, оставив изменения | `git reset --soft HEAD~1` (только если ещё не делали push) |
 | Отменить запушенный коммит | `git revert <хеш>` → `git push` |
 
 Перед `git switch` всё закоммитьте или уберите в сторону: `git stash` (вернуть — `git stash pop`).
 
-### Роутер
+### Сервер на хостинге
 
-| Хочу | Команда (ssh root@192.168.10.10) |
+| Хочу | Команда (ssh root@clock.blackcamel.ru) |
 |---|---|
-| Обновить сервер сейчас | `clock-update` |
-| Перезапустить без обновлений (например, после правки `server.conf`) | `clock-update -f` |
-| Какая версия работает | `cd /root/diy-clock && git log --oneline -1` |
-| На какой ветке роутер | `cd /root/diy-clock && git branch` |
-| Журнал обновлений | `cat /tmp/clock-update.log` |
-| Лог сервера | `tail -f /tmp/clock-server.log` (выход — Ctrl+C) |
-| Жив ли сервер | `ps \| grep server.py \| grep -v grep` |
-| Что отдаёт сервер | `curl -s http://192.168.10.10:8080/api/v1/status` |
+| Обновить сервер сейчас | `diy-clock-update` |
+| Перезапустить без обновлений (например, после правки настроек) | `diy-clock-update -f` |
+| Поправить настройки | `nano /etc/diy-clock/server.conf`, потом `diy-clock-update -f` |
+| Какая версия работает | `curl -s http://127.0.0.1:777/` |
+| На какой ветке сервер | `git -C /opt/diy-clock branch` |
+| Журнал обновлений | `journalctl -u diy-clock-update -n 30` |
+| Журнал сервера | `journalctl -u diy-clock -f` (выход — Ctrl+C) |
+| Жив ли сервер | `systemctl status diy-clock` |
+| Токен часов | `grep ^API_TOKEN /etc/diy-clock/server.conf` |
+| Что отдаёт сервер | `curl -s -H "X-Token: ТОКЕН" http://clock.blackcamel.ru:777/api/v1/status` |
 
 ### Полный цикл
 
@@ -243,11 +251,12 @@ git branch -d hotfix/quotes
 |---|---|
 | `git push`: «Password authentication is not supported» | Нужен вход через браузер (`git config --global credential.helper manager`) или токен вместо пароля; логин — `AsianMoscow`, не почта |
 | «Repository not found» | Проверить адрес `git remote -v`; у токена должен быть доступ к `diy-clock` |
-| Роутер: `git pull` ругается на локальные изменения | `cd /root/diy-clock && git status`, лишнее откатить: `git checkout -- server` |
-| Роутер: вывод git с мусором вида `[33m` и тильдами | `git config --global core.pager cat` |
-| Сервер не поднимается после обновления | `tail -n 30 /tmp/clock-server.log`; откатить: `git switch main && clock-update -f` |
+| Сервер: `git pull` ругается на локальные изменения | `cd /opt/diy-clock && git status`, лишнее откатить: `git checkout -- server` |
+| Сервер не поднимается после обновления | `journalctl -u diy-clock -n 30`; откатить: `cd /opt/diy-clock && git switch main && diy-clock-update -f` |
+| Внизу часов «Нет связи с сервером: неверный API_TOKEN» | `API_TOKEN` в `secrets.h` и в `/etc/diy-clock/server.conf` разные — сделать одинаковыми и перешить |
+| «Нет связи с сервером: Сервер недоступен» | С хостинга: `curl -s http://127.0.0.1:777/`; снаружи — DNS `clock.blackcamel.ru` и фаервол хостера (порт 777/tcp) |
 | `.\deploy.ps1`: «выполнение сценариев отключено» | Один раз: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` и `Unblock-File .\deploy.ps1` |
-| `deploy.ps1` спрашивает пароль роутера | Не настроен SSH-ключ — см. «Сервер на роутере с нуля», шаг 7 |
+| `deploy.ps1` спрашивает пароль сервера | Не настроен SSH-ключ — см. «Сервер на хостинге с нуля», вход без пароля |
 | OTA не проходит | Прошить по USB: `pio run -e usb -t upload`; проверить IP часов в `upload_port` |
 | Не собирается: нет `secrets.h` | Скопировать `firmware/include/secrets.example.h` → `secrets.h` и вписать Wi-Fi |
 | Перед коммитом — проверка, что секреты не уходят | `git status` не должен показывать `secrets.h`, `server.conf`, `.pio`, `.vscode` |
@@ -257,12 +266,12 @@ git branch -d hotfix/quotes
 Подробная версия шпаргалки: от идеи до релиза, каждый шаг — что делает, зачем,
 что должно получиться и что делать, если нет. Команды для компьютера — PowerShell
 в корне репозитория (`C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock`),
-для роутера — по SSH (`ssh root@192.168.10.10`).
+для сервера — по SSH (`ssh root@clock.blackcamel.ru`).
 
 ### Как ходит код
 
 ```
- Компьютер (VS Code + PIO)          GitHub                 Роутер (OpenWrt)
+ Компьютер (VS Code + PIO)          GitHub                 Сервер (OpenWrt)
  ─────────────────────────          ──────                 ────────────────
  правка → commit ─── git push ───▶  dev / main / feature ◀── git pull раз в 5 мин (cron)
       │                                                     → если менялся server/ —
@@ -273,10 +282,10 @@ git branch -d hotfix/quotes
 
 - **Прошивка** идёт с компьютера прямо в часы по Wi-Fi. GitHub в этом не участвует:
   в часах то, что лежало в папке на компьютере в момент прошивки.
-- **Сервер** идёт через GitHub: компьютер → `git push` → роутер забирает сам
-  (или сразу по `.\deploy.ps1`). Роутер берёт код из **той ветки, на которой стоит**.
+- **Сервер** идёт через GitHub: компьютер → `git push` → сервер забирает сам
+  (или сразу по `.\deploy.ps1`). Сервер берёт код из **той ветки, на которой стоит**.
 - Поэтому «какая версия где» = на какой ветке был компьютер при прошивке
-  и на какой ветке стоит роутер.
+  и на какой ветке стоит сервер.
 
 ### Шаг 0. Исходное состояние
 
@@ -288,10 +297,10 @@ git pull
 git status                      # nothing to commit, working tree clean
 ```
 
-На роутере проверить, что он тоже на `dev`:
+На сервере проверить, что он тоже на `dev`:
 
 ```sh
-cd /root/diy-clock && git branch          # * dev
+cd /opt/diy-clock && git branch          # * dev
 ```
 
 Если `git status` показывает изменения — это незаконченная прошлая работа: закоммитить её
@@ -318,10 +327,10 @@ git switch -c feature/battery
 | Праздники | `firmware/include/holidays.h` | |
 | Шрифт или набор символов | `firmware/tools/make_fonts.py` → `python tools/make_fonts.py` | сгенерированные `include/fonts/*.h` тоже коммитить |
 | Сервер | `server/server.py` | |
-| Новая библиотека Python | `server/requirements.txt` | роутер сам переустановит venv |
+| Новая библиотека Python | `server/requirements.txt` | сервер сам переустановит venv |
 | Обмен часы ↔ сервер (новое поле, новый адрес API) | и `main.cpp`, и `server.py` | сервер должен понимать и старые часы: сначала обновляется сервер, потом прошиваются часы |
 | Цитаты | `server/quotes.txt` | сервер перечитывает сам, перезапуск не нужен |
-| Настройки сервера с паролями | `server/server.conf` **на роутере** | в git не хранится; после правки — `clock-update -f` |
+| Настройки сервера с паролями | `/etc/diy-clock/server.conf` **на хостинге** | в git не хранится; после правки — `diy-clock-update -f` |
 
 ### Шаг 3. Компиляция
 
@@ -371,21 +380,21 @@ git push -u origin feature/battery      # первый раз; дальше пр
 
 ### Шаг 6. Проверка сервера (если менялся `server/`)
 
-Роутер временно переводится на ветку фичи:
+Сервер временно переводится на ветку фичи:
 
 ```sh
-cd /root/diy-clock
+cd /opt/diy-clock
 git fetch
 git switch feature/battery
-clock-update -f
-curl -s http://192.168.10.10:8080/api/v1/status | head -c 120; echo
+diy-clock-update -f
+curl -s http://127.0.0.1:777/ | head -c 120; echo
 ```
 
-- Успех: `clock-update` пишет «сервер работает: <последний коммит>», в `status` — новая
+- Успех: `diy-clock-update` пишет «сервер перезапущен (<коммит>)», `curl` — новая
   версия, часы показывают данные (зелёная точка связи в углу).
-- Сервер не поднялся: `tail -n 30 /tmp/clock-server.log` — там ошибка Python.
-  Быстро вернуть рабочий: `git switch dev && clock-update -f`.
-- Пока роутер на ветке фичи, cron обновляет его из неё — новые `git push` в фичу
+- Сервер не поднялся: `journalctl -u diy-clock -n 30` — там ошибка Python.
+  Быстро вернуть рабочий: `git switch dev && diy-clock-update -f`.
+- Пока сервер на ветке фичи, таймер обновляет его из неё — новые `git push` в фичу
   приедут сами (или сразу: `.\deploy.ps1` с компьютера).
 
 ### Шаг 7. Нашёл ошибку — чиню в той же ветке
@@ -407,14 +416,14 @@ git branch -d feature/battery   # маленькая -d: откажется, е�
 git push origin --delete feature/battery
 ```
 
-Роутер — обратно на `dev`:
+Сервер — обратно на `dev`:
 
 ```sh
-cd /root/diy-clock
+cd /opt/diy-clock
 git switch dev
 git pull
 git branch -D feature/battery
-clock-update -f
+diy-clock-update -f
 ```
 
 - `--no-ff` оставляет в истории отдельный узел «Фича: …» — видно, что во что вливалось.
@@ -506,7 +515,7 @@ git switch feature/a             # вернуться к первой
 
 - Перед `git switch` — закоммитить (или `git stash`, вернуть — `git stash pop`).
 - Прошивка в часах — из той ветки, на которой вы были при `pio run ... upload`.
-- Роутер может стоять только на одной ветке — сервер проверять по очереди.
+- Сервер может стоять только на одной ветке — сервер проверять по очереди.
 - Влили `feature/a` в `dev` — подтянуть это в `feature/b`, чтобы не разойтись:
   `git switch feature/b` → `git merge dev`.
 
@@ -514,10 +523,10 @@ git switch feature/a             # вернуться к первой
 
 | Ситуация | Что делать |
 |---|---|
-| Удалил ветку до слияния | Коммиты живы ещё 30 дней. Найти номер: `git reflog` (или на роутере `git log --oneline -1`), восстановить: `git branch feature/имя <номер>` и слить |
+| Удалил ветку до слияния | Коммиты живы ещё 30 дней. Найти номер: `git reflog` (или на сервере `git log --oneline -1`), восстановить: `git branch feature/имя <номер>` и слить |
 | `CONFLICT` при `merge` | `git status` покажет файлы. Не хочется разбираться — `git merge --abort`, всё вернётся как было |
 | Закоммитил в `main` напрямую, ещё не запушил | `git switch main` → `git reset --hard origin/main` (локальный коммит пропадёт — сначала перенесите нужное в `dev`) |
-| Роутер на удалённой ветке, `clock-update`: «git pull не удался» | `cd /root/diy-clock && git switch dev && clock-update -f` |
+| Сервер на удалённой ветке, `diy-clock-update`: «git pull не удался» | `cd /opt/diy-clock && git switch dev && diy-clock-update -f` |
 | «Your branch and 'origin/…' have diverged» | Локально и на GitHub разные коммиты. Не делать `push --force` — прислать вывод `git log --oneline -5` обеих веток и разобраться |
 | Не уверен, где я и что происходит | `git status` и `git log --oneline --graph --all -15` — они всегда безопасны |
 
@@ -561,7 +570,7 @@ git switch feature/a             # вернуться к первой
 только если что-то поменялось, так что лишней перекомпиляции нет. Без git (сборка из zip)
 версия берётся из `firmware/VERSION`.
 
-Сервер считает версию так же, из git на роутере (`update.sh` заодно забирает теги);
+Сервер считает версию так же, из git на хостинге (`update.sh` заодно забирает теги);
 `__version__` в `server.py` — запасной вариант, его тоже обновляет `release.ps1`.
 
 Где видна версия:
@@ -695,24 +704,24 @@ git switch feature/a             # вернуться к первой
 Касание шарика открывает окно Internet checker: список точек — зелёная/красная метка, время ответа или
 причина («таймаут», «нет ответа», «туннель: нет DNS»…); внизу кнопки «Проверить», «QR»,
 «Скорость», «Перезагрузить» и «Закрыть». «Проверить» — пробить заново прямо сейчас
-(несколько секунд), без этого роутер сам проверяет раз в 2 минуты (`NET_INTERVAL`).
+(несколько секунд), без этого сервер сам проверяет раз в 2 минуты (`NET_INTERVAL`).
 
-Проверяет сервер на роутере. Точки по умолчанию: шлюз Keenetic, Яндекс DNS, резолв `ya.ru`,
-Яндекс, Google, туннель AWG и YouTube/Instagram через туннель. Свои — в `server.conf`
-(до 8 штук, по одной на строку):
+Проверяет сервер — на хостинге это связь самого хостинга, а не дома. Домашний интернет видно
+по тому, что часы вообще достучались до сервера: иначе внизу экрана «Нет связи с сервером».
+Точки по умолчанию: пинг Яндекс DNS и Cloudflare, резолв `ya.ru`, Яндекс, Google, YouTube,
+Telegram, GitHub. Свои — в `server.conf` (до 8 штук, по одной на строку):
 
 ```sh
 NET_CHECKS='
-Шлюз Keenetic|ping|192.168.10.1
 Яндекс|http|https://ya.ru
-Туннель AWG|ping|1.1.1.1@awg3pl
-YouTube через туннель|http|https://www.youtube.com@awg3pl
+YouTube|http|https://www.youtube.com
+Instagram|http|https://www.instagram.com
 '
 ```
 
 `ping` — пинг, `dns` — резолвится ли имя, `http` — сайт ответил. `@интерфейс` — проверка через
-туннель; имя тогда резолвится по DoH через сам туннель (DNS роутера может отдавать fake-IP podkop).
-Для `http@…` на роутере нужен `curl` (`opkg install curl`).
+туннель (если сервер на роутере с podkop); имя тогда резолвится по DoH через сам туннель.
+Для `http@…` нужен `curl` (установщик хостинга его ставит).
 
 ### Тест скорости
 
@@ -720,26 +729,36 @@ YouTube через туннель|http|https://www.youtube.com@awg3pl
 Сам тест запускается только кнопкой «▶ Старт» внизу (после теста она становится «Ещё раз»);
 при открытии экрана и переключении вкладок ничего не качается — видно прошлый результат.
 
-**«Быстрый»** — большой стрелочный прибор 0–100 Мбит/с: роутер качает файл
+На хостинге оба теста меряют канал хостинга, а не домашний интернет.
+
+**«Быстрый»** — большой стрелочный прибор 0–100 Мбит/с: сервер качает файл
 (по умолчанию 100 МБ с `speedtest.selectel.ru`), а стрелка плавно идёт за текущей скоростью,
 дуга шкалы закрашивается за ней (красная — до 10, жёлтая — до 40, зелёная — быстрее).
 В конце стрелка встаёт на среднюю скорость, вверху — «Готово: 100 МБ за 9,1 с».
 «◀ Назад» — к списку точек.
 
 Тест не дольше 15 секунд (`SPEED_MAX_SEC`), файл — `SPEED_URL` в `server.conf`.
-Качает сам роутер напрямую, не через туннель. Быстрее 100 Мбит/с стрелка упирается в конец
+Качает сам сервер напрямую. Быстрее 100 Мбит/с стрелка упирается в конец
 шкалы, а число показывает настоящую скорость.
 
 ![Тест скорости](preview_speed.gif)
 
-**«Speedtest»** — официальный Speedtest by Ookla на роутере, «по-взрослому»: слева прибор
+**«Speedtest»** — официальный Speedtest by Ookla на сервере, «по-взрослому»: слева прибор
 поменьше (стрелка показывает загрузку, потом отдачу), справа таблица — пинг, джиттер,
 загрузка, отдача, потери пакетов, сервер и провайдер. Текущая фаза подсвечена. Тест идёт
 секунд 30–40.
 
 ![Speedtest](preview_speedtest.png)
 
-Speedtest ставится на роутер один раз (официальная сборка для ARM64, работает и на OpenWrt):
+Speedtest ставится на сервер один раз. На хостинге (Debian/Ubuntu):
+
+```sh
+curl -s https://packagecloud.io/install/repositories/ookla/speedtest-cli/script.deb.sh | bash
+apt-get install -y speedtest
+sudo -u diyclock HOME=/var/lib/diy-clock speedtest --accept-license --accept-gdpr   # согласие — от имени службы
+```
+
+На роутере (официальная сборка для ARM64, работает и на OpenWrt):
 
 ```sh
 cd /tmp
@@ -749,31 +768,32 @@ mv speedtest /usr/bin/ && chmod +x /usr/bin/speedtest
 speedtest --accept-license --accept-gdpr      # первый запуск: согласие с лицензией и проверка
 ```
 
-Без него вкладка покажет «Нет speedtest на роутере». Конкретный сервер Ookla — `OOKLA_SERVER`
+Без него вкладка покажет «Нет speedtest на сервере». Конкретный сервер Ookla — `OOKLA_SERVER`
 (его id: `speedtest -L`) в `server.conf`. Лицензия Ookla — только для личного некоммерческого
 использования.
 
 ### Аптайм и перезагрузка сервера
 
-В шапке окна — сколько сервер (роутер) работает без перезагрузки
+В шапке окна — сколько машина с сервером работает без перезагрузки
 («сервер: 3 дн 4 ч»). Кнопка «Перезагрузить» открывает диалог подтверждения
-«Перезагрузить сервер?» — роутер перезагрузится, только если нажать «Перезагрузить» в нём;
-касание в любом другом месте — отмена.
+«Перезапустить сервер?» — на хостинге перезапускается только служба часов (несколько секунд,
+`REBOOT_CMD=self`), сам хостинг не перезагружается. Касание в любом другом месте — отмена.
+Перезагрузить домашний роутер с часов теперь нельзя — сервер не дома.
 
-Перезагрузка защищена токеном, иначе её мог бы дёрнуть любой гость в сети. Придумайте токен
-(латиница и цифры) и впишите одинаково в оба места:
+Перезапуск, как и все запросы к серверу, защищён токеном `API_TOKEN` — одинаковым в двух местах:
 
 ```sh
-# server/server.conf на роутере
-REBOOT_TOKEN='k7Qx2mP9vLr4Tz8w'
+# /etc/diy-clock/server.conf на хостинге (установщик придумывает сам)
+API_TOKEN='k7Qx2mP9vLr4Tz8w'
 ```
 
 ```cpp
 // firmware/include/secrets.h
-#define REBOOT_TOKEN "k7Qx2mP9vLr4Tz8w"
+#define API_TOKEN "k7Qx2mP9vLr4Tz8w"
 ```
 
-Без токена в `server.conf` перезагрузка выключена: часы покажут «Перезагрузка не настроена».
+Без токена в `secrets.h` часы покажут «Перезапуск не настроен». Старое имя `REBOOT_TOKEN`
+в `secrets.h` и `server.conf` по-прежнему понимается.
 
 ### QR-код Wi-Fi
 
@@ -923,7 +943,7 @@ DIY-Clock-SOS, пароль на экране — `sos-` и 4 знака ном�
 (или вручную `http://192.168.4.1`):
 
 - **время** берётся с телефона само, если на часах его нет; кнопка «Время с телефона» — сверить;
-- **новая сеть и IP сервера** — «Найти сети», выбрать, пароль, IP роутера → «Сохранить и
+- **новая сеть и сервер** — «Найти сети», выбрать, пароль, сервер (`clock.blackcamel.ru` или IP) → «Сохранить и
   перезагрузить». Хранится в EEPROM поверх `secrets.h`, перешивать не нужно.
   «Сеть из прошивки» — вернуть значения из `secrets.h`;
 - **прошивка** — `/update` (файл `firmware.bin` из `.pio/build/usb/`), или по воздуху:
@@ -1054,7 +1074,7 @@ DIY-Clock-SOS, пароль на экране — `sos-` и 4 знака ном�
 остаются только наши праздники и надпись «Факты дня недоступны». Символы, которых нет
 в шрифтах часов (é, і, π…), сервер заменяет на ближайшие.
 
-Проверить на роутере: `curl -s "http://192.168.10.10:8080/api/v1/day?m=10&d=13&fmt=txt"`.
+Проверить на хостинге: `curl -s -H "X-Token: ТОКЕН" "http://127.0.0.1:777/api/v1/day?m=10&d=13&fmt=txt"`.
 Обновить кэш дня — удалить файл: `rm /root/diy-clock/server/facts/10-13.json`.
 
 ## Часы и анимация
@@ -1156,9 +1176,116 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 
 Все удобные пины заняты; свободны только RX/TX.
 
-## Сервер на роутере с нуля
+## Сервер на хостинге с нуля
 
-Делается один раз (OpenWrt 24.x, роутер 192.168.10.10).
+Нужен VPS на Debian 11+ или Ubuntu 20.04+ (systemd, root) и A-запись в DNS:
+`clock.blackcamel.ru` → IP хостинга. Порт — **777**, сервер на Python (aiohttp).
+
+**Одной командой с GitHub** (подставьте свой fine-grained токен: GitHub → Settings → Developer
+settings → Fine-grained tokens, Repository access — только `diy-clock`, Contents — **Read-only**;
+тот же, что был на роутере, подойдёт):
+
+```sh
+T=github_pat_ВАШ_ТОКЕН; curl -fsSL -H "Authorization: Bearer $T" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/AsianMoscow/diy-clock/contents/server/host/install.sh?ref=dev" | GH_TOKEN=$T bash
+```
+
+**Или из архива** (`diy-clock.zip` загружен на хостинг, например WinSCP в `/root`):
+
+```sh
+apt-get install -y unzip; unzip -o diy-clock.zip && bash diy-clock/server/host/install.sh
+```
+
+Установщик спросит токен GitHub (Enter — поставить из архива, без автообновления) и логин/пароль
+личного кабинета, остальное сделает сам:
+
+| Что | Где |
+|---|---|
+| Код (git, только `server`) | `/opt/diy-clock/server`, venv — `/opt/diy-clock/server/venv` |
+| Настройки | `/etc/diy-clock/server.conf` (root, группа `diyclock`, 640) |
+| Данные (история, кэш, факты дня) | `/var/lib/diy-clock` |
+| Служба | `diy-clock.service` — от пользователя `diyclock`, порт 777 без root, перезапуск при сбое |
+| Автообновление | `diy-clock-update.timer` — раз в 5 минут `git pull` и перезапуск, если менялся `server/` |
+| Команда обновления | `diy-clock-update` (`-f` — перезапустить в любом случае) |
+
+В конце он покажет две строки для `firmware/include/secrets.h`:
+
+```cpp
+#define SERVER_HOST "clock.blackcamel.ru"
+#define API_TOKEN   "токен-из-установщика"
+```
+
+— вписать и перешить часы. Порт 777 уже в `config.h`. Повторный запуск установщика безопасен:
+обновит код, настройки и токен не тронет. Ветка — `BRANCH=main bash install.sh` (по умолчанию `dev`).
+
+Фаервол: если включён `ufw` или `firewalld`, порт 777 открывается сам; фаервол в панели хостера —
+вручную. Часы ходят по обычному HTTP (на ESP8266 HTTPS отнимает слишком много памяти), поэтому
+токен в сети не шифруется — для часов этого хватает, но не используйте его больше нигде.
+
+Если хостинг не видит часть источников (заблокированы в стране хостинга) — прокси в
+`server.conf`: `HTTPS_PROXY=http://…` и, если нужно, `NO_PROXY=bill.annex.pro`.
+
+**Вход с компьютера без пароля** (нужен для `deploy.ps1`), в PowerShell:
+
+```powershell
+ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@clock.blackcamel.ru "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+### Переезд с роутера
+
+1. Старые настройки и историю графиков — с роутера на хостинг (на роутере):
+
+   ```sh
+   ssh root@clock.blackcamel.ru "mkdir -p /tmp/tov"
+   cat /root/diy-clock/server/server.conf | ssh root@clock.blackcamel.ru "cat > /tmp/tov/server.conf"
+   cat /root/diy-clock/server/history.json | ssh root@clock.blackcamel.ru "cat > /tmp/tov/history.json"
+   ```
+
+   Установщик заберёт из `/tmp/tov` логин и пароль кабинета, координаты, `LOW_BALANCE` и
+   `REBOOT_TOKEN` (он станет `API_TOKEN` — тогда `secrets.h` с прежним `REBOOT_TOKEN` менять не надо,
+   только `SERVER_HOST`). `NET_CHECKS` с роутера не переносятся — туннеля на хостинге нет.
+
+2. Установка на хостинге — как выше.
+3. Прошить часы с новым `SERVER_HOST` (и `API_TOKEN`).
+4. Выключить сервер на роутере:
+
+   ```sh
+   sed -i '/diy-clock/d' /etc/crontabs/root && /etc/init.d/cron restart
+   sed -i '/diy-clock\/server\/run.sh/d' /etc/rc.local
+   kill $(pgrep -f diy-clock/server/server.py)
+   ```
+
+Если раньше в аварийном режиме (SOS) на часах сохраняли адрес роутера — он важнее `secrets.h`:
+в SOS-странице вписать `clock.blackcamel.ru` или нажать «Сеть из прошивки».
+
+### Эндпоинты (порт 777)
+
+Все `/api/…` — с заголовком `X-Token: <API_TOKEN>` (или `?token=` для проверки из браузера),
+без него — 401. `/` — «работает» и версия, без токена.
+
+| Путь | Что отдаёт |
+|---|---|
+| `/` | «DIY Clock server X.Y.Z: работает» — без токена |
+| `/api/v1/clock` | Все данные для часов (баланс, погода, курсы, рынки, сводка) |
+| `/api/v1/status` | Диагностика источников: возраст данных и ошибки |
+| `/api/balance` | Старый формат для прежней прошивки |
+| `/api/v1/quote` | Одна цитата: `?i=N` по номеру или `?random=1` |
+| `POST /api/v1/sensors` | Показания часов раз в минуту |
+| `/api/v1/history` | История для графиков: `?hours=24&points=144&fields=t,p` |
+| `/api/v1/net` | Internet checker: контрольные точки, аптайм и нагрузка сервера; `?force=1` — проверить сейчас |
+| `POST /api/v1/reboot` | Перезапустить сервер (`REBOOT_CMD`: `self` — служба, `reboot` — машина) |
+| `POST /api/v1/speed` | Запустить тест скорости; `GET` — текущая и средняя скорость, Мбит/с |
+| `POST /api/v1/ookla` | Запустить Speedtest by Ookla; `GET` — фаза, пинг, джиттер, загрузка, отдача, потери, сервер |
+| `/api/v1/forecast` | Погода целиком: сейчас, за сегодня, по часам на сутки, восход и закат |
+| `/api/v1/day` | Факты о дне из Википедии: `?m=10&d=13`, `&fmt=txt` — простым текстом для часов |
+
+Опциональные параметры в `server.conf`: `LAT`, `LON`, `LOW_BALANCE`, `HOST`, `PORT`, `API_TOKEN`, `DATA_DIR`, `REBOOT_CMD`, `HTTPS_PROXY`, `NET_CHECKS`, `NET_INTERVAL`, `SPEED_URL`, `SPEED_MAX_SEC`, `OOKLA_SERVER`, `OOKLA_BIN`.
+
+## Сервер на роутере (старый вариант)
+
+Так сервер жил до переезда на хостинг; скрипты остались, если понадобится снова
+(OpenWrt 24.x, роутер 192.168.10.10). На роутере в `server.conf` нужны `HOST` = LAN-адрес
+и `PORT=8080` (или поменять `SERVER_PORT` в `secrets.h`).
 
 1. **Пакеты:**
 
@@ -1228,21 +1355,3 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 `run.sh` читает `server.conf` рядом со скриптом (другой путь — переменная `CLOCK_SERVER_CONF`)
 и не уходит в фон сам, поэтому в автозапуске нужен `&`.
 
-### Эндпоинты (порт 8080)
-
-| Путь | Что отдаёт |
-|---|---|
-| `/api/v1/clock` | Все данные для часов (баланс, погода, курсы, рынки, сводка) |
-| `/api/v1/status` | Диагностика источников: возраст данных и ошибки |
-| `/api/balance` | Старый формат для прежней прошивки |
-| `/api/v1/quote` | Одна цитата: `?i=N` по номеру или `?random=1` |
-| `POST /api/v1/sensors` | Показания часов раз в минуту |
-| `/api/v1/history` | История для графиков: `?hours=24&points=144&fields=t,p` |
-| `/api/v1/net` | Internet checker: контрольные точки, аптайм и нагрузка роутера; `?force=1` — проверить сейчас |
-| `POST /api/v1/reboot` | Перезагрузить роутер (заголовок `X-Token` = `REBOOT_TOKEN`) |
-| `POST /api/v1/speed` | Запустить тест скорости; `GET` — текущая и средняя скорость, Мбит/с |
-| `POST /api/v1/ookla` | Запустить Speedtest by Ookla; `GET` — фаза, пинг, джиттер, загрузка, отдача, потери, сервер |
-| `/api/v1/forecast` | Погода целиком: сейчас, за сегодня, по часам на сутки, восход и закат |
-| `/api/v1/day` | Факты о дне из Википедии: `?m=10&d=13`, `&fmt=txt` — простым текстом для часов |
-
-Опциональные параметры в `server.conf`: `LAT`, `LON`, `LOW_BALANCE`, `HOST`, `PORT`, `NET_CHECKS`, `NET_INTERVAL`, `REBOOT_TOKEN`, `SPEED_URL`, `SPEED_MAX_SEC`, `OOKLA_SERVER`, `OOKLA_BIN`.

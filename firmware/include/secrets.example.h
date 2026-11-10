@@ -4,7 +4,8 @@
 
 #define WIFI_SSID   "NoHopeNetwork"
 #define WIFI_PASS   "********"
-#define SERVER_HOST "192.168.10.10"
+#define SERVER_HOST "clock.blackcamel.ru"   // сервер часов на хостинге (порт 777 — в config.h)
+#define API_TOKEN   "впишите-токен"        // покажет установщик сервера, он же в /etc/diy-clock/server.conf
 
 // Необязательно: пароль для OTA (тогда в platformio.ini раскомментируйте upload_flags)
 // #define OTA_PASSWORD "change-me"
@@ -14,8 +15,8 @@
 // #define QR_WIFI_SSID "Гости"
 // #define QR_WIFI_PASS "пароль-для-гостей"
 
-// Необязательно: перезагрузка роутера с часов. Тот же токен — REBOOT_TOKEN в server.conf.
-// #define REBOOT_TOKEN "k7Qx2mP9vLr4Tz8w"
+// Необязательно: другой порт сервера (по умолчанию 777)
+// #define SERVER_PORT 777
 
 // Необязательно: аварийный режим (точка Wi-Fi часов, когда домашней сети нет — см. include/rescue.h).
 // Без этих строк сеть DIY-Clock-SOS, пароль «sos-xxxx» показывается на экране часов.

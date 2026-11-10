@@ -1,31 +1,39 @@
-# Скопируйте в server.conf и выполните: chmod 600 server.conf
+# Настройки сервера часов. На хостинге установщик кладёт их в /etc/diy-clock/server.conf,
+# на роутере — server/server.conf (скопируйте этот файл и выполните: chmod 600 server.conf).
 # Значения со спецсимволами берите в одинарные кавычки.
 
 BILL_LOGIN='ваш_логин'
 BILL_PASSWORD='ваш_пароль'
 
-HOST=192.168.10.10      # адрес, на котором слушать (LAN роутера)
-PORT=8080
+HOST=0.0.0.0            # на хостинге — 0.0.0.0, на роутере — его LAN-адрес
+PORT=777
+
+# Токен доступа: тот же API_TOKEN — в firmware/include/secrets.h. Установщик на хостинге
+# придумывает его сам. Без токена сервер открыт всем — так можно только в домашней сети.
+# API_TOKEN='k7Qx2mP9vLr4Tz8w'   # только латиница и цифры
 
 # Необязательно:
 # LAT=45.0245
 # LON=37.5022
 # LOW_BALANCE=100
 
+# Кнопка «Перезагрузить» в Internet checker: self — перезапустить только сервер часов
+# (на хостинге по умолчанию), reboot — перезагрузить машину (по умолчанию на роутере).
+# REBOOT_CMD=self
+
+# Если хостинг не видит часть источников (заблокированы в его стране) — через прокси:
+# HTTPS_PROXY=http://user:pass@proxy.example:3128
+# NO_PROXY=bill.annex.pro
+
 # Internet checker (шарик на часах): свои контрольные точки, до 8, «Название|ping|dns|http|адрес[@интерфейс]»
 # NET_INTERVAL=120
 # NET_CHECKS='
-# Шлюз Keenetic|ping|192.168.10.1
 # Яндекс|http|https://ya.ru
-# Туннель AWG|ping|1.1.1.1@awg3pl
-# YouTube через туннель|http|https://www.youtube.com@awg3pl
+# Google|http|https://www.google.com/generate_204
+# YouTube|http|https://www.youtube.com
 # '
 
-# Перезагрузка роутера с часов (окно Internet checker): придумайте длинный токен и впишите
-# такой же REBOOT_TOKEN в firmware/include/secrets.h. Без токена кнопка на часах не сработает.
-# REBOOT_TOKEN='k7Qx2mP9vLr4Tz8w'   # только латиница и цифры
-
-# Тест скорости (кнопка «Скорость» в Internet checker)
+# Тест скорости (кнопка «Скорость» в Internet checker) — на хостинге меряет канал хостинга
 # SPEED_URL=https://speedtest.selectel.ru/100MB
 # SPEED_MAX_SEC=15
 # Speedtest by Ookla (вкладка «Speedtest»): id сервера из «speedtest -L», пусто — выберет сам

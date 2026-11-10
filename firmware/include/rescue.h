@@ -107,7 +107,7 @@ a{color:#7ab0ff}small{color:#889}</style></head><body>
 <label>Сеть Wi-Fi</label><input id=ssid list=nets autocomplete=off><datalist id=nets></datalist>
 <button class=sec onclick=scan()>Найти сети</button> <small id=scanst></small>
 <label>Пароль <small>(пусто — оставить прежний для той же сети)</small></label><input id=pass type=password>
-<label>IP сервера часов (роутер)</label><input id=host inputmode=decimal>
+<label>Сервер часов (домен или IP)</label><input id=host inputmode=url autocapitalize=off>
 <button onclick=save()>Сохранить и перезагрузить</button><div id=msg></div></div>
 <h2>Ещё</h2><div class=card>
 <a href=/update>Прошить .bin через браузер</a><br><small>Или по воздуху с ПК: upload_port = 192.168.4.1</small><br>
