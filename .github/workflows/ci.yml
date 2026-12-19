@@ -1,14 +1,9 @@
 # Автоматически при каждом push:
 #   build   — любая ветка: собирает прошивку (PlatformIO) и проверяет сервер.
 #             Ошибка компиляции видна на GitHub сразу, до прошивки часов.
-#   release — только main: если сборка прошла, ставит следующий тег vX.Y.Z
-#             и создаёт GitHub Release со списком изменений.
-#             Номер — по коммитам с прошлого тега (как в release.ps1):
-#               «!», «Несовместимо», «BREAKING»  -> major
-#               «Фича…», «feat…», слита feature/ -> minor
-#               остальное                        -> patch
-#             Коммит «Релиз X.Y.Z» (слияние в main) задаёт номер явно.
-#             «Релиз 3.5.0» / «Версия 3.5» в начале сообщения — ровно этот номер
+#   release — только main: если сборка прошла, берёт версию из firmware/VERSION
+#             и ставит тег vX.Y.Z + GitHub Release со списком изменений с прошлого тега.
+#             Версия поднимается каждым коммитом в dev (см. AGENTS.md) — здесь её не считают.
 #             Если коммит уже с тегом (релиз сделан release.ps1) — ничего не делает.
 name: CI
 
@@ -63,13 +58,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Тег и релиз
+      - name: Тег и релиз по firmware/VERSION
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
+          version=$(tr -d ' \r\n' < firmware/VERSION)
+          echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "firmware/VERSION не X.Y.Z: $version"; exit 1; }
+          tag="v$version"
           if git tag --points-at HEAD | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "Коммит уже с тегом $(git tag --points-at HEAD) — релиз не нужен"; exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "Тег $tag уже есть на другом коммите — поднимите версию в firmware/VERSION"; exit 1
           fi
           last=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
           last=${last:-v0.0.0}
@@ -78,38 +79,7 @@ jobs:
           else
             range="HEAD"
           fi
-          subjects=$(git log "$range" --format=%s)
-          [ -n "$subjects" ] || { echo "Нет новых коммитов"; exit 0; }
-
-          IFS=. read -r MA MI PA <<< "${last#v}"
-          # Явный номер в сообщении коммита: «Релиз 3.5.0» / «Версия 3.5» — берём его
-          want=$(echo "$subjects" | grep -oE '^(Релиз|Версия) [0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' || true)
-          if [ -n "$want" ]; then
-            IFS=. read -r WA WI WP <<< "$want"
-            WP=${WP:-0}
-            if [ "$(printf '%s\n%s\n' "$MA.$MI.$PA" "$WA.$WI.$WP" | sort -V | tail -n1)" = "$WA.$WI.$WP" ] && [ "$MA.$MI.$PA" != "$WA.$WI.$WP" ]; then
-              MA=$WA; MI=$WI; PA=$WP; bump=explicit
-            fi
-          fi
-          if [ "${bump:-}" = explicit ]; then
-            :
-          elif echo "$subjects" | grep -qE '^(!|Несовместимо|BREAKING)'; then
-            bump=major; MA=$((MA+1)); MI=0; PA=0
-          elif echo "$subjects" | grep -qE '^(Фича|feat)|feature/'; then
-            bump=minor; MI=$((MI+1)); PA=0
-          else
-            bump=patch; PA=$((PA+1))
-          fi
-          tag="v$MA.$MI.$PA"
-          # Явный номер: коммит «Релиз 3.5.0» в main — ставим ровно его (если он больше прошлого)
-          want=$(echo "$subjects" | sed -nE 's/^Релиз ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | head -n1)
-          if [ -n "$want" ] && [ "$(printf '%s\n%s\n' "${last#v}" "$want" | sort -V | tail -n1)" = "$want" ] \
-             && [ "$want" != "${last#v}" ]; then
-            tag="v$want"; bump=explicit
-          fi
-          echo "Было $last, будет $tag ($bump)"
-
-          notes=$(git log "$range" --no-merges --format='- %s' | grep -vE '^- (Версия|Номер сборки)' || true)
+          notes=$(git log "$range" --no-merges --format='- %s' || true)
           git tag "$tag"
           git push origin "$tag"
           gh release create "$tag" --title "DIY-часы $tag" --notes "${notes:-Мелкие изменения}"
