@@ -1,0 +1,11 @@
+[Unit]
+Description=DIY clock OTA update from VPS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=asian
+Group=asian
+ExecStart=/opt/diy-clock-ota/ota-update.sh
+TimeoutStartSec=300

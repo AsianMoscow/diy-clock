@@ -4,6 +4,24 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-19 — RPi voice-assistant: OTA-обновление часов по таймеру
+
+- **Коммит:** `Фича: OTA-обновление часов с RPi по таймеру`. Атом 5 задачи T-007.
+- **Что сделано:** добавлены `deploy/ota-update.sh`, `deploy/diy-clock-ota.service`,
+  `deploy/diy-clock-ota.timer`. Скрипт раз в минуту (таймер systemd, `User=asian`) запрашивает
+  `GET /ota/latest` с токеном, при изменении SHA скачивает `firmware.bin` и `espota.py`, шьёт
+  `ESP8266-Clock-Display.lan:8266` через `timeout 180 python3 espota.py -i … -p 8266 -f …`,
+  запоминает SHA в `/var/lib/diy-clock-ota/sha` (повторно не шьёт); `flock` от параллельных
+  запусков; журнал — `journalctl -u diy-clock-ota.service`, лог espota — `ota.log`.
+- **Установлено на RPi:** `/opt/diy-clock-ota/ota-update.sh`, unit и timer в
+  `/etc/systemd/system/`, таймер включён (`diy-clock-ota.timer`), токен — `/etc/diy-clock/ota.token`
+  (`root:asian 640`, значение в чат не выводилось), состояние — `/var/lib/diy-clock-ota`.
+- **Версия:** `firmware/VERSION` 3.9.0 → 3.9.1 (patch — скрипт OTA на RPi).
+- **Проверка:** первый же запуск таймера нашёл сборку `3.8.4` (`1a397f0d…`) и прошил часы по OTA:
+  `прошито: 3.8.4 (1a397f0d507f84fc63c9bb9d6daa21a44cf6d81d)`, `Deactivated successfully`,
+  SHA сохранён; в `/var/lib/diy-clock-ota/ota.log` — «Uploading…» без ошибок.
+- **Осталось:** end-to-end через GitHub webhook (атом 6), документация (атом 7).
+
 ## 2026-12-19 — Приёмник webhook и OTA-сборок на VPS
 
 - **Коммит:** `Фича: приёмник webhook и OTA-сборок на VPS`. Атом 4 задачи T-007.
