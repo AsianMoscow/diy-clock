@@ -61,7 +61,7 @@ trap 'rmdir "$LOCK"' EXIT
 cd "$REPO"
 say ">> Ветка: $(git rev-parse --abbrev-ref HEAD)"
 OLD=$(git rev-parse HEAD)
-git fetch -q --tags 2>/dev/null || true   # теги релизов — для номера версии сервера
+git fetch -q --tags 2>/dev/null || true   # теги релизов — для истории и релизов
 if ! git pull --ff-only -q; then
     # без обновления, но сторож ниже всё равно поднимет упавший сервер
     journal "git pull не удался (нет сети или локальные изменения) — работаю на текущей версии"
