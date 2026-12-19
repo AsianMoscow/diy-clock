@@ -32,7 +32,7 @@
 | 6 | Установка и запуск службы `diy-clock-server` | Готово | `Сервер: служба systemd на VPS` |
 | 7 | Блок Caddy на VPS: HTTPS `:443` и HTTP `:8080` | Готово | `Сервер: Caddy на VPS` |
 | 8 | Проверка API по HTTPS и HTTP, логов и чужих сайтов | Готово | `Сервер: проверка VPS` |
-| 9 | Документация: README и REINSTALL, закрытие задачи | Запланировано | — |
+| 9 | Документация: README и REINSTALL, закрытие задачи | Готово | `Документация: сервер на VPS` |
 | 10 | Перепрошивка часов на VPS (владелец, OTA) | Запланировано | — |
 | 11 | Владелец вписывает `BILL_LOGIN`/`BILL_PASSWORD` в `server.conf` | Готово | — (вне git) |
 
@@ -65,4 +65,30 @@
 
 ## Итог
 
-_Заполняется при закрытии задачи._
+Серверная часть перенесена и проверена (атомы 1–9, 11), часы ещё не перешиты (атом 10, владелец).
+
+- Служба `diy-clock-server` на VPS работает из `/opt/projects/diy-clock/server` от `opencode`,
+  слушает `127.0.0.1:18080`, включена в автозагрузку; версия `3.5.1+71`.
+- Caddy: `https://clock.195-181-210-161.sslip.io` (Let's Encrypt, валидный сертификат) и
+  `http://clock.195-181-210-161.sslip.io:8080` (для часов) → `127.0.0.1:18080`.
+- Все источники, включая `balance` (после того как владелец вписал свои `BILL_LOGIN`/`BILL_PASSWORD`
+  в `server.conf`), отвечают без ошибок; `net` — `ok`, 4 из 4; `reboot` выключен (403).
+- Чужие сервисы на VPS не затронуты: `caddy`, `5ka`, `portal-dev-*`, `amnezia-awg2` активны,
+  `5ka.big-black.store` и `cz1.big-black.store` отвечают 200.
+- Документация: `VPS.md`, `README.md`, `REINSTALL.md`, `CONTEXT.md`, `TASKS.md`, `HISTORY.md`.
+- **Осталось (владелец):** перепрошить часы на `SERVER_HOST "clock.195-181-210-161.sslip.io"`
+  (`pio run -e ota -t upload` из `firmware/`), проверить появление часов в `clients` в `/api/v1/status`
+  и закрыть задачу.
+
+## Коммиты задачи
+
+- `Документация: контекст, задачи и журнал` — TASKS/CONTEXT/шаблон/T-003.
+- `Сервер: файлы деплоя на VPS` — `deploy/diy-clock-server.service`, `deploy/Caddyfile`.
+- `Документация: шпаргалка VPS` — `VPS.md`.
+- `Сервер: venv и зависимости на VPS` — `server/venv`, `aiohttp 3.14.5`.
+- `Сервер: конфиг VPS` — `server/server.conf` (без секретов).
+- `Сервер: служба systemd на VPS` — установка и запуск `diy-clock-server`.
+- `Документация: проверка сети на VPS без ping` — Cloudflare по HTTP.
+- `Сервер: Caddy на VPS` — HTTPS и HTTP :8080, сертификат Let's Encrypt.
+- `Сервер: проверка VPS` — реальные секреты, все источники `ok`, чужие сервисы живы.
+- `Документация: сервер на VPS` — README, REINSTALL, CONTEXT, итог задачи.

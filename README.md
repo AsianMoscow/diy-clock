@@ -1,7 +1,9 @@
 # DIY-часы
 
-Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на роутере
-(Raspberry Pi 4B, OpenWrt 24.x, 192.168.10.10).
+Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на VPS `195.181.210.161`
+(домен `clock.195-181-210-161.sslip.io`). Прежний сервер на роутере (Raspberry Pi 4B, OpenWrt 24.x,
+192.168.10.10) оставлен в документации как запасной вариант — см. [VPS.md](VPS.md) и
+[REINSTALL.md](REINSTALL.md).
 
 ```
 diy-clock/
@@ -11,6 +13,9 @@ diy-clock/
 ├── .github/workflows/ci.yml  GitHub: сборка при каждом push, авто-тег и релиз из main
 ├── diy-clock.code-workspace  открывать в VS Code (firmware + server + корень)
 ├── .gitignore                секреты и служебные файлы не попадают в git
+├── AGENTS.md и др.           правила и память ИИ-агентов (CONTEXT, TASKS, tasks/, HISTORY.md)
+├── VPS.md                    сервер на VPS: установка, Caddy, проверка, откат
+├── deploy/                   diy-clock-server.service и Caddyfile для VPS
 ├── firmware/                 проект PlatformIO
 │   ├── platformio.ini
 │   ├── include/config.h      настройки (порт, интервалы, калибровка тача)
@@ -36,7 +41,8 @@ diy-clock/
 
 ## Оглавление
 
-- [Переустановка сервера на роутере — коротко](REINSTALL.md)
+- [Сервер на VPS — шпаргалка](VPS.md) (текущий production)
+- [Переустановка сервера на роутере — коротко](REINSTALL.md) (запасной вариант)
 - [Шпаргалка](#шпаргалка)
   - [Где что лежит](#где-что-лежит)
   - [Ветки](#ветки)
@@ -97,9 +103,12 @@ diy-clock/
 |---|---|
 | Репозиторий на компьютере | `C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock` |
 | Репозиторий на GitHub | `https://github.com/AsianMoscow/diy-clock` (приватный) |
-| Сервер на роутере | `/root/diy-clock/server` (только папка `server`, sparse checkout) |
-| Лог сервера | `/tmp/clock-server.log` |
-| Журнал обновлений | `/tmp/clock-update.log` |
+| Сервер на VPS (сейчас) | `195.181.210.161`, `/opt/projects/diy-clock`, служба `diy-clock-server`, ветка `dev` |
+| Часы ходят на VPS | `http://clock.195-181-210-161.sslip.io:8080`; браузер и статус — `https://clock.195-181-210-161.sslip.io` |
+| Логи сервера на VPS | `journalctl -u diy-clock-server -n 50 --no-pager` |
+| Сервер на роутере (запасной) | `/root/diy-clock/server` (только папка `server`, sparse checkout) |
+| Лог сервера на роутере | `/tmp/clock-server.log` |
+| Журнал обновлений на роутере | `/tmp/clock-update.log` |
 | Секреты (не в git!) | `firmware/include/secrets.h` (Wi-Fi), `server/server.conf` (биллинг) |
 
 VS Code открывать через **File → Open Workspace from File → `diy-clock.code-workspace`**.
@@ -1122,6 +1131,10 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
 Все удобные пины заняты; свободны только RX/TX.
 
 ## Сервер на роутере с нуля
+
+> **Сейчас production — VPS `195.181.210.161`.** Установка, обновление и проверка на VPS описаны
+> в [VPS.md](VPS.md). Раздел ниже оставлен на случай возврата на роутер или если роутер снова
+> понадобится как запасной сервер.
 
 Делается один раз (OpenWrt 24.x, роутер 192.168.10.10).
 
