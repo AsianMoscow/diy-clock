@@ -656,23 +656,20 @@ constexpr int MENU_CORNER = 56, MENU_TAP_Y = 284;   // зона касания �
 
 void drawMenuButton();
 
-// Точки-индикатор экрана внизу и кнопка меню слева снизу
-void drawNavDots() {
-    if (current == S_GRAPH) return;                  // графики вне карусели — без точек и меню
-    const int n = S_COUNT - 1;                       // экраны карусели (без графиков)
-    const int y = 312, span = (n - 1) * 14;
-    for (int i = 0, k = 0; i < S_COUNT; i++) {
-        if (i == S_GRAPH) continue;
-        int cx = CX - span / 2 + k++ * 14;
-        tft.fillCircle(cx, y, 3, i == current ? C_TEXT : C_DIM);
-    }
+constexpr int HOME_TAP_Y = 288;   // нижняя полоса: касание правее меню возвращает на главный экран
+
+// Нижняя панель: кнопка меню слева, подсказка «домой» по центру (точек-индикаторов нет)
+void drawBottomBar() {
+    if (current == S_GRAPH) return;                  // графики возвращаются на главный по любому касанию
     drawMenuButton();
+    if (current != homeScreen())
+        txt("домой", CX, 306, F_S, C_DIM, C_BG, TC_DATUM);
 }
 
 void drawChrome() {
     drawCacheReset();             // экран стирается целиком — всё нарисуем заново
     tft.fillScreen(C_BG);
-    drawNavDots();
+    drawBottomBar();
 }
 
 void drawTitle(const char* s) {
@@ -5280,7 +5277,7 @@ void drawFestive(bool full) {
         nyRect(0, 0, W, H);
         drawTree();
         for (const auto& g : GIFTS) drawGift(g);
-        drawNavDots();
+        drawBottomBar();
         festiveInitParticles();
 #if HOLIDAY_DEBUG
         drawDebugButton();
@@ -5361,7 +5358,7 @@ void drawNewYear(bool full) {
         nyRect(0, 0, W, H);
         drawTree();
         for (const auto& f : NY_FLAKES) drawFlake(f, NY_SNOW);
-        drawNavDots();
+        drawBottomBar();
 
         nyText(celebrate ? "С Новым годом!" : "До Нового года", 24, 12, F_T, celebrate ? NY_GOLD : NY_TEXT);
         uint16_t off = lerp565(nyBg(100), NY_GOLD, 40);
@@ -5685,7 +5682,7 @@ void drawGraph(bool full) {
         pLive = liveP;
     }
     drawChartCard(12, 178, W - 24, 128, pres, hist24.p, pLive);
-    drawNavDots();
+    drawBottomBar();
 }
 
 // =====================================================================
@@ -5834,7 +5831,7 @@ void drawSolarStatic() {
     char d[40];
     snprintf(d, sizeof(d), "%d %s %d", t->tm_mday, monthsGen[t->tm_mon], t->tm_year + 1900);
     txt(d, W - 20, 18, F_S, RGB(150, 160, 190), SPACE, TR_DATUM);
-    drawNavDots();
+    drawBottomBar();
 }
 
 bool ssBoxFree(int x0, int y0, int w, int h) {             // прямоугольник подписи никого не задевает
@@ -6927,6 +6924,11 @@ constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без ка�
 void mainTap(int tx, int ty) {
     if (tx < MENU_CORNER && ty >= MENU_TAP_Y) {   // кнопка меню слева снизу (на всех экранах кроме графиков)
         openMenu();
+        return;
+    }
+    if (current != homeScreen() && current != S_GRAPH && ty >= HOME_TAP_Y && tx >= MENU_CORNER) {
+        current = homeScreen();                   // нижняя полоса — закрыть экран и вернуться домой
+        drawCurrent(true);
         return;
     }
     if (current == S_TIMER) {
