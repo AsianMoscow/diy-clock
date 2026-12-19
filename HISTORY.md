@@ -4,6 +4,21 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-19 — Сборка прошивки для OTA на VPS
+
+- **Коммит:** `Сервер: сборка прошивки для OTA на VPS`. Атом 3 задачи T-007.
+- **Что сделано:** добавлен `deploy/build-firmware.sh`: проверяет ветку `dev`, делает
+  `git fetch/pull --ff-only origin dev`, требует `firmware/include/secrets.h`, собирает
+  `pio run -e usb`, затем атомарно кладёт в `/var/lib/diy-clock/firmware/` `firmware.bin`,
+  `espota.py` (из пакета framework-arduinoespressif8266), `version` и `sha` (sha — последним).
+  Каталог `/var/lib/diy-clock/{,firmware}` создан от `opencode` (750). `pio.log` — в
+  `/var/lib/diy-clock/`.
+- **Версия:** `firmware/VERSION` 3.8.3 → 3.8.4 (patch — скрипт сборки).
+- **Проверка:** ручной запуск `./deploy/build-firmware.sh` → «готово: 3.8.3
+  (0e84363f402d6823e82db45292facb5ecde956a5)», `firmware.bin` 717 392 байт, `espota.py` 9 666 байт;
+  сборка шла с реальным `secrets.h` на VPS (`SERVER_HOST "clock.blackcamel.ru"`).
+- **Осталось:** приёмник webhook и Caddy (атом 4).
+
 ## 2026-12-19 — upload_port часов на ESP8266-Clock-Display.lan
 
 - **Коммит:** `Прошивка: upload_port на ESP8266-Clock-Display.lan`. Атом 2 задачи T-007.
