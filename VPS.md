@@ -79,8 +79,9 @@ BILL_PASSWORD='ваш_пароль'
 HOST=127.0.0.1
 PORT=18080
 
-# Internet checker без роутера и без туннеля @awg3pl: общие точки в одну строку через «;»
-NET_CHECKS='Интернет (Cloudflare)|ping|1.1.1.1;DNS|dns|ya.ru;Яндекс|http|https://ya.ru;Google|http|https://www.google.com/generate_204'
+# Internet checker без роутера и без туннеля @awg3pl: общие точки в одну строку через «;».
+# ping от имени opencode на VPS не работает (нет cap_net_raw), поэтому Cloudflare проверяется по HTTP.
+NET_CHECKS='Интернет (Cloudflare)|http|https://1.1.1.1/generate_204;DNS|dns|ya.ru;Яндекс|http|https://ya.ru;Google|http|https://www.google.com/generate_204'
 ```
 
 - `REBOOT_TOKEN` не задавать — кнопка перезагрузки на часах выключена (на VPS перезагружать нечего).
