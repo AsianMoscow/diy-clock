@@ -52,8 +52,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 - `server/server.py` — бэкенд целиком: источники (`balance`, `weather`, `rates`, `commodities`,
   `crypto`, `losses`, `day`), кэш `sources_cache.json`, история датчиков `history.json`,
   цитаты `quotes.txt`, Internet checker, тесты скорости, перезагрузка, API `/api/v1/*`.
-- `server/run.sh` — запуск из venv с чтением `server.conf`; `install.sh` — venv и зависимости;
-  `update.sh` — обновление и сторож для роутера (на VPS не используется).
+- `server/run.sh` — запуск из venv с чтением `server.conf`; `install.sh` — venv и зависимости.
 - `firmware/src/main.cpp` — экраны, отрисовка, сеть, датчики; настройки — `firmware/include/config.h`,
   секреты — `firmware/include/secrets.h` (не в git).
 - `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
@@ -61,7 +60,8 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   и `hook_server.py` (webhook GitHub + выдача OTA-сборок), `build-firmware.sh` (сборка из `dev`
   в `/var/lib/diy-clock/firmware/`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
-- `VPS.md` — шпаргалка VPS; `REINSTALL.md` — шпаргалка роутера; `README.md` — полная документация.
+- `VPS.md` — шпаргалка VPS; `README.md` — полная документация; `LICENSE` — GPL-3.0-only
+  (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
 
 ## Где что менять
 
@@ -101,7 +101,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 
 ```sh
 python3 -m py_compile server/server.py
-sh -n server/update.sh server/install.sh server/run.sh
+sh -n server/install.sh server/run.sh
 cd firmware && pio run -e usb            # сборка прошивки
 cd firmware && pio run -e ota -t upload  # OTA на 192.168.10.64
 ```

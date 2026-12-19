@@ -1,11 +1,11 @@
 ﻿# Публикация изменений одной командой (из корня репозитория):
-#   .\deploy.ps1             — git push и обновление сервера на роутере
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
+#   .\deploy.ps1             — git push в текущую ветку
 #   .\deploy.ps1 -Firmware   — то же + прошивка часов по воздуху
-# Роутер обновляется из той ветки, на которой он стоит (обычно dev).
-# Для входа на роутер без пароля нужен SSH-ключ — см. README, раздел «Обновление».
+# Сервер на VPS обновляется вручную (см. VPS.md); push в dev запускает OTA-сборку.
 param(
-    [switch]$Firmware,
-    [string]$Router = "root@192.168.10.10"
+    [switch]$Firmware
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,10 +28,6 @@ if ($dirty) {
 Step "git push"
 git push
 if ($LASTEXITCODE -ne 0) { Fail "git push не удался" }
-
-Step "Обновляю сервер на роутере"
-ssh $Router clock-update
-if ($LASTEXITCODE -ne 0) { Fail "обновление на роутере не удалось" }
 
 if ($Firmware) {
     Step "Прошиваю часы по воздуху"

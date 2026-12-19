@@ -4,6 +4,21 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-19 — Лицензия GPL-3.0 и чистка репозитория
+
+- **Коммит:** `Документация: лицензия GPL-3.0 и чистка репозитория`.
+- **Что сделано:** удалены устаревшие роутерные `REINSTALL.md` и `server/update.sh`; ссылки и
+  инструкции обновлены в `README.md`, `AGENTS.md`, `CONTEXT.md`, `VPS.md`, CI и `tasks/T-003`.
+  Добавлен `LICENSE` — полный текст GPL-3.0-only, Copyright (C) 2026 AsianMoscow; в `README.md`
+  добавлен раздел «Лицензия»; в исходники (`firmware/src/*.cpp`, рукописные `firmware/include/*.h`,
+  `firmware/tools/*.py`, `server/*.py`, `server/*.sh`, `deploy/*.py`, `deploy/*.sh`,
+  `deploy.ps1`, `release.ps1`) добавлены заголовки `SPDX-License-Identifier: GPL-3.0-only` и
+  copyright. Сгенерированные `fonts/*.h` и `build_info.h` не трогались. Из `deploy.ps1` убран
+  вызов удалённого `clock-update` на роутере (скрипт теперь только пушит и при `-Firmware` шьёт часы).
+- **Версия:** `firmware/VERSION` 3.9.5 → 3.9.6 (patch — чистка и лицензия).
+- **Проверка:** `python3 -m py_compile server/server.py`, `sh -n server/install.sh server/run.sh`,
+  `pio run -e usb`, `git status` и `grep` по ссылкам удалённых файлов.
+
 ## 2026-12-19 — Проверка полного OTA-цикла после исправления
 
 - **Коммит:** `Документация: итог проверки полного OTA-цикла`.

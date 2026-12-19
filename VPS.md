@@ -1,7 +1,7 @@
 # Сервер часов на VPS
 
-Шпаргалка по переносу и эксплуатации сервера часов на VPS. Короткая переустановка на роутере —
-в [REINSTALL.md](REINSTALL.md), полная документация — в [README.md](README.md).
+Шпаргалка по переносу и эксплуатации сервера часов на VPS. Полная документация — в
+[README.md](README.md).
 
 ## Что где
 
@@ -308,6 +308,7 @@ git revert <плохой-коммит>
 systemctl restart diy-clock-server
 ```
 
-Полный откат на роутер: поднять сервер по [REINSTALL.md](REINSTALL.md), вернуть `SERVER_HOST`
-в `secrets.h` на `192.168.10.10` и перепрошить часы. Блок Caddy при этом можно оставить или убрать
-из `/etc/caddy/Caddyfile` (с `caddy validate` и `systemctl reload caddy`).
+Полный откат на роутер: поднять сервер вручную по разделу «Сервер на роутере с нуля» в
+[README.md](README.md), вернуть `SERVER_HOST` в `secrets.h` на `192.168.10.10` и перепрошить часы.
+Блок Caddy при этом можно оставить или убрать из `/etc/caddy/Caddyfile` (с `caddy validate` и
+`systemctl reload caddy`).

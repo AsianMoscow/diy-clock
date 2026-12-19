@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 """Приёмник GitHub webhook и раздача OTA-сборок для DIY-часов.
 
 Слушает 127.0.0.1:8099; снаружи доступен только через Caddy на домене часов:

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 # Сборка прошивки для OTA на VPS: git pull dev -> pio run -e usb -> /var/lib/diy-clock/firmware/.
 # Запускается по webhook (deploy/hook_server.py) или вручную от opencode.
 # Успешная сборка атомарно заменяет firmware.bin, espota.py, version и sha;

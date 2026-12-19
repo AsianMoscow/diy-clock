@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 AsianMoscow
 #pragma once
 #include "secrets.h"   // WIFI_SSID, WIFI_PASS, SERVER_HOST — см. secrets.example.h
 

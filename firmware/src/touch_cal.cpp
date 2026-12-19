@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 AsianMoscow
 // Калибровка тача (XPT2046) в той же ориентации, что и прошивка часов.
 //   pio run -e touch_cal -t upload && pio device monitor
 // Результат — строку TOUCH_CALIBRATION — вставьте в include/config.h.

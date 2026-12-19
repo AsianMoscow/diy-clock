@@ -2,12 +2,12 @@
 
 Wemos D1 mini + дисплей MHS-3.5" (480x320, тач) + DHT22, бэкенд на VPS `195.181.210.161`
 (домен `clock.195-181-210-161.sslip.io`). Прежний сервер на роутере (Raspberry Pi 4B, OpenWrt 24.x,
-192.168.10.10) оставлен в документации как запасной вариант — см. [VPS.md](VPS.md) и
-[REINSTALL.md](REINSTALL.md).
+192.168.10.10) описан в этом файле как исторический запасной вариант — см. [VPS.md](VPS.md).
 
 ```
 diy-clock/
 ├── README.md                 эта инструкция
+├── LICENSE                   лицензия GPL-3.0-only
 ├── deploy.ps1                публикация одной командой (push + сервер + прошивка)
 ├── release.ps1               релиз одной командой по firmware/VERSION: merge в main, тег
 ├── .github/workflows/ci.yml  GitHub: сборка при каждом push, тег и релиз из main по firmware/VERSION
@@ -34,15 +34,20 @@ diy-clock/
     ├── requirements.txt
     ├── install.sh            создаёт venv и ставит зависимости
     ├── run.sh                запуск из venv (для автозагрузки)
-    ├── update.sh             обновление на роутере (cron раз в 5 мин, clock-update)
     ├── server.conf.example   -> server.conf (логин, пароль, адрес)
     └── quotes.txt            цитаты для читалки на часах
 ```
 
+## Лицензия
+
+Проект распространяется по лицензии **GNU General Public License v3.0 only**
+(`SPDX-License-Identifier: GPL-3.0-only`). Полный текст — в файле [LICENSE](LICENSE).
+Copyright (C) 2026 AsianMoscow.
+
 ## Оглавление
 
 - [Сервер на VPS — шпаргалка](VPS.md) (текущий production)
-- [Переустановка сервера на роутере — коротко](REINSTALL.md) (запасной вариант)
+- [Лицензия](#лицензия)
 - [Шпаргалка](#шпаргалка)
   - [Где что лежит](#где-что-лежит)
   - [Ветки](#ветки)
@@ -108,7 +113,7 @@ diy-clock/
 | Логи сервера на VPS | `journalctl -u diy-clock-server -n 50 --no-pager` |
 | Сервер на роутере (запасной) | `/root/diy-clock/server` (только папка `server`, sparse checkout) |
 | Лог сервера на роутере | `/tmp/clock-server.log` |
-| Журнал обновлений на роутере | `/tmp/clock-update.log` |
+
 | Секреты (не в git!) | `firmware/include/secrets.h` (Wi-Fi), `server/server.conf` (биллинг) |
 
 VS Code открывать через **File → Open Workspace from File → `diy-clock.code-workspace`**.
@@ -142,7 +147,8 @@ main       ──●──────────────●            т�
 | История | `git log --oneline --graph --all -20` |
 | Чем отличается от прошлой версии | `git diff v2.7.0 --stat` |
 
-Сервер обновится и сам: роутер проверяет GitHub раз в 5 минут. `deploy.ps1` — когда не хочется ждать.
+Сервер на VPS обновляется вручную после `git push` (см. [VPS.md](VPS.md)); `deploy.ps1` —
+для публикации с компьютера владельца.
 
 ### Новая возможность
 
@@ -158,8 +164,8 @@ git push -u origin feature/battery     # первый push ветки; даль�
 
 Пока работаете в `feature/...`, роутер стоит на `dev` и сервер не меняется. Если фича
 затрагивает сервер и его надо проверить — временно переключите роутер на эту ветку:
-`cd /root/diy-clock && git fetch && git switch feature/battery && clock-update -f`
-(обратно: `git switch dev && clock-update -f`).
+`cd /root/diy-clock && git fetch && git switch feature/battery && git pull --ff-only`
+(обратно: `git switch dev && git pull --ff-only`; затем перезапустить `server/run.sh`).
 
 Не взлетело — выбросить ветку:
 
@@ -218,8 +224,8 @@ git branch -d hotfix/quotes
 | Что | Команды |
 |---|---|
 | Прошить часы проверенной версией | `git switch --detach v2.7.0` → `cd firmware` → `pio run -e ota -t upload` → `cd ..` → `git switch dev` |
-| Вернуть сервер на последний релиз (на роутере) | `cd /root/diy-clock && git switch main && clock-update -f` |
-| Вернуть роутер на рабочую ветку | `cd /root/diy-clock && git switch dev && clock-update -f` |
+| Вернуть сервер на последний релиз (на роутере) | `cd /root/diy-clock && git switch main && git pull --ff-only` (и перезапустить `server/run.sh`) |
+| Вернуть роутер на рабочую ветку | `cd /root/diy-clock && git switch dev && git pull --ff-only` (и перезапустить `server/run.sh`) |
 | Выбросить незакоммиченные правки файла | `git restore путь/к/файлу` |
 | Отменить последний коммит, оставив изменения | `git reset --soft HEAD~1` (только если ещё не делали push) |
 | Отменить запушенный коммит | `git revert <хеш>` → `git push` |
@@ -228,13 +234,15 @@ git branch -d hotfix/quotes
 
 ### Роутер
 
+> Раздел исторический: production на VPS, скрипт автообновления `update.sh` удалён.
+> Обновление на роутере — вручную: `git pull --ff-only` и перезапуск `server/run.sh`.
+
 | Хочу | Команда (ssh root@192.168.10.10) |
 |---|---|
-| Обновить сервер сейчас | `clock-update` |
-| Перезапустить без обновлений (например, после правки `server.conf`) | `clock-update -f` |
+| Обновить сервер вручную | `cd /root/diy-clock && git pull --ff-only` |
+| Перезапустить (например, после правки `server.conf`) | заново запустить `/root/diy-clock/server/run.sh` |
 | Какая версия работает | `cd /root/diy-clock && git log --oneline -1` |
 | На какой ветке роутер | `cd /root/diy-clock && git branch` |
-| Журнал обновлений | `cat /tmp/clock-update.log` |
 | Лог сервера | `tail -f /tmp/clock-server.log` (выход — Ctrl+C) |
 | Жив ли сервер | `ps \| grep server.py \| grep -v grep` |
 | Что отдаёт сервер | `curl -s http://192.168.10.10:8080/api/v1/status` |
@@ -252,7 +260,7 @@ git branch -d hotfix/quotes
 | «Repository not found» | Проверить адрес `git remote -v`; у токена должен быть доступ к `diy-clock` |
 | Роутер: `git pull` ругается на локальные изменения | `cd /root/diy-clock && git status`, лишнее откатить: `git checkout -- server` |
 | Роутер: вывод git с мусором вида `[33m` и тильдами | `git config --global core.pager cat` |
-| Сервер не поднимается после обновления | `tail -n 30 /tmp/clock-server.log`; откатить: `git switch main && clock-update -f` |
+| Сервер не поднимается после обновления | `tail -n 30 /tmp/clock-server.log`; откатить: `git switch main && git pull --ff-only` и перезапустить `server/run.sh` |
 | `.\deploy.ps1`: «выполнение сценариев отключено» | Один раз: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` и `Unblock-File .\deploy.ps1` |
 | `deploy.ps1` спрашивает пароль роутера | Не настроен SSH-ключ — см. «Сервер на роутере с нуля», шаг 7 |
 | OTA не проходит | Прошить по USB: `pio run -e usb -t upload`; проверить IP часов в `upload_port` |
@@ -328,7 +336,7 @@ git switch -c feature/battery
 | Новая библиотека Python | `server/requirements.txt` | роутер сам переустановит venv |
 | Обмен часы ↔ сервер (новое поле, новый адрес API) | и `main.cpp`, и `server.py` | сервер должен понимать и старые часы: сначала обновляется сервер, потом прошиваются часы |
 | Цитаты | `server/quotes.txt` | сервер перечитывает сам, перезапуск не нужен |
-| Настройки сервера с паролями | `server/server.conf` **на роутере** | в git не хранится; после правки — `clock-update -f` |
+| Настройки сервера с паролями | `server/server.conf` **на роутере** | в git не хранится; после правки перезапустить `server/run.sh` |
 
 ### Шаг 3. Компиляция
 
@@ -384,14 +392,14 @@ git push -u origin feature/battery      # первый раз; дальше пр
 cd /root/diy-clock
 git fetch
 git switch feature/battery
-clock-update -f
+git pull --ff-only
+# перезапустить /root/diy-clock/server/run.sh
 curl -s http://192.168.10.10:8080/api/v1/status | head -c 120; echo
 ```
 
-- Успех: `clock-update` пишет «сервер работает: <последний коммит>», в `status` — новая
-  версия, часы показывают данные (зелёная точка связи в углу).
+- Успех: в `status` — новая версия, часы показывают данные (зелёная точка связи в углу).
 - Сервер не поднялся: `tail -n 30 /tmp/clock-server.log` — там ошибка Python.
-  Быстро вернуть рабочий: `git switch dev && clock-update -f`.
+  Быстро вернуть рабочий: `git switch dev && git pull --ff-only` и перезапустить `server/run.sh`.
 - Пока роутер на ветке фичи, cron обновляет его из неё — новые `git push` в фичу
   приедут сами (или сразу: `.\deploy.ps1` с компьютера).
 
@@ -421,7 +429,7 @@ cd /root/diy-clock
 git switch dev
 git pull
 git branch -D feature/battery
-clock-update -f
+# перезапустить /root/diy-clock/server/run.sh
 ```
 
 - `--no-ff` оставляет в истории отдельный узел «Фича: …» — видно, что во что вливалось.
@@ -524,7 +532,7 @@ git switch feature/a             # вернуться к первой
 | Удалил ветку до слияния | Коммиты живы ещё 30 дней. Найти номер: `git reflog` (или на роутере `git log --oneline -1`), восстановить: `git branch feature/имя <номер>` и слить |
 | `CONFLICT` при `merge` | `git status` покажет файлы. Не хочется разбираться — `git merge --abort`, всё вернётся как было |
 | Закоммитил в `main` напрямую, ещё не запушил | `git switch main` → `git reset --hard origin/main` (локальный коммит пропадёт — сначала перенесите нужное в `dev`) |
-| Роутер на удалённой ветке, `clock-update`: «git pull не удался» | `cd /root/diy-clock && git switch dev && clock-update -f` |
+| Роутер на удалённой ветке, `git pull` не удался | `cd /root/diy-clock && git switch dev && git pull --ff-only` |
 | «Your branch and 'origin/…' have diverged» | Локально и на GitHub разные коммиты. Не делать `push --force` — прислать вывод `git log --oneline -5` обеих веток и разобраться |
 | Не уверен, где я и что происходит | `git status` и `git log --oneline --graph --all -15` — они всегда безопасны |
 
@@ -1192,15 +1200,12 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
    /root/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
    ```
 
-6. **Автообновление и сторож** (раз в 5 минут) и короткая команда `clock-update`:
+6. **Обновление вручную** (автообновление `update.sh` удалено из репозитория):
 
    ```sh
-   ln -sf /root/diy-clock/server/update.sh /usr/bin/clock-update
-   echo '*/5 * * * * /root/diy-clock/server/update.sh -q' >> /etc/crontabs/root
-   /etc/init.d/cron enable && /etc/init.d/cron restart
+   cd /root/diy-clock && git pull --ff-only
+   # затем перезапустить server/run.sh (см. шаг 5)
    ```
-
-   Задание видно в System → Scheduled Tasks.
 
 7. **Вход с компьютера без пароля** (нужен для `deploy.ps1`), в PowerShell:
 
@@ -1210,7 +1215,7 @@ SDA -> D4, SCL -> D1, DHT22 перенесите на D0 (`DHT_PIN 16`), RESET �
    ```
 
 8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:
-   добавить `/root/diy-clock/`. Ссылку `/usr/bin/clock-update` после sysupgrade создать заново (шаг 6).
+   добавить `/root/diy-clock/`.
 
 9. **NTP-сервер на роутере для часов** (часы берут время с роутера, даже без интернета):
 

@@ -45,7 +45,7 @@ jobs:
       - name: Проверить сервер
         run: |
           python -m py_compile server/server.py
-          sh -n server/update.sh server/install.sh server/run.sh
+          sh -n server/install.sh server/run.sh
 
   release:
     needs: build

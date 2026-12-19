@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 """Бэкенд для DIY-часов: собирает данные в фоне и отдаёт их из кэша.
 
 Эндпоинты:

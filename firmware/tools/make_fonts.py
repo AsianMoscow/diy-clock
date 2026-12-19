@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 #!/usr/bin/env python3
 """Генерирует сглаженные шрифты (VLW) для TFT_eSPI как C-заголовки в include/fonts/.
 

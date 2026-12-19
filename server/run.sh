@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 # Запуск бэкенда часов из venv. Подходит для автозагрузки:
 # процесс остаётся на переднем плане, логи идут в stdout/stderr.
 set -e

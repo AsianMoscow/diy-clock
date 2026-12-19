@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 # Создаёт venv рядом со скриптом и ставит зависимости.
 # Повторный запуск безопасен: обновит зависимости в существующем venv.
 set -e

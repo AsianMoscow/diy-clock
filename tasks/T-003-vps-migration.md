@@ -17,7 +17,7 @@
 - [x] `https://clock.195-181-210-161.sslip.io/api/v1/status` отвечает 200 с валидным сертификатом.
 - [x] `http://195.181.210.161:8080/api/v1/status` отвечает 200 снаружи (для часов).
 - [x] В логах нет ошибок запуска; чужие сайты Caddy и службы VPS не сломаны.
-- [x] `VPS.md`, `README.md`, `REINSTALL.md`, `CONTEXT.md`, `TASKS.md` обновлены.
+- [x] `VPS.md`, `README.md`, `CONTEXT.md`, `TASKS.md` обновлены (`REINSTALL.md` позже удалён как устаревший).
 - [x] Часы перешиты на новый `SERVER_HOST` и видны в `clients` в `/api/v1/status`.
 
 ## Атомы
@@ -88,7 +88,8 @@
   `DIYClock/3.5.1+74*` (IP `37.230.158.34`, `seen_ago` 1 с).
 - Чужие сервисы на VPS не затронуты: `caddy`, `5ka`, `portal-dev-*`, `amnezia-awg2` активны,
   `5ka.big-black.store` и `cz1.big-black.store` отвечают 200.
-- Документация: `VPS.md`, `README.md`, `REINSTALL.md`, `CONTEXT.md`, `TASKS.md`, `HISTORY.md`.
+- Документация: `VPS.md`, `README.md`, `CONTEXT.md`, `TASKS.md`, `HISTORY.md`
+  (`REINSTALL.md` позже удалён как устаревший).
 
 ## Коммиты задачи
 

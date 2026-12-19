@@ -1,4 +1,6 @@
 ﻿# Релиз одной командой по версии из firmware/VERSION.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 # Запуск из корня репозитория, на ветке dev, когда всё закоммичено и проверено:
 #   .\release.ps1              — выпустить текущую версию из firmware/VERSION
 #   .\release.ps1 -DryRun      — только показать версию и что войдёт в релиз

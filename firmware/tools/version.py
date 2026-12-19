@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 """Версия прошивки — из файла VERSION.
 
 Подключается в platformio.ini как  extra_scripts = pre:tools/version.py

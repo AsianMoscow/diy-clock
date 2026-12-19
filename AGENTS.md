@@ -56,11 +56,11 @@
 | `firmware/tools/version.py` | При сборке пишет `include/build_info.h`; для `dev` суффикс `-dev` |
 | `server/server.py` | Бэкенд целиком: источники, кэш, API |
 | `server/server.conf.example` | Шаблон конфига; `server.conf` рядом — не в git |
-| `server/install.sh`, `run.sh`, `update.sh` | Установка venv, запуск, автообновление на роутере |
+| `server/install.sh`, `run.sh` | Установка venv, запуск |
 | `server/quotes*.txt` | Цитаты для экрана цитат |
 | `deploy/` | Деплой: systemd-службы, Caddy, сборка OTA (`build-firmware.sh`), приёмник webhook (`hook_server.py`), OTA-скрипт и таймер для RPi |
 | `README.md` | Полная документация проекта |
-| `REINSTALL.md` | Короткая шпаргалка переустановки сервера на роутере |
+| `LICENSE` | Лицензия GPL-3.0-only (Copyright 2026 AsianMoscow) |
 | `VPS.md` | Шпаргалка переноса и эксплуатации сервера на VPS |
 | `deploy.ps1`, `release.ps1` | Публикация с компьютера владельца (PowerShell) |
 | `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md` | Память агентов: контекст, задачи, история |
@@ -71,7 +71,7 @@
 
 ```sh
 python3 -m py_compile server/server.py
-sh -n server/update.sh server/install.sh server/run.sh
+sh -n server/install.sh server/run.sh
 ```
 
 Локальный запуск сервера:
