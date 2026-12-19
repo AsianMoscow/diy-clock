@@ -205,6 +205,63 @@ def detail(n):
     return a.mask(36, 36), b.mask(36, 36)
 
 
+def weather(n):
+    # WeatherIcon, затем ветер, влажность, давление и осадки.
+    a, b = Canvas(36, 36), Canvas(36, 36)
+    if n == 1:
+        a.dot(18, 18, 9)
+        for i in range(8):
+            u, v = cos(i*pi/4), sin(i*pi/4)
+            b.stroke([(18+u*r, 18+v*r) for r in (13, 16)], 2.8)
+    elif n == 2:
+        a.dot(17, 19, 14)
+        a.dot(23, 13, 13, 0)
+        for x, y, r in [(23, 10, 4), (30, 18, 2)]:
+            b.stroke([(x-r, y), (x+r, y)], 2)
+            b.stroke([(x, y-r), (x, y+r)], 2)
+    elif n == 8:
+        for y, x, s in [(11, 18, -1), (18, 27, -1), (25, 21, 1)]:
+            c = a if y == 18 else b
+            c.stroke([(3 if y == 18 else 7, y), (x, y)], 2.7)
+            c.curve([(x, y), (x+7, y), (x+5, y+s*10), (x, y+s*7)], 2.7)
+    elif n == 9:
+        b.curve([(18, 3), (14, 9), (7, 15), (7, 21),
+                 (7, 36), (29, 36), (29, 21), (29, 15), (22, 9), (18, 3)], 2.6)
+        a.curve([(12, 21), (12, 24), (14, 26), (17, 26)], 2.6)
+    elif n == 10:
+        b.dot(18, 18, 15)
+        b.dot(18, 18, 12, 0)
+        for x, y in [(10, 17), (13, 11), (19, 9)]:
+            b.dot(x, y, 1.4)
+        a.stroke([(18, 20), (26, 12)], 3)
+        a.dot(18, 20, 3.5)
+    else:
+        y = 22 if n in (0, 3) else 17
+        if n == 3:
+            a.dot(24, 11, 8)
+        b.dot(9, y-1, 7)
+        b.dot(17, y-6, 9)
+        b.dot(26, y-2, 8)
+        b.box(9, y-3, 17, 9, 0)
+        if n == 0:
+            a.stroke([(12, 20), (24, 20)], 3)
+        if n == 4:
+            for x, j in [(5, 27), (10, 32)]:
+                a.stroke([(x, j), (x+21, j)], 2.4)
+        if n == 5:
+            for x in (11, 19, 27):
+                a.stroke([(x, 27), (x-3, 33)], 2.7)
+        if n == 6:
+            for x in (8, 18, 28):
+                for i in range(3):
+                    a.stroke([(x+r*cos(i*pi/3), 29+r*sin(i*pi/3)) for r in (-3.5, 3.5)], 1.7)
+        if n == 7:
+            p = [(20, 17), (14, 26), (22, 26), (16, 34)]
+            b.stroke(p, 7, 0)
+            a.stroke(p, 3.5)
+    return a.mask(36, 36), b.mask(36, 36)
+
+
 def compress(values):
     # Старшие 4 бита — длина серии минус 1, младшие — индекс в палитре.
     for v, run in groupby(values):
@@ -218,11 +275,11 @@ def compress(values):
 def main():
     out = ["// Сгенерировано tools/make_art.py", "#pragma once", "#include <Arduino.h>"]
     for name, count, w, h in [("face", 10, 60, 96), ("small", 10, 30, 48),
-                              ("icons", 9, 44, 44), ("detail", 7, 36, 36)]:
+                              ("icons", 9, 44, 44), ("detail", 7, 36, 36), ("sky", 11, 36, 36)]:
         data, offsets = [], []
         for n in range(count):
-            if name in ("icons", "detail"):
-                a, b = icon(n) if name == "icons" else detail(n)
+            if name in ("icons", "detail", "sky"):
+                a, b = {"icons": icon, "detail": detail, "sky": weather}[name](n)
                 pixels = [round(x/255*7) if y < 128 and x > y else 8+round(y/255*7)
                           for x, y in zip(a.tobytes(), b.tobytes())]
             else:

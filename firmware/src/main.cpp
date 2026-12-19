@@ -705,65 +705,6 @@ bool needsUpdate(bool full, uint32_t& ver, unsigned long& last) {
 // =====================================================================
 //  Иконки погоды
 // =====================================================================
-void drawSun(int cx, int cy, uint16_t c, uint16_t bg) {
-    tft.fillSmoothCircle(cx, cy, 10, c, bg);
-    for (int i = 0; i < 8; i++) {
-        float a = i * PI / 4;
-        tft.drawWideLine(cx + cos(a) * 15, cy + sin(a) * 15, cx + cos(a) * 19, cy + sin(a) * 19, 3, c, bg);
-    }
-}
-
-void drawCloud(int cx, int cy, uint16_t c) {
-    tft.fillCircle(cx - 9, cy + 2, 9, c);
-    tft.fillCircle(cx + 1, cy - 5, 11, c);
-    tft.fillCircle(cx + 11, cy + 3, 8, c);
-    tft.fillRect(cx - 9, cy + 3, 20, 9, c);
-}
-
-void drawWeatherIcon(int cx, int cy, WeatherIcon ic, bool dim, uint16_t bg) {
-    uint16_t sun   = dim ? C_DIM : C_WARN;
-    uint16_t cloud = dim ? C_DIM : C_CLOUD;
-    uint16_t rain  = dim ? C_DIM : C_ACCENT;
-    uint16_t snow  = dim ? C_DIM : C_TEXT;
-    uint16_t bolt  = dim ? C_DIM : C_WARN;
-
-    switch (ic) {
-        case W_SUN:
-            drawSun(cx, cy, sun, bg);
-            break;
-        case W_MOON:
-            tft.fillSmoothCircle(cx, cy, 15, sun, bg);
-            tft.fillCircle(cx + 7, cy - 6, 13, bg);
-            tft.fillSmoothCircle(cx + 9, cy - 9, 2, snow, bg);
-            break;
-        case W_CLOUD:
-            drawCloud(cx, cy, cloud);
-            break;
-        case W_FOG:
-            for (int i = 0; i < 3; i++) tft.fillRoundRect(cx - 18 + (i % 2) * 4, cy - 10 + i * 9, 32, 4, 2, cloud);
-            break;
-        case W_RAIN:
-            drawCloud(cx, cy - 7, cloud);
-            for (int i = 0; i < 3; i++) {
-                tft.drawLine(cx - 9 + i * 9, cy + 9, cx - 12 + i * 9, cy + 18, rain);
-                tft.drawLine(cx - 8 + i * 9, cy + 9, cx - 11 + i * 9, cy + 18, rain);
-            }
-            break;
-        case W_SNOW:
-            drawCloud(cx, cy - 7, cloud);
-            for (int i = 0; i < 3; i++) tft.fillCircle(cx - 9 + i * 9, cy + 14, 2, snow);
-            break;
-        case W_STORM:
-            drawCloud(cx, cy - 7, cloud);
-            tft.fillTriangle(cx + 3, cy + 5, cx - 7, cy + 15, cx + 1, cy + 15, bolt);
-            tft.fillTriangle(cx - 3, cy + 22, cx + 7, cy + 12, cx - 1, cy + 12, bolt);
-            break;
-        default:
-            txt("?", cx, cy - 12, F_M, C_DIM, bg, TC_DATUM);
-            break;
-    }
-}
-
 const char* weatherText(WeatherIcon ic) {
     switch (ic) {
         case W_SUN:
@@ -917,6 +858,21 @@ void drawMask(int x, int y, int w, int h, const uint8_t* src, const uint16_t* pa
         tft.pushColors(line, w);
     }
     tft.endWrite();
+}
+
+// Порядок масок sky: WeatherIcon и три дополнительных показателя.
+enum SkyMetric : uint8_t { SKY_WIND = W_STORM + 1, SKY_HUM, SKY_PRESS };
+void drawWeatherIcon(int cx, int cy, uint8_t ic, bool dim, uint16_t bg) {
+    if (ic > SKY_PRESS) ic = W_UNKNOWN;
+    bool warm = ic == W_SUN || ic == W_MOON || ic == W_CLOUD || ic == W_STORM;
+    uint16_t accent = dim ? C_DIM : warm ? C_WARN : C_ACCENT;
+    uint16_t body = dim ? C_DIM : ic >= W_CLOUD && ic <= W_STORM ? C_CLOUD : C_TEXT;
+    uint16_t palette[16];
+    for (int i = 0; i < 8; ++i) {
+        palette[i] = lerp565(bg, accent, i * 256 / 7);
+        palette[i + 8] = lerp565(bg, body, i * 256 / 7);
+    }
+    drawMask(cx - 18, cy - 18, 36, 36, skyData + pgm_read_word(skyOffset + ic), palette);
 }
 
 void drawDigit(int x, int y, int d, bool big, uint16_t fg) {
@@ -1083,7 +1039,7 @@ void drawForecastLine(Forecast fc) {
 void drawOutdoorCard() {
     const int x0 = CARD_X[2];
     const int x = x0 + CARD_PAD;
-    txt("На улице", x, CARD_Y + CARD_LBL, F_S, C_WARN, C_CARD);
+    txt("На улице", x, CARD_Y + CARD_LBL, F_S, C_ACCENT, C_CARD);
 
     bool stale = isStale(M.weatherS, STALE_WEATHER_SEC);
     char tb[20] = "—", nb[16];
@@ -1095,8 +1051,8 @@ void drawOutdoorCard() {
 
     uint8_t icon = M.weatherS.has ? M.icon : W_UNKNOWN;
     if (!drawnAlready(x0 + 90, CARD_Y + 12, hashMix(icon, stale))) {
-        tft.fillRect(x0 + 90, CARD_Y + 12, 52, 52, C_CARD);
-        drawWeatherIcon(x0 + 114, CARD_Y + 38, M.weatherS.has ? M.icon : W_UNKNOWN, stale, C_CARD);
+        tft.fillSmoothRoundRect(x0 + 92, CARD_Y + 12, 44, 44, 12, C_BTN, C_CARD);
+        drawWeatherIcon(x0 + 114, CARD_Y + 34, icon, stale, C_BTN);
     }
 
     const char* desc = !M.weatherS.has ? "нет данных" : (M.desc[0] ? M.desc : weatherText(M.icon));
@@ -5875,7 +5831,7 @@ struct ForecastData {
     int16_t temp = NO_VAL, feels = NO_VAL, hum = NO_VAL, tmax = NO_VAL, tmin = NO_VAL, pop = NO_VAL, press = NO_VAL;
     float wind = -1, gust = -1, uv = -1, psum = -1;
     long daylen = 0;
-    char wdir[4] = "", desc[48] = "", rise[6] = "", set[6] = "";
+    char wdir[8] = "", desc[48] = "", rise[6] = "", set[6] = "";
     WeatherIcon icon = W_UNKNOWN;
     ForecastHour hours[8];
     int nh = 0;
@@ -6020,103 +5976,93 @@ void drawBalancePopup() {
     txt(b, x, PP_Y + PP_H - 58, F_S, (stale || !M.balanceS.ok) ? C_WARN : C_DIM, C_CARD);
 }
 
+// Значение справа от пиктограммы, подпись на всю ширину плитки.
+void weatherMetric(int x, int y, uint8_t icon, const char* value, const char* note) {
+    panel(x, y, 126, 72);
+    drawWeatherIcon(x + 24, y + 25, icon, false, C_CARD);
+    useFont(F_M);
+    bool compact = tft.textWidth(value) > 72;
+    txt(value, x + 81, y + (compact ? 12 : 7), compact ? F_S : F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt(note, x + 63, y + 44, F_S, C_TEXT2, C_CARD, TC_DATUM);
+}
+
 void drawWeatherPopup() {
-    drawPopupFrame();
-    const int x = PP_X + 20;
+    tft.fillScreen(C_BG);
     if (!fcd.ok) {
-        txt("Прогноз погоды", x, PP_Y + 16, F_T, C_TEXT, C_CARD);
-        txt(fcd.err[0] ? fcd.err : "Загружаю…", x, PP_Y + 90, F_M, fcd.err[0] ? C_WARN : C_TEXT2, C_CARD);
+        panel(12, 72, 456, 176);
+        drawWeatherIcon(CX, 110, fcd.err[0] ? W_UNKNOWN : W_CLOUD, false, C_CARD);
+        txt("Прогноз погоды", CX, 138, F_T, C_TEXT, C_CARD, TC_DATUM);
+        txt(fcd.err[0] ? fcd.err : "Загружаю…", CX, 194, F_S, fcd.err[0] ? C_WARN : C_TEXT2, C_CARD, TC_DATUM);
         return;
     }
-    char b[80], t1[12], t2[12];
-    // Сейчас: иконка, температура, описание
-    drawWeatherIcon(x + 26, PP_Y + 40, fcd.icon, false, C_CARD);
-    fmtTemp(t1, sizeof(t1), fcd.temp);
-    txt(t1, x + 64, PP_Y + 12, F_T, C_TEXT, C_CARD);
-    txt(fcd.desc, x + 64, PP_Y + 52, F_S, C_TEXT2, C_CARD);
-    // Справа — подробности
-    const int rx = PP_X + PP_W - 20;
-    int ry = PP_Y + 12;
-    if (fcd.feels != NO_VAL) {
-        fmtTemp(t1, sizeof(t1), fcd.feels);
-        snprintf(b, sizeof(b), "ощущается %s", t1);
-        txt(b, rx, ry, F_S, C_TEXT2, C_CARD, TR_DATUM);
-        ry += 22;
-    }
-    if (fcd.wind >= 0) {
-        char w[12], g[12];
-        fmtNum(w, sizeof(w), fcd.wind, 1);
-        if (fcd.gust > fcd.wind + 1) {
-            fmtNum(g, sizeof(g), fcd.gust, 0);
-            snprintf(b, sizeof(b), "ветер %s %s м/с, порывы %s", fcd.wdir, w, g);
-        } else {
-            snprintf(b, sizeof(b), "ветер %s %s м/с", fcd.wdir, w);
-        }
-        txt(b, rx, ry, F_S, C_TEXT2, C_CARD, TR_DATUM);
-        ry += 22;
-    }
-    if (fcd.hum != NO_VAL || fcd.press != NO_VAL) {
-        char h[16] = "", p[24] = "";
-        if (fcd.hum != NO_VAL) snprintf(h, sizeof(h), "влажн. %d%%", fcd.hum);
-        if (fcd.press != NO_VAL) snprintf(p, sizeof(p), "%s%d мм", h[0] ? " · " : "", fcd.press);
-        snprintf(b, sizeof(b), "%s%s", h, p);
-        txt(b, rx, ry, F_S, C_TEXT2, C_CARD, TR_DATUM);
-    }
-
-    // День целиком
-    fmtTemp(t1, sizeof(t1), fcd.tmax);
-    fmtTemp(t2, sizeof(t2), fcd.tmin);
-    txt("сегодня", x, PP_Y + 94, F_S, C_TEXT2, C_CARD);
+    panel(12, 8, 188, 152);
+    drawWeatherIcon(46, 37, fcd.icon, false, C_CARD);
+    char b[64], t[16], u[16];
+    fmtTemp(t, sizeof(t), fcd.temp);
+    txt(t, 78, 16, F_T, C_TEXT, C_CARD);
     useFont(F_S);
-    const int dx = x + tft.textWidth("сегодня") + 10;
-    snprintf(b, sizeof(b), "от %s до %s", t2, t1);
-    txt(b, dx, PP_Y + 86, F_M, C_TEXT, C_CARD);
-    const int dEnd = dx + tft.textWidth(b) + 16;              // где кончилась температура
-    if (fcd.pop != NO_VAL && fcd.pop > 0) {
-        snprintf(b, sizeof(b), "осадки %d%%", fcd.pop);
-        if (fcd.psum > 0.05f) {
-            char mm[12], full[40];
-            fmtNum(mm, sizeof(mm), fcd.psum, 1);
-            snprintf(full, sizeof(full), "%s, %s мм", b, mm);
-            useFont(F_S);
-            if (PP_X + PP_W - 20 - tft.textWidth(full) >= dEnd) strlcpy(b, full, sizeof(b));   // влезает — с мм
-        }
-        txt(b, PP_X + PP_W - 20, PP_Y + 94, F_S, C_ACCENT, C_CARD, TR_DATUM);
-    }
-    tft.drawFastHLine(x, PP_Y + 124, PP_W - 40, C_LINE);
+    const char* desc = fcd.desc[0] && tft.textWidth(fcd.desc) <= 168 ? fcd.desc : weatherText(fcd.icon);
+    txt(desc, 106, 58, F_S, C_ACCENT, C_CARD, TC_DATUM);
+    fmtTemp(t, sizeof(t), fcd.feels);
+    snprintf(b, sizeof(b), "Ощущается %s", t);
+    txt(b, 106, 83, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    tft.drawFastHLine(24, 111, 164, C_LINE);
+    fmtTemp(t, sizeof(t), fcd.tmin);
+    fmtTemp(u, sizeof(u), fcd.tmax);
+    snprintf(b, sizeof(b), "↓ %s   ↑ %s", t, u);
+    txt(b, 106, 122, F_S, C_TEXT, C_CARD, TC_DATUM);
 
-    // По часам: сутки вперёд, шаг 3 часа
-    const int colW = (PP_W - 24) / 8, x0 = PP_X + 12;
-    for (int i = 0; i < fcd.nh; i++) {
+    strlcpy(t, "—", sizeof(t));
+    if (fcd.wind >= 0) fmtNum(t, sizeof(t), fcd.wind, 1);
+    snprintf(b, sizeof(b), "%s м/с", t);
+    char gust[32];
+    strlcpy(gust, fcd.wdir, sizeof(gust));
+    if (fcd.gust >= 0) {
+        fmtNum(u, sizeof(u), fcd.gust, 0);
+        snprintf(gust, sizeof(gust), "%s ↑ %s м/с", fcd.wdir, u);
+    }
+    weatherMetric(208, 8, SKY_WIND, b, gust);
+    strlcpy(t, "—", sizeof(t));
+    if (fcd.hum != NO_VAL) snprintf(t, sizeof(t), "%d%%", fcd.hum);
+    weatherMetric(342, 8, SKY_HUM, t, "Влажность");
+    strlcpy(t, "—", sizeof(t));
+    if (fcd.press != NO_VAL) snprintf(t, sizeof(t), "%d", fcd.press);
+    weatherMetric(208, 88, SKY_PRESS, t, "мм рт. ст.");
+    strlcpy(t, "—", sizeof(t));
+    if (fcd.pop != NO_VAL) snprintf(t, sizeof(t), "%d%%", fcd.pop);
+    strlcpy(b, "Осадки", sizeof(b));
+    if (fcd.psum >= 0) {
+        fmtNum(u, sizeof(u), fcd.psum, 1);
+        snprintf(b, sizeof(b), "%s мм", u);
+    }
+    weatherMetric(342, 88, W_RAIN, t, b);
+
+    panel(12, 168, 456, 110);
+    if (!fcd.nh) txt("Нет почасового прогноза", CX, 211, F_S, C_DIM, C_CARD, TC_DATUM);
+    for (int i = 0; i < fcd.nh; ++i) {
         const ForecastHour& h = fcd.hours[i];
-        int cx = x0 + i * colW + colW / 2;
-        txt(h.h, cx, PP_Y + 132, F_S, C_TEXT2, C_CARD, TC_DATUM);
-        drawWeatherIcon(cx, PP_Y + 180, h.i, false, C_CARD);
-        fmtTemp(t1, sizeof(t1), h.t);
-        txt(t1, cx, PP_Y + 206, F_S, C_TEXT, C_CARD, TC_DATUM);
-        if (h.p != NO_VAL && h.p >= 10) {
-            snprintf(t2, sizeof(t2), "%d%%", h.p);
-            txt(t2, cx, PP_Y + 228, F_S, C_ACCENT, C_CARD, TC_DATUM);
+        int cx = CX + (2 * i + 1 - fcd.nh) * 28;
+        txt(h.h, cx, 172, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        drawWeatherIcon(cx, 212, h.i, false, C_CARD);
+        fmtTemp(t, sizeof(t), h.t);
+        txt(t, cx, 230, F_S, C_TEXT, C_CARD, TC_DATUM);
+        if (h.p != NO_VAL) {
+            snprintf(t, sizeof(t), "%d%%", h.p);
+            txt(t, cx, 252, F_S, h.p >= 10 ? C_ACCENT : C_DIM, C_CARD, TC_DATUM);
         }
     }
-    tft.drawFastHLine(x, PP_Y + 254, PP_W - 40, C_LINE);
-
-    // Солнце
-    int sx = x;
-    drawSunEvent(sx, PP_Y + 258, true, C_WARN, C_CARD);
-    txt(fcd.rise[0] ? fcd.rise : "—", sx + 30, PP_Y + 258, F_S, C_TEXT, C_CARD);
-    sx += 100;
-    drawSunEvent(sx, PP_Y + 258, false, C_OBS, C_CARD);
-    txt(fcd.set[0] ? fcd.set : "—", sx + 30, PP_Y + 258, F_S, C_TEXT, C_CARD);
+    drawSunEvent(14, 288, true, C_WARN, C_BG);
+    drawSunEvent(108, 288, false, C_OBS, C_BG);
+    txt(fcd.rise[0] ? fcd.rise : "—", 44, 288, F_S, C_TEXT, C_BG);
+    txt(fcd.set[0] ? fcd.set : "—", 138, 288, F_S, C_TEXT, C_BG);
     if (fcd.daylen > 0) {
-        snprintf(b, sizeof(b), "день %ld ч %02ld мин", fcd.daylen / 3600, fcd.daylen % 3600 / 60);
-        if (fcd.uv >= 0) {
-            char u[16];
-            fmtNum(u, sizeof(u), fcd.uv, 1);
-            strlcat(b, " · УФ ", sizeof(b));
-            strlcat(b, u, sizeof(b));
-        }
-        txt(b, PP_X + PP_W - 20, PP_Y + 258, F_S, C_TEXT2, C_CARD, TR_DATUM);
+        snprintf(b, sizeof(b), "День %ld ч %02ld мин", fcd.daylen / 3600, fcd.daylen % 3600 / 60);
+        txt(b, 210, 288, F_S, C_TEXT2, C_BG);
+    }
+    if (fcd.uv >= 0) {
+        fmtNum(t, sizeof(t), fcd.uv, 1);
+        snprintf(b, sizeof(b), "УФ %s", t);
+        txt(b, 466, 288, F_S, C_WARN, C_BG, TR_DATUM);
     }
 }
 
