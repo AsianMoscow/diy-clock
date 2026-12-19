@@ -405,7 +405,7 @@ void readIndoor() {
 }
 
 // =====================================================================
-//  Цвета: тёмная тема в духе Windows 11
+//  Цвета: базовая тема «Графит» и семь альтернатив
 // =====================================================================
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 // Точно нейтральный серый в RGB565: зелёный (6 бит) подогнан под красный и синий (5 бит).
@@ -1273,6 +1273,17 @@ void drawMenuItemIcon(uint8_t icon, int cx, int cy, uint16_t bg) {
     drawMask(cx - 22, cy - 22, 44, 44, iconsData + pgm_read_word(iconsOffset + icon), palette);
 }
 
+// Порядок совпадает с detail() в tools/make_art.py.
+enum DetailIcon : uint8_t { DI_PEOPLE, DI_TANK, DI_APV, DI_GUN, DI_UAV, DI_DATE, DI_HIDDEN };
+void drawDetail(DetailIcon icon, int cx, int cy, uint16_t accent, uint16_t bg) {
+    uint16_t palette[16];
+    for (int i = 0; i < 8; ++i) {
+        palette[i] = lerp565(bg, accent, i * 256 / 7);
+        palette[i + 8] = lerp565(bg, C_TEXT, i * 256 / 7);
+    }
+    drawMask(cx - 18, cy - 18, 36, 36, detailData + pgm_read_word(detailOffset + icon), palette);
+}
+
 // Шарик интернета: окружность, меридианы и параллели
 void drawGlobe(int cx, int cy, int r, uint16_t c, uint16_t bg) {
     tft.fillCircle(cx, cy, r + 1, bg);
@@ -1404,18 +1415,18 @@ struct ScrollArea {
 } sa;
 
 // Левая часть: шапка и сетка
-constexpr int CAL_COLW = 32, CAL_ROWH = 38;
+constexpr int CAL_COLW = 34, CAL_ROWH = 38;
 constexpr int CAL_X0 = 8;
-constexpr int CAL_GW = 7 * CAL_COLW;              // 224
+constexpr int CAL_GW = 7 * CAL_COLW;
 constexpr int CAL_HDR_Y = 8, CAL_HDR_H = 36;
 constexpr int CAL_BTN_W = 36;
 constexpr int CAL_WD_Y = 52, CAL_GRID_Y = 80;
 // Правая панель
 constexpr int PNL_X = CAL_X0 + CAL_GW + 8, PNL_Y = 8;
 constexpr int PNL_W = W - 8 - PNL_X, PNL_H = H - 16;
-constexpr int PNL_PAD = 14, PNL_IN = PNL_W - 2 * PNL_PAD;
+constexpr int PNL_PAD = 12, PNL_IN = PNL_W - 2 * PNL_PAD;
 constexpr int PNL_BTN_Y = PNL_Y + PNL_H - 50, PNL_BTN_H = 38;
-constexpr int PNL_HOL_Y = PNL_Y + 88;          // начало блока праздника в панели
+constexpr int PNL_HOL_Y = PNL_Y + 108;         // начало блока праздника в панели
 constexpr int CALC_S = 40;                     // пиктограмма калькулятора дат в углу панели
 constexpr int CALC_X = PNL_X + PNL_W - PNL_PAD - CALC_S + 4, CALC_Y = PNL_Y + 10;
 constexpr int YEAR_MIN = 1970, YEAR_MAX = 2099;
@@ -1627,7 +1638,7 @@ void drawCalHeader() {
     else if (cal.view == CV_MONTHS) snprintf(title, sizeof(title), "%d", cal.year);
     else snprintf(title, sizeof(title), "%d – %d", yearBlock(cal.year), min(yearBlock(cal.year) + 11, YEAR_MAX));
     // заголовок — тоже кнопка: дни → месяцы → годы → дни
-    calButton(CAL_X0 + CAL_BTN_W + 4, CAL_HDR_Y, CAL_GW - 2 * CAL_BTN_W - 8, CAL_HDR_H, title, C_CARD, C_TEXT);
+    calButton(CAL_X0 + CAL_BTN_W + 4, CAL_HDR_Y, CAL_GW - 2 * CAL_BTN_W - 8, CAL_HDR_H, title, C_CARD, C_ACCENT, F_S);
 }
 
 // ---------- сетка дней ----------
@@ -1636,7 +1647,7 @@ void drawDaysGrid() {
     todayYMD(ty, tm_, td);
 
     for (int i = 0; i < 7; i++) {
-        txt(calDays[i], CAL_X0 + i * CAL_COLW + CAL_COLW / 2, CAL_WD_Y, F_S, i >= 5 ? C_DIM : C_TEXT2,
+        txt(calDays[i], CAL_X0 + i * CAL_COLW + CAL_COLW / 2, CAL_WD_Y, F_S, i >= 5 ? C_HOLIDAY : C_TEXT2,
             C_BG, TC_DATUM, 0, false);
     }
     tft.drawFastHLine(CAL_X0, CAL_GRID_Y - 6, CAL_GW, C_LINE);
@@ -1652,20 +1663,16 @@ void drawDaysGrid() {
         bool today = (cal.year == ty && cal.month == tm_ && d == td);
         bool sel = (d == cal.sel);
 
-        uint16_t fg = hol ? hc : (col >= 5 ? C_TEXT2 : C_TEXT);
-        uint16_t bg = C_BG;
-        if (today) {                                   // сегодня — заливка
-            tft.fillSmoothRoundRect(cx - 15, y, 30, 32, 10, C_ACCENT, C_BG);
-            fg = C_BG;
-            bg = C_ACCENT;
-        }
+        uint16_t fg = today ? C_BG : hol ? hc : (col >= 5 ? C_HOLIDAY : C_TEXT);
+        uint16_t bg = today ? C_ACCENT : col >= 5 ? lerp565(C_CARD, C_HOLIDAY, 22) : C_CARD;
+        tft.fillSmoothRoundRect(cx - 15, y + 1, 30, 30, 9, bg, C_BG);
         if (sel && !today) {                           // выбранная дата — рамка
             tft.drawRoundRect(cx - 16, y - 1, 32, 34, 8, C_ACCENT);
             tft.drawRoundRect(cx - 15, y, 30, 32, 7, C_ACCENT);
         }
         char ds[4];
         snprintf(ds, sizeof(ds), "%d", d);
-        txt(ds, cx, y + 1, F_M, fg, bg, TC_DATUM, 0, false);
+        txt(ds, cx, y + 4, F_S, fg, bg, TC_DATUM, 0, false);
         if (hol) tft.fillCircle(cx, y + 35, 2, hc);   // точка под праздником
 
         if (++col > 6) {
@@ -1692,6 +1699,14 @@ bool isToday(int y, int m, int d) {
 // ---------- сетка месяцев ----------
 constexpr int MG_W = CAL_GW / 3, MG_H = 56, MG_Y = 56;
 
+void periodTile(int x, int y, const char* label, bool cur, bool shown) {
+    uint16_t bg = cur ? C_ACCENT : C_CARD;
+    tft.fillSmoothRoundRect(x + 3, y, MG_W - 6, MG_H, 12, bg, C_BG);
+    if (shown && !cur)
+        tft.drawSmoothRoundRect(x + 3, y, 12, 10, MG_W - 6, MG_H, C_ACCENT, C_BG);
+    txt(label, x + MG_W / 2, y + 11, F_M, cur ? C_BG : C_TEXT, bg, TC_DATUM, 0, false);
+}
+
 void drawMonthsGrid() {
     int ty, tm_, td;
     todayYMD(ty, tm_, td);
@@ -1699,13 +1714,7 @@ void drawMonthsGrid() {
         int x = CAL_X0 + (i % 3) * MG_W, y = MG_Y + (i / 3) * (MG_H + 4);
         bool cur = (cal.year == ty && i + 1 == tm_);
         bool shown = (i + 1 == cal.month);
-        uint16_t bg = cur ? C_ACCENT : C_BG;
-        if (cur) tft.fillRoundRect(x + 3, y, MG_W - 6, MG_H, 10, C_ACCENT);
-        else if (shown) {
-            tft.drawRoundRect(x + 3, y, MG_W - 6, MG_H, 10, C_ACCENT);
-            tft.drawRoundRect(x + 4, y + 1, MG_W - 8, MG_H - 2, 9, C_ACCENT);
-        }
-        txt(monthsShortNom[i], x + MG_W / 2, y + 11, F_M, cur ? C_BG : C_TEXT, bg, TC_DATUM, 0, false);
+        periodTile(x, y, monthsShortNom[i], cur, shown);
     }
 }
 
@@ -1717,15 +1726,9 @@ void drawYearsGrid() {
     for (int i = 0; i < 12 && b + i <= YEAR_MAX; i++) {
         int yr = b + i, x = CAL_X0 + (i % 3) * MG_W, y = MG_Y + (i / 3) * (MG_H + 4);
         bool cur = yr == ty, shown = yr == cal.year;
-        uint16_t bg = cur ? C_ACCENT : C_BG;
-        if (cur) tft.fillRoundRect(x + 3, y, MG_W - 6, MG_H, 10, C_ACCENT);
-        else if (shown) {
-            tft.drawRoundRect(x + 3, y, MG_W - 6, MG_H, 10, C_ACCENT);
-            tft.drawRoundRect(x + 4, y + 1, MG_W - 8, MG_H - 2, 9, C_ACCENT);
-        }
         char ys[6];
         snprintf(ys, sizeof(ys), "%d", yr);
-        txt(ys, x + MG_W / 2, y + 11, F_M, cur ? C_BG : C_TEXT, bg, TC_DATUM, 0, false);
+        periodTile(x, y, ys, cur, shown);
     }
 }
 
@@ -1734,19 +1737,7 @@ void drawYearsGrid() {
 void drawCalcIcon() {
     const int x = CALC_X, y = CALC_Y, s = CALC_S;
     tft.fillRoundRect(x, y, s, s, 9, C_BTN);
-    const int px = x + 8, py = y + 10, pw = s - 16, ph = s - 16;
-    const uint16_t fg = C_ACCENT;
-    tft.drawRoundRect(px, py, pw, ph, 3, fg);
-    tft.fillRect(px, py, pw, 6, fg);                         // шапка листка
-    tft.fillRect(px + 5, py - 4, 3, 7, fg);                  // кольца
-    tft.fillRect(px + pw - 8, py - 4, 3, 7, fg);
-    const int cx = px + pw / 2, top = py + 9, bot = py + ph - 4, mid = (top + bot) / 2, hw = 5;
-    tft.drawFastHLine(cx - hw, top, 2 * hw + 1, fg);         // песочные часы
-    tft.drawFastHLine(cx - hw, bot, 2 * hw + 1, fg);
-    tft.drawLine(cx - hw, top, cx + hw, bot, fg);
-    tft.drawLine(cx + hw, top, cx - hw, bot, fg);
-    tft.fillTriangle(cx - hw + 2, top + 1, cx + hw - 2, top + 1, cx, mid - 1, fg);   // песок сверху
-    tft.fillTriangle(cx, mid + 2, cx - 2, bot - 1, cx + 2, bot - 1, fg);            // и струйка внизу
+    drawDetail(DI_DATE, x + s / 2, y + s / 2, C_ACCENT, C_BTN);
 }
 
 // Разница двух дат (вторая не раньше первой) в годах, месяцах и днях — как считают люди
@@ -1777,22 +1768,22 @@ void drawCalcDialog() {
     const long n = labs(diff);
     const int cx = CC_X + CC_W / 2;
 
-    tft.fillRoundRect(CC_X - 3, CC_Y - 3, CC_W + 6, CC_H + 6, 16, C_BG);
-    tft.fillRoundRect(CC_X, CC_Y, CC_W, CC_H, 14, C_CARD);
-    tft.drawRoundRect(CC_X, CC_Y, CC_W, CC_H, 14, C_ACCENT);
+    tft.fillScreen(C_BG);
+    panel(CC_X, CC_Y, CC_W, CC_H);
+    drawDetail(DI_DATE, CC_X + 36, CC_Y + 38, C_ACCENT, C_CARD);
 
     char b[64];
     snprintf(b, sizeof(b), "%d %s %d", cal.sel, monthsGen[cal.month - 1], cal.year);
     txt(b, cx, CC_Y + 14, F_M, C_TEXT, C_CARD, TC_DATUM);
     txt(dayNames[weekdayOf(cal.year, cal.month, cal.sel)], cx, CC_Y + 48, F_S, C_TEXT2, C_CARD, TC_DATUM);
-    tft.drawFastHLine(CC_X + 20, CC_Y + 78, CC_W - 40, C_LINE);
+    tft.fillRoundRect(CC_X + 16, CC_Y + 78, CC_W - 32, 72, 12, C_BTN);
 
     if (diff == 0) {
-        txt("Это сегодня", cx, CC_Y + 104, F_T, C_ACCENT, C_CARD, TC_DATUM);
+        txt("Это сегодня", cx, CC_Y + 95, F_T, C_ACCENT, C_BTN, TC_DATUM);
     } else {
-        txt(diff > 0 ? "осталось" : "прошло", cx, CC_Y + 88, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        txt(diff > 0 ? "Осталось" : "Прошло", cx, CC_Y + 82, F_S, C_TEXT2, C_BTN, TC_DATUM);
         snprintf(b, sizeof(b), "%ld %s", n, plural(n, "день", "дня", "дней"));
-        txt(b, cx, CC_Y + 112, F_T, C_ACCENT, C_CARD, TC_DATUM);
+        txt(b, cx, CC_Y + 105, F_T, C_ACCENT, C_BTN, TC_DATUM);
 
         // те же дни по-человечески: годы, месяцы, дни
         int yy, mm, dd;
@@ -1842,13 +1833,13 @@ void drawDayDetails(bool partial = false) {
 
     char dn[4];
     snprintf(dn, sizeof(dn), "%d", cal.sel);
-    txt(dn, x, PNL_Y + 10, F_T, C_TEXT, C_CARD);
-    int w = tft.textWidth(dn);
-    tft.fillRect(x + w, PNL_Y + 10, 10, 40, C_CARD);              // зазор после числа (было «30» — стало «1»)
-    const int padW = CALC_X - 6 - (x + w + 10);                    // до пиктограммы калькулятора
-    txt(monthsGen[cal.month - 1], x + w + 10, PNL_Y + 10, F_S, C_TEXT, C_CARD, TL_DATUM, padW);
-    txt(dayNames[weekdayOf(cal.year, cal.month, cal.sel)], x + w + 10, PNL_Y + 30, F_S, C_TEXT2, C_CARD,
-        TL_DATUM, padW);
+    txt(dn, x, PNL_Y + 10, F_T, C_ACCENT, C_CARD, TL_DATUM, 40);
+    char year[8];
+    snprintf(year, sizeof(year), "%d", cal.year);
+    txt(monthsGen[cal.month - 1], x + 42, PNL_Y + 6, F_S, C_TEXT, C_CARD, TL_DATUM, CALC_X - x - 42);
+    txt(year, x + 42, PNL_Y + 29, F_S, C_TEXT2, C_CARD, TL_DATUM, CALC_X - x - 42);
+    txt(dayNames[weekdayOf(cal.year, cal.month, cal.sel)], x, PNL_Y + 52, F_S, C_TEXT, C_CARD,
+        TL_DATUM, PNL_IN);
 
     long diff = dayIndex(cal.year, cal.month, cal.sel) - dayIndex(ty, tm_, td);
     char rel[48];
@@ -1857,15 +1848,10 @@ void drawDayDetails(bool partial = false) {
     else if (diff == -1) strcpy(rel, "вчера");
     else if (diff > 0) snprintf(rel, sizeof(rel), "через %ld %s", diff, plural(diff, "день", "дня", "дней"));
     else snprintf(rel, sizeof(rel), "%ld %s назад", -diff, plural(-diff, "день", "дня", "дней"));
-    if (cal.year != ty && labs(diff) > 1) {   // для других лет — ещё и год
-        char r2[48];
-        snprintf(r2, sizeof(r2), "%d г. · %s", cal.year, rel);
-        strlcpy(rel, r2, sizeof(rel));
-    }
-    txt(rel, x, PNL_Y + 52, F_S, diff == 0 ? C_ACCENT : C_TEXT2, C_CARD, TL_DATUM, PNL_IN);
+    txt(rel, x, PNL_Y + 75, F_S, diff == 0 ? C_ACCENT : C_TEXT2, C_CARD, TL_DATUM, PNL_IN);
     if (!partial) {
         drawCalcIcon();
-        tft.drawFastHLine(x, PNL_Y + 80, PNL_IN, C_LINE);
+        tft.drawFastHLine(x, PNL_Y + 101, PNL_IN, C_LINE);
     }
 
     HolidayEntry e[4];
@@ -1886,7 +1872,7 @@ void drawDayDetails(bool partial = false) {
     sa.y1 = PNL_FACTS_Y - 6;
     sa.scroll = partial ? 0 : sa.scroll;
     drawScrollArea();
-    if (!partial) calButton(x, PNL_FACTS_Y, PNL_IN, PNL_BTN_H, "Факты дня  ›", C_BTN, C_ACCENT, F_S);
+    if (!partial) calButton(x, PNL_FACTS_Y, PNL_IN, PNL_BTN_H, "Факты дня  →", C_BTN, C_ACCENT, F_S);
 }
 
 // Список праздников показываемого месяца (когда дата не выбрана): по строке на праздник
@@ -1908,7 +1894,7 @@ void drawMonthHolidays() {
             char head[64];
             snprintf(head, sizeof(head), "%d %s · %s", d, monthsShort[cal.month - 1],
                      e[i].countries == (HC_RU | HC_UA) ? "РФ и Украина" : countryName(e[i].countries));
-            plAdd(head, e[i].h->kind == HK_PUBLIC ? C_HOLIDAY : C_OBS);
+            plWrap(head, e[i].h->kind == HK_PUBLIC ? C_HOLIDAY : C_OBS);
             plWrap(e[i].h->name, C_TEXT);
         }
     }
@@ -1924,17 +1910,14 @@ void drawMonthHolidays() {
 
 void drawCalPanel() {
     panel(PNL_X, PNL_Y, PNL_W, PNL_H);
-    if (cal.view == CV_MONTHS) {
-        const int x = PNL_X + PNL_PAD;
-        txt("Выберите", x, PNL_Y + 10, F_M, C_TEXT, C_CARD);
-        txt("месяц", x, PNL_Y + 40, F_M, C_TEXT, C_CARD);
-        txt("◀ ▶ — другой год", x, PNL_Y + 84, F_S, C_TEXT2, C_CARD);
-        txt("год сверху — все годы", x, PNL_Y + 108, F_S, C_TEXT2, C_CARD);
-    } else if (cal.view == CV_YEARS) {
-        const int x = PNL_X + PNL_PAD;
-        txt("Выберите", x, PNL_Y + 10, F_M, C_TEXT, C_CARD);
-        txt("год", x, PNL_Y + 40, F_M, C_TEXT, C_CARD);
-        txt("◀ ▶ — ещё 12 лет", x, PNL_Y + 84, F_S, C_TEXT2, C_CARD);
+    if (cal.view != CV_DAYS) {
+        const bool months = cal.view == CV_MONTHS;
+        const int mid = PNL_X + PNL_W / 2;
+        drawDetail(DI_DATE, mid, 54, C_ACCENT, C_CARD);
+        txt("Выберите", mid, 82, F_M, C_TEXT, C_CARD, TC_DATUM);
+        txt(months ? "месяц" : "год", mid, 114, F_T, C_ACCENT, C_CARD, TC_DATUM);
+        txt(months ? "Нажмите на год" : "Стрелки листают", mid, 178, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        txt(months ? "для выбора года" : "по 12 лет", mid, 202, F_S, C_TEXT2, C_CARD, TC_DATUM);
     } else if (cal.sel) {
         drawDayDetails();
     } else {
@@ -2247,14 +2230,17 @@ constexpr int DV_SRC_W = 110;         // место справа под «Вик
 void drawDvHeader(bool loading = false) {
     char dn[32];
     snprintf(dn, sizeof(dn), "%d %s", cal.sel, monthsGen[cal.month - 1]);
-    txt(dn, DV_X, 10, F_T, C_ACCENT);
+    tft.fillRect(0, 0, W, DV_Y0 - 6, C_BG);
+    drawTitle(dn);
     int w = tft.textWidth(dn);
-    tft.fillRect(DV_X + w, 10, 14, 40, C_BG);
     char sub[40];
     snprintf(sub, sizeof(sub), "%s, %d", dayNames[weekdayOf(cal.year, cal.month, cal.sel)], cal.year);
-    const int sx = DV_X + w + 14;
-    txt(sub, sx, 22, F_S, C_TEXT2, C_BG, TL_DATUM, W - 16 - DV_SRC_W - sx);
-    txt(loading ? "загрузка…" : (dv.loaded ? "Википедия" : ""), W - 16, 22, F_S, loading ? C_TEXT2 : C_DIM,
+    const int sx = 30 + w + 12;
+    useFont(F_S);
+    if (tft.textWidth(sub) > W - 16 - DV_SRC_W - sx)
+        snprintf(sub, sizeof(sub), "%s, %d", calDays[(firstCol(cal.year, cal.month) + cal.sel - 1) % 7], cal.year);
+    txt(sub, sx, 15, F_S, C_TEXT2);
+    txt(loading ? "загрузка…" : (dv.loaded ? "Википедия" : ""), W - 16, 15, F_S, loading ? C_TEXT2 : C_DIM,
         C_BG, TR_DATUM, DV_SRC_W);
     tft.drawFastHLine(DV_X, DV_Y0 - 6, W - 2 * DV_X, C_LINE);
 }
@@ -2461,6 +2447,16 @@ bool dayViewPoll() {
     return false;
 }
 
+// Индекс плитки месяца или года. Зазоры и пустые клетки последнего блока неактивны.
+int periodIndex(int x, int y) {
+    x -= CAL_X0;
+    y -= MG_Y;
+    if (x < 0 || x >= 3 * MG_W || y < 0 || y >= 4 * (MG_H + 4)) return -1;
+    if (x % MG_W < 3 || x % MG_W >= MG_W - 3 || y % (MG_H + 4) >= MG_H) return -1;
+    int i = y / (MG_H + 4) * 3 + x / MG_W;
+    return cal.view == CV_YEARS && yearBlock(cal.year) + i > YEAR_MAX ? -1 : i;
+}
+
 void calendarTouch(int x, int y) {
     if (cal.calc) {                       // калькулятор дат: любое касание закрывает
         cal.calc = false;
@@ -2475,7 +2471,7 @@ void calendarTouch(int x, int y) {
             drawCalcDialog();
             return;
         }
-        if (day && ((y >= PNL_FACTS_Y - 4 && y < PNL_FACTS_Y + PNL_BTN_H + 2) || y < PNL_Y + 78)) {
+        if (day && ((y >= PNL_FACTS_Y - 4 && y < PNL_FACTS_Y + PNL_BTN_H + 2) || y < PNL_Y + 101)) {
             return openDayView();         // кнопка «Факты дня» или шапка с датой — на весь экран
         }
         if (cal.view == CV_DAYS && scrollTouch(y)) return;
@@ -2495,24 +2491,18 @@ void calendarTouch(int x, int y) {
         drawCurrent(true);
         return;
     }
-    if (cal.view == CV_YEARS) {            // выбор года → его месяцы
-        int col = (x - CAL_X0) / MG_W, row = (y - MG_Y) / (MG_H + 4);
-        int yr = yearBlock(cal.year) + row * 3 + col;
-        if (col >= 0 && col < 3 && row >= 0 && row < 4 && y >= MG_Y && yr <= YEAR_MAX) {
-            cal.year = yr;
+    if (cal.view != CV_DAYS) {
+        int i = periodIndex(x, y);
+        if (i < 0) return;
+        if (cal.view == CV_YEARS) {
+            cal.year = yearBlock(cal.year) + i;
             cal.view = CV_MONTHS;
-            drawCurrent(true);
-        }
-        return;
-    }
-    if (cal.view == CV_MONTHS) {           // выбор месяца
-        int col = (x - CAL_X0) / MG_W, row = (y - MG_Y) / (MG_H + 4);
-        if (col >= 0 && col < 3 && row >= 0 && row < 4 && y >= MG_Y) {
-            cal.month = row * 3 + col + 1;
+        } else {
+            cal.month = i + 1;
             cal.view = CV_DAYS;
             calShift(0);
-            drawCurrent(true);
         }
+        drawCurrent(true);
         return;
     }
     // Выбор дня
@@ -2742,59 +2732,26 @@ void drawDayBadge(bool has, long day, bool dim) {
 
 void drawCurrent(bool full);
 // ---------------------------------------------------------------------
-//  Экран потерь под «блюром»: вместо цифр — размытые пятна, посередине перечёркнутый глаз.
-//  Удерживать глаз 3 секунды (вокруг растёт кольцо) — экран показывается как есть.
-//  Уйти с экрана — снова под блюр.
+//  До удержания значка 3 секунды данные на дисплей не выводятся.
+//  После ухода с экрана или открытия меню блокировка восстанавливается.
 // ---------------------------------------------------------------------
 bool lossUnlocked = false;
-constexpr int EYE_X = CX, EYE_Y = 166, EYE_R = 34;
+constexpr int EYE_X = CX, EYE_Y = 130, EYE_R = 36;
 constexpr unsigned long EYE_HOLD_MS = 3000;
 
-// Размытое пятно на месте текста: три слоя скруглённых прямоугольников от края к центру
-void blurBlob(int x, int y, int w, int h, uint16_t c, uint16_t base) {
-    tft.fillRoundRect(x - 5, y - 5, w + 10, h + 10, (h + 10) / 2, lerp565(base, c, 34));
-    tft.fillRoundRect(x - 2, y - 2, w + 4, h + 4, (h + 4) / 2, lerp565(base, c, 72));
-    tft.fillRoundRect(x + 2, y + 2, w - 4, max(2, h - 4), max(1, (h - 4) / 2), lerp565(base, c, 118));
-}
-
 void drawEyeBadge() {
-    const uint16_t ring = lerp565(C_BG, C_CARD, 160);
-    tft.fillSmoothCircle(EYE_X, EYE_Y, EYE_R, ring, C_CARD);
-    tft.drawSmoothCircle(EYE_X, EYE_Y, EYE_R, C_LINE, C_CARD);
-    const uint16_t white = RGB(236, 238, 244);
-    tft.fillEllipse(EYE_X, EYE_Y, 21, 11, white);                    // белок
-    tft.drawEllipse(EYE_X, EYE_Y, 21, 11, C_TEXT2);
-    tft.fillSmoothCircle(EYE_X, EYE_Y, 8, C_ACCENT, white);           // радужка
-    tft.fillCircle(EYE_X, EYE_Y, 4, RGB(8, 8, 12));                   // зрачок
-    tft.fillCircle(EYE_X - 3, EYE_Y - 3, 1, white);                   // блик
-    tft.drawWideLine(EYE_X - 22, EYE_Y + 16, EYE_X + 22, EYE_Y - 16, 5, ring, ring);   // перечёркнут: зазор
-    tft.drawWideLine(EYE_X - 22, EYE_Y + 16, EYE_X + 22, EYE_Y - 16, 2.5f, C_BAD, ring);
-    // подсказка под глазом
-    const char* hint = "удерживайте 3 секунды";
-    useFont(F_S);
-    int w = tft.textWidth(hint) + 28;
-    tft.fillRoundRect(EYE_X - w / 2, EYE_Y + EYE_R + 8, w, 28, 14, C_BG);
-    txt(hint, EYE_X, EYE_Y + EYE_R + 11, F_S, C_TEXT2, C_BG, TC_DATUM, 0, false);
+    tft.fillSmoothCircle(EYE_X, EYE_Y, EYE_R + 4, C_LINE, C_CARD);
+    tft.fillSmoothCircle(EYE_X, EYE_Y, EYE_R, C_BTN, C_LINE);
+    drawDetail(DI_HIDDEN, EYE_X, EYE_Y, C_ACCENT, C_BTN);
 }
 
-void drawLossesBlurred() {
-    const int hy = 52, hh = 72;
-    const int ty[2] = {130, 206}, tx[2] = {12, 244}, tw = 224, th = 70;
+void drawLossesLocked() {
     drawChrome();
     drawScreenHeader("Потери", nullptr);
-    blurBlob(W - 16 - 150, 14, 150, 24, C_ACCENT, C_BG);              // «день …»
-    panel(12, hy, W - 24, hh);
-    blurBlob(28, hy + 12, 120, 12, C_TEXT2, C_CARD);
-    blurBlob(28, hy + 36, 220, 26, C_TEXT, C_CARD);
-    blurBlob(W - 28 - 96, hy + 26, 96, 22, C_WARN, C_CARD);
-    for (int i = 0; i < 4; i++) {
-        int x = tx[i % 2], y = ty[i / 2];
-        panel(x, y, tw, th);
-        blurBlob(x + 16, y + 12, 60 + i * 9, 10, C_TEXT2, C_CARD);
-        blurBlob(x + 16, y + 36, 100 + (i % 3) * 14, 22, C_TEXT, C_CARD);
-        blurBlob(x + tw - 14 - 58, y + 38, 58, 18, C_WARN, C_CARD);
-    }
+    panel(12, 52, W - 24, 224);
     drawEyeBadge();
+    txt("Данные скрыты", CX, 186, F_M, C_TEXT, C_CARD, TC_DATUM);
+    txt("Удерживайте значок 3 секунды", CX, 225, F_S, C_TEXT2, C_CARD, TC_DATUM);
 }
 
 unsigned long eyeHoldT0 = 0;
@@ -2820,7 +2777,7 @@ void eyeHoldStart() {
     eyeHoldT0 = millis();
 }
 
-// true — удержали 3 с: блюр снят, экран показан
+// true — удержали 3 с: экран разблокирован
 bool eyeHoldTick() {
     float p = min(1.0f, (millis() - eyeHoldT0) / (float)EYE_HOLD_MS);
     static unsigned long lastRing = 0;
@@ -2835,49 +2792,54 @@ bool eyeHoldTick() {
 }
 
 void eyeHoldCancel() {                     // отпустили раньше — кольцо прогресса убрать
-    drawCurrent(true);
+    if (current == S_LOSSES && !lossUnlocked && !menuOpen) drawEyeBadge();
 }
 
 void drawLosses(bool full) {
     static uint32_t ver = 0;
     static unsigned long lastAge = 0;
-    struct Tile { const char* name; const Loss* l; };
-    const Tile tiles[4] = {{"Танки", &M.tanks}, {"ББМ", &M.apv}, {"Артсистемы", &M.artillery}, {"БПЛА", &M.uav}};
-    const int hy = 52, hh = 72;                        // главная карточка
-    const int ty[2] = {130, 206}, tx[2] = {12, 244}, tw = 224, th = 70;
+    struct Tile { const char* name; const Loss* l; DetailIcon icon; };
+    const Tile tiles[4] = {{"Танки", &M.tanks, DI_TANK}, {"ББМ", &M.apv, DI_APV},
+                           {"Артсистемы", &M.artillery, DI_GUN}, {"БПЛА", &M.uav, DI_UAV}};
+    const int hy = 52, hh = 76;
+    const int ty[2] = {136, 210}, tx[2] = {12, 244}, tw = 224, th = 66;
 
-    if (!lossUnlocked) {                               // под блюром, пока не удержали глаз
-        if (full) drawLossesBlurred();
+    if (!lossUnlocked) {
+        if (full) drawLossesLocked();
         return;
     }
     if (full) {
         drawChrome();
         panel(12, hy, W - 24, hh);
-        txt("Личный состав", 28, hy + 10, F_S, C_TEXT2, C_CARD);
+        drawScreenHeader("Потери", nullptr);
+        drawDetail(DI_PEOPLE, 46, hy + 38, C_ACCENT, C_CARD);
+        txt("Личный состав", 82, hy + 6, F_S, C_TEXT2, C_CARD);
+        txt("За сутки", W - 30, hy + 6, F_S, C_TEXT2, C_CARD, TR_DATUM);
         for (int i = 0; i < 4; i++) {
             int x = tx[i % 2], y = ty[i / 2];
             panel(x, y, tw, th);
-            txt(tiles[i].name, x + 16, y + 10, F_S, C_TEXT2, C_CARD);
+            drawDetail(tiles[i].icon, x + 25, y + 33, C_ACCENT, C_CARD);
+            txt(tiles[i].name, x + 50, y + 5, F_S, C_TEXT2, C_CARD);
         }
     }
     if (!needsUpdate(full, ver, lastAge)) return;
 
     bool stale = isStale(M.lossesS, STALE_LOSSES_SEC);
-    drawScreenHeader("Потери", nullptr);
     drawDayBadge(M.lossesS.has, M.day, stale);
     bool has = M.lossesS.has;
     char v[24] = "—";
     if (has) fmtNum(v, sizeof(v), M.personnel.total, 0);
-    txtOn(v, 28, hy + 30, 260, 38, F_T, stale ? C_DIM : C_TEXT);
-    incPill(W - 28, hy + 24, M.personnel.inc, has, stale, 150);
-    if (has && M.personnel.inc) txtOn("за сутки", W - 28, hy + 50, 150, 22, F_S, C_TEXT2, C_CARD, TR_DATUM);
+    txtOn(v, 82, hy + 29, 216, 38, F_T, stale ? C_DIM : C_TEXT);
+    incPill(W - 30, hy + 36, M.personnel.inc, has, stale, 144);
 
     for (int i = 0; i < 4; i++) {
         int x = tx[i % 2], y = ty[i / 2];
         char tv[24] = "—";
         if (has) fmtNum(tv, sizeof(tv), tiles[i].l->total, 0);
-        txtOn(tv, x + 16, y + 32, 130, 32, F_M, stale ? C_DIM : C_TEXT);
-        incPill(x + tw - 14, y + 36, tiles[i].l->inc, has, stale, 76);
+        useFont(F_M);
+        FontId f = tft.textWidth(tv) <= 90 ? F_M : F_S;
+        txtOn(tv, x + 50, y + 28, 90, 33, f, stale ? C_DIM : C_TEXT);
+        incPill(x + tw - 9, y + 32, tiles[i].l->inc, has, stale, 74);
     }
     drawFooter(M.lossesS, STALE_LOSSES_SEC);
 }
@@ -6586,7 +6548,7 @@ void drawCurrent(bool full) {
         if (full) drawMenu();
         return;
     }
-    if (current != S_LOSSES) lossUnlocked = false;   // ушли с потерь — снова под блюр
+    if (current != S_LOSSES) lossUnlocked = false;
     time_t now = time(nullptr);
     struct tm* t = localtime(&now);
     if (qs.open) {
@@ -6971,8 +6933,20 @@ int touchKey(int x, int y) {
         return 10 + (x >= N_QR_X - 4) + (x >= N_SP_X - 4) + (x >= N_RB_X - 4) + (x >= N_CLOSE_X);
     }
     if (qs.open) return y < Q_BTN_Y - 6 ? -1 : (x >= 84) + (x >= 242) + (x >= 314) + (x >= 318);
-    if (calOpen && x >= CAL_X0 && x < CAL_X0 + CAL_GW && y >= CAL_GRID_Y && cal.view == CV_DAYS)
-        return (y - CAL_GRID_Y) / CAL_ROWH * 7 + (x - CAL_X0) / CAL_COLW;
+    if (calOpen && !cal.calc) {
+        if (x >= PNL_X) {
+            if (y >= PNL_BTN_Y - 4) return 60 + (x >= PNL_X + PNL_W / 2);
+            if (x >= CALC_X - 8 && y < CALC_Y + CALC_S + 8) return 62;
+            if (y < PNL_Y + 101) return 63;
+            return y >= PNL_FACTS_Y - 4 ? 64 : 65;
+        }
+        if (y < CAL_HDR_Y + CAL_HDR_H + 6)
+            return 70 + (x >= CAL_X0 + CAL_BTN_W + 4) + (x > CAL_X0 + CAL_GW - CAL_BTN_W - 4);
+        if (x < CAL_X0 || x >= CAL_X0 + CAL_GW) return -1;
+        if (cal.view == CV_DAYS)
+            return y < CAL_GRID_Y ? -1 : (y - CAL_GRID_Y) / CAL_ROWH * 7 + (x - CAL_X0) / CAL_COLW;
+        return periodIndex(x, y);
+    }
     if (overlayOpen() || current == S_GRAPH || tmr.done) return -1;
     if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
     if (y >= HOME_TAP_Y && current != homeScreen()) return -3;

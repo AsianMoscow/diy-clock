@@ -151,6 +151,60 @@ def icon(n):
     return a.mask(44, 44), b.mask(44, 44)
 
 
+def detail(n):
+    """Миниатюры 36×36: личный состав, техника, календарь и скрытые данные."""
+    a, b = Canvas(36, 36), Canvas(36, 36)
+    if n == 0:
+        for x in (7, 29):
+            b.dot(x, 13, 4)
+            b.box(x-6, 19, 12, 10, 5)
+        b.box(6, 15, 24, 18, 9, 0)
+        a.dot(18, 10, 6)
+        a.box(8, 18, 20, 14, 7)
+    elif n == 1:
+        a.box(2, 20, 32, 12, 6)
+        a.box(5, 23, 26, 6, 3, 0)
+        for x in (10, 18, 26):
+            b.dot(x, 26, 2)
+        b.box(6, 10, 16, 8, 3)
+        b.stroke([(19, 13), (33, 7)], 3)
+        b.stroke([(11, 10), (11, 6)], 3)
+    elif n == 2:
+        b.stroke([(4, 20), (4, 15), (22, 15), (31, 20), (4, 20)], 4)
+        b.box(10, 7, 12, 7, 2)
+        b.stroke([(19, 9), (29, 9)], 2.5)
+        for x in (7, 18, 29):
+            a.dot(x, 27, 4.4)
+            a.dot(x, 27, 1.6, 0)
+    elif n == 3:
+        b.stroke([(3, 29), (14, 23), (30, 7)], 4)
+        b.stroke([(28, 5), (32, 9)], 4)
+        b.stroke([(17, 15), (22, 10)], 3)
+        a.dot(17, 25, 8)
+        a.dot(17, 25, 4.5, 0)
+        b.dot(17, 25, 2)
+    elif n == 4:
+        for x in (7, 29):
+            for y in (7, 29):
+                b.stroke([(18, 18), (x, y)], 2.5)
+                a.dot(x, y, 5.5)
+                a.dot(x, y, 2.8, 0)
+        b.box(13, 11, 10, 14, 4)
+    elif n == 5:
+        b.box(4, 6, 28, 27, 5)
+        b.box(7, 13, 22, 17, 2, 0)
+        for x in (11, 25):
+            a.stroke([(x, 3), (x, 9)], 3)
+        a.stroke([(12, 17), (24, 17), (12, 26), (24, 26), (12, 17)], 2)
+    else:
+        b.curve([(2, 18), (10, 4), (26, 4), (34, 18),
+                 (26, 32), (10, 32), (2, 18)], 2.5)
+        b.dot(18, 18, 5.5)
+        b.stroke([(5, 5), (31, 31)], 7, 0)
+        a.stroke([(5, 5), (31, 31)], 3)
+    return a.mask(36, 36), b.mask(36, 36)
+
+
 def compress(values):
     # Старшие 4 бита — длина серии минус 1, младшие — индекс в палитре.
     for v, run in groupby(values):
@@ -163,11 +217,12 @@ def compress(values):
 
 def main():
     out = ["// Сгенерировано tools/make_art.py", "#pragma once", "#include <Arduino.h>"]
-    for name, count, w, h in [("face", 10, 60, 96), ("small", 10, 30, 48), ("icons", 9, 44, 44)]:
+    for name, count, w, h in [("face", 10, 60, 96), ("small", 10, 30, 48),
+                              ("icons", 9, 44, 44), ("detail", 7, 36, 36)]:
         data, offsets = [], []
         for n in range(count):
-            if name == "icons":
-                a, b = icon(n)
+            if name in ("icons", "detail"):
+                a, b = icon(n) if name == "icons" else detail(n)
                 pixels = [round(x/255*7) if y < 128 and x > y else 8+round(y/255*7)
                           for x, y in zip(a.tobytes(), b.tobytes())]
             else:
