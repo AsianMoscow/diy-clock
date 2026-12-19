@@ -18,6 +18,12 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   в ней работают агенты), `main` (релизы, CI ставит теги `vX.Y.Z`), `feature/*`.
 - Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
+- **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит в `dev` поднимает её
+  (шаг patch/minor/major выбирает агент). При сборке из `dev`/feature-ветки `version.py` и
+  `server.py` добавляют суффикс `-dev` (`3.7.1-dev`), на `main` версия чистая. Теги `vX.Y.Z`
+  ставит `release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
+- **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
+  запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`. Нужна перепрошивка часов из `dev`.
 - **Сервер перенесён на VPS (T-003, 2026-12-19).** Роутер часов `192.168.10.10` умер и с VPS
   недоступен. Теперь сервер работает на VPS `195.181.210.161` из `/opt/projects/diy-clock` (ветка
   `dev`) под systemd-службой `diy-clock-server` **напрямую на `0.0.0.0:8080`** (порт `8080/tcp`
