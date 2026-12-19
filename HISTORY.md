@@ -4,6 +4,21 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-19 — Caddy на VPS: HTTPS и HTTP :8080
+
+- **Коммит:** `Сервер: Caddy на VPS`. Атом 7 задачи T-003.
+- **Что сделано:** блок из `deploy/Caddyfile` добавлен в конец `/etc/caddy/Caddyfile` (бэкап
+  прежнего конфига — `/root/Caddyfile.bak.diy-clock.*`), `caddy validate` → `Valid configuration`,
+  Caddy перезагружен. Caddy слушает `:443` (HTTPS) и `:8080` (HTTP для часов) и проксирует оба
+  на `127.0.0.1:18080`.
+- **Проверка:** Caddy получил сертификат Let's Encrypt для `clock.195-181-210-161.sslip.io`
+  (`certificate obtained successfully`, issuer Let's Encrypt, срок до 2027-03-19);
+  `https://clock.195-181-210-161.sslip.io/api/v1/status` → 200, `ssl_verify=0`;
+  `http://clock.195-181-210-161.sslip.io:8080/api/v1/status` → 200. Чужие сайты
+  `https://5ka.big-black.store/` и `https://cz1.big-black.store/` по-прежнему отвечают 200.
+- **Осталось:** реальные секреты (владелец вписал их в `server.conf`), перезапуск и проверка
+  баланса, документация, перепрошивка часов.
+
 ## 2026-12-19 — Проверка сети на VPS без ping
 
 - **Коммит:** `Документация: проверка сети на VPS без ping`.
