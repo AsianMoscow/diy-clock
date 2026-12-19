@@ -8,8 +8,9 @@
 - Базовая версия X.Y.Z лежит в firmware/VERSION и поднимается каждым коммитом
   (шаг выбирает агент: patch — исправления и документация, minor — новая возможность,
   major — несовместимые изменения).
-- При сборке из ветки dev (и любой ветки, кроме main) к версии добавляется суффикс -dev:
-  «3.6.1-dev». На main версия чистая: «3.6.1».
+- Суффикс зависит от ветки: dev, feature/* и прочие (кроме main) получают -dev
+  («3.6.1-dev»), ветка test — -test («3.6.1-test»), ветка fix — -fix («3.6.1-fix»).
+  На main версия чистая: «3.6.1».
 - Без git (сборка из архива) версия берётся из VERSION как есть.
 
 Можно запустить вручную: python tools/version.py
@@ -52,11 +53,19 @@ def branch():
     return "" if b == "HEAD" else b
 
 
+def suffix(br):
+    """Суффикс версии по ветке: main — пусто, test — -test, fix — -fix, остальные — -dev."""
+    if not br or br in ("main", "HEAD"):
+        return ""
+    if br in ("test", "fix"):
+        return f"-{br}"
+    return "-dev"
+
+
 def info():
     base = file_version()
     br = branch()
-    dev = bool(br) and br != "main"       # dev и feature/* получают суффикс -dev
-    full = f"{base}-dev" if dev else base
+    full = f"{base}{suffix(br)}"
     return {"version": base, "full": full, "branch": br or "nogit",
             "rev": git("rev-parse", "--short", "HEAD") or "nogit",
             "date": git("log", "-1", "--format=%cd", "--date=format:%Y-%m-%d %H:%M") or ""}

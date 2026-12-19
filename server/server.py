@@ -37,7 +37,8 @@ __version__ = "3.5.0"   # запасной вариант, если рядом �
 
 def file_version(default):
     """Версия из firmware/VERSION — того же файла, что и у прошивки: X.Y.Z.
-    На ветке, отличной от main (dev, feature/*), добавляется суффикс -dev: «3.6.1-dev»."""
+    Суффикс по ветке: dev, feature/* и прочие — -dev, test — -test, fix — -fix;
+    на main версия чистая: «3.6.1»."""
     here = os.path.dirname(os.path.abspath(__file__))
     try:
         with open(os.path.join(here, "..", "firmware", "VERSION"), encoding="utf-8") as f:
@@ -54,9 +55,11 @@ def file_version(default):
             branch = r.stdout.strip()
     except Exception:
         pass
-    if branch and branch not in ("main", "HEAD"):
-        return f"{base}-dev"
-    return base
+    if not branch or branch in ("main", "HEAD"):
+        return base
+    if branch in ("test", "fix"):
+        return f"{base}-{branch}"
+    return f"{base}-dev"
 
 
 __version__ = file_version(__version__)

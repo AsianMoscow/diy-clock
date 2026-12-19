@@ -19,8 +19,9 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 - Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
 - **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит в `dev` поднимает её
-  (шаг patch/minor/major выбирает агент). При сборке из `dev`/feature-ветки `version.py` и
-  `server.py` добавляют суффикс `-dev` (`3.7.1-dev`), на `main` версия чистая. Теги `vX.Y.Z`
+  (шаг patch/minor/major выбирает агент). При сборке суффикс зависит от ветки: `dev`/`feature/*` и прочие — `-dev` (`3.7.1-dev`),
+  `test` — `-test`, `fix` — `-fix`; на `main` версия чистая. Ветки `test` и `fix` — для проверки
+  прошивки на железе. Теги `vX.Y.Z`
   ставит `release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
 - **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
