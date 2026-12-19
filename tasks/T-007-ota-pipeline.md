@@ -33,7 +33,7 @@
 | 3 | VPS: `deploy/build-firmware.sh` и каталог сборок | Готово | `Сервер: сборка прошивки для OTA на VPS` |
 | 4 | VPS: приёмник webhook `deploy/hook_server.py`, systemd, Caddy | Готово | `Фича: приёмник webhook и OTA-сборок на VPS` |
 | 5 | RPi: `deploy/ota-update.sh` и systemd-таймер | Готово | `Фича: OTA-обновление часов с RPi по таймеру` |
-| 6 | Проверка end-to-end на реальном push | Запланировано | — |
+| 6 | Проверка end-to-end на реальном push | Готово | `Документация: проверка OTA-конвейера` |
 | 7 | Документация: VPS.md, README.md, CONTEXT.md, HISTORY.md, закрытие | Запланировано | — |
 
 ## Решения
