@@ -531,13 +531,19 @@ git switch feature/a             # вернуться к первой
 
 ## Прошивка
 
+> **Автоматическая OTA-прошивка:** после push в `dev` VPS собирает прошивку, а RPi
+> `voice-assistant` раз в минуту забирает её и шьёт часы `ESP8266-Clock-Display.lan` по OTA
+> (подробности — [VPS.md](VPS.md), раздел «OTA-конвейер»). Вручную с ноутбука:
+> `cd firmware && pio run -e ota -t upload` — `upload_port` в `platformio.ini` уже указывает на
+> `ESP8266-Clock-Display.lan`.
+
 1. `include/secrets.example.h` -> `include/secrets.h`, вписать Wi-Fi.
 2. Окружения PlatformIO:
 
 | Команда | Что делает |
 |---|---|
 | `pio run -e usb -t upload` | Основная прошивка по USB |
-| `pio run -e ota -t upload` | Основная прошивка по Wi-Fi (IP в `upload_port`) |
+| `pio run -e ota -t upload` | Основная прошивка по Wi-Fi (имя/адрес в `upload_port`: `ESP8266-Clock-Display.lan`) |
 | `pio run -e display_test -t upload` | Тест дисплея с основными настройками |
 | `pio run -e dt_rpi_10mhz -t upload` | Тест: RPi-интерфейс + ILI9486, 10 МГц |
 | `pio run -e dt_9486_10mhz -t upload` | Тест: ILI9486 без RPi-интерфейса |

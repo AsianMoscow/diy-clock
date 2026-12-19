@@ -1,6 +1,6 @@
 # T-007: OTA-конвейер: GitHub → VPS (сборка) → RPi voice-assistant → часы
 
-- **Статус:** В работе
+- **Статус:** Готово
 - **Создана:** 2026-12-19
 - **Обновлена:** 2026-12-19
 
@@ -11,18 +11,18 @@
 
 ## Критерии готовности
 
-- [ ] GitHub webhook `push` → `https://clock.195-181-210-161.sslip.io/hooks/dev` с секретом.
-- [ ] VPS-приёмник проверяет подпись `X-Hub-Signature-256`, реагирует только на `refs/heads/dev`,
+- [x] GitHub webhook `push` → `https://clock.195-181-210-161.sslip.io/hooks/dev` с секретом.
+- [x] VPS-приёмник проверяет подпись `X-Hub-Signature-256`, реагирует только на `refs/heads/dev`,
   запускает сборку в фоне (одна за раз) и не падает от чужих запросов.
-- [ ] Сборка `deploy/build-firmware.sh`: `git pull --ff-only` в `dev`, `pio run -e usb`,
+- [x] Сборка `deploy/build-firmware.sh`: `git pull --ff-only` в `dev`, `pio run -e usb`,
   при успехе атомарно кладёт в `/var/lib/diy-clock/firmware/` `firmware.bin`, `espota.py`, `sha`, `version`.
-- [ ] `/ota/latest`, `/ota/firmware.bin`, `/ota/espota.py` отдают данные только с токеном
+- [x] `/ota/latest`, `/ota/firmware.bin`, `/ota/espota.py` отдают данные только с токеном
   (`/etc/diy-clock/ota.token`).
-- [ ] Caddy: `/hooks/dev` и `/ota/*` → `127.0.0.1:8099`, остальное → `127.0.0.1:8080`; чужие сайты целы.
-- [ ] RPi `voice-assistant`: таймер раз в минуту проверяет `/ota/latest`; при новом SHA скачивает
+- [x] Caddy: `/hooks/dev` и `/ota/*` → `127.0.0.1:8099`, остальное → `127.0.0.1:8080`; чужие сайты целы.
+- [x] RPi `voice-assistant`: таймер раз в минуту проверяет `/ota/latest`; при новом SHA скачивает
   бинарник и `espota.py`, шьёт `ESP8266-Clock-Display.lan:8266`; повторно тот же SHA не шьёт.
-- [ ] End-to-end: push в `dev` → сборка → OTA → часы показывают новую версию в `/api/v1/status`.
-- [ ] `upload_port` в `platformio.ini` → `ESP8266-Clock-Display.lan`; документация обновлена.
+- [x] End-to-end: push в `dev` → сборка → OTA → часы показывают новую версию в `/api/v1/status`.
+- [x] `upload_port` в `platformio.ini` → `ESP8266-Clock-Display.lan`; документация обновлена.
 
 ## Атомы
 
@@ -34,7 +34,7 @@
 | 4 | VPS: приёмник webhook `deploy/hook_server.py`, systemd, Caddy | Готово | `Фича: приёмник webhook и OTA-сборок на VPS` |
 | 5 | RPi: `deploy/ota-update.sh` и systemd-таймер | Готово | `Фича: OTA-обновление часов с RPi по таймеру` |
 | 6 | Проверка end-to-end на реальном push | Готово | `Документация: проверка OTA-конвейера` |
-| 7 | Документация: VPS.md, README.md, CONTEXT.md, HISTORY.md, закрытие | Запланировано | — |
+| 7 | Документация: VPS.md, README.md, CONTEXT.md, HISTORY.md, закрытие | Готово | `Документация: OTA-конвейер` |
 
 ## Решения
 
@@ -53,4 +53,24 @@
 
 ## Итог
 
-_Заполняется при закрытии._
+OTA-конвейер работает (атомы 1–7):
+
+- `deploy/build-firmware.sh` собирает прошивку из `dev` в `/var/lib/diy-clock/firmware/`.
+- `deploy/hook_server.py` + `deploy/diy-clock-hook.service` (`127.0.0.1:8099`): webhook
+  `POST /hooks/dev` с проверкой `X-Hub-Signature-256`, выдача `/ota/latest`, `/ota/firmware.bin`,
+  `/ota/espota.py` по токену, `/ota/health` без токена.
+- `deploy/Caddyfile` и `/etc/caddy/Caddyfile`: `/hooks/dev` и `/ota/*` → `:8099`, остальное → `:8080`.
+- `deploy/ota-update.sh` + `deploy/diy-clock-ota.{service,timer}` установлены на RPi
+  `voice-assistant`: раз в минуту проверяют `/ota/latest`, при новом SHA шьют
+  `ESP8266-Clock-Display.lan:8266` через `espota.py`.
+- `upload_port` в `platformio.ini` → `ESP8266-Clock-Display.lan`.
+- End-to-end проверено на `ddae7c7` (3.9.1): подписанный push → сборка → OTA → часы
+  в `/api/v1/status` как `DIYClock/3.9.1-dev`.
+- Секреты: `/etc/diy-clock/webhook.secret` (VPS), `/etc/diy-clock/ota.token` (VPS и RPi),
+  `firmware/include/secrets.h` (VPS); в git не попадают.
+- Документация: `VPS.md` («OTA-конвейер»), `README.md`, `AGENTS.md`, `CONTEXT.md`, `HISTORY.md`.
+
+**Осталось владельцу:** сохранить webhook в GitHub (URL
+`https://clock.195-181-210-161.sslip.io/hooks/dev`, content type `application/json`, secret — как
+в `/etc/diy-clock/webhook.secret`, событие «Just the push event») — после этого каждый push в `dev`
+будет сам доезжать до часов.

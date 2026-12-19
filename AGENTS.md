@@ -51,14 +51,14 @@
 | `firmware/src/main.cpp` | Вся логика прошивки: экраны, отрисовка, сеть, датчики |
 | `firmware/include/config.h` | Настройки прошивки: пины, тайминги, `SERVER_HOST` берётся из `secrets.h` |
 | `firmware/include/secrets.example.h` | Шаблон секретов; `secrets.h` рядом — не в git |
-| `firmware/platformio.ini` | Сборки: `usb`, `ota` (192.168.10.64), тестовые экраны |
+| `firmware/platformio.ini` | Сборки: `usb`, `ota` (ESP8266-Clock-Display.lan), тестовые экраны |
 | `firmware/VERSION` | Единственный источник версии (`X.Y.Z`); поднимается каждым коммитом |
 | `firmware/tools/version.py` | При сборке пишет `include/build_info.h`; для `dev` суффикс `-dev` |
 | `server/server.py` | Бэкенд целиком: источники, кэш, API |
 | `server/server.conf.example` | Шаблон конфига; `server.conf` рядом — не в git |
 | `server/install.sh`, `run.sh`, `update.sh` | Установка venv, запуск, автообновление на роутере |
 | `server/quotes*.txt` | Цитаты для экрана цитат |
-| `deploy/` | Файлы деплоя на VPS: systemd-служба и блок Caddy |
+| `deploy/` | Деплой: systemd-службы, Caddy, сборка OTA (`build-firmware.sh`), приёмник webhook (`hook_server.py`), OTA-скрипт и таймер для RPi |
 | `README.md` | Полная документация проекта |
 | `REINSTALL.md` | Короткая шпаргалка переустановки сервера на роутере |
 | `VPS.md` | Шпаргалка переноса и эксплуатации сервера на VPS |
@@ -88,7 +88,7 @@ cd server
 cd firmware
 pio run -e usb                 # только собрать
 pio run -e usb -t upload       # прошить по USB
-pio run -e ota -t upload       # прошить по воздуху на 192.168.10.64
+pio run -e ota -t upload       # прошить по воздуху на ESP8266-Clock-Display.lan (192.168.1.189)
 ```
 
 CI (`.github/workflows/ci.yml`) на каждый push собирает прошивку с `secrets.example.h`,
@@ -169,6 +169,14 @@ main       ──●────────────●     только р�
   часы берут время из `pool.ntp.org` (запасной вариант в прошивке).
 - **Секреты** (`BILL_LOGIN`, `BILL_PASSWORD`) живут только в `/opt/projects/diy-clock/server/server.conf`
   на VPS (`chmod 600`), в git и в сообщения не попадают.
+- **OTA-конвейер (T-007):** push в `dev` → GitHub webhook `https://clock.195-181-210-161.sslip.io/hooks/dev`
+  → служба `diy-clock-hook` (`deploy/hook_server.py`, `127.0.0.1:8099`, секрет
+  `/etc/diy-clock/webhook.secret`) → `deploy/build-firmware.sh` (`git pull`, `pio run -e usb`,
+  результат в `/var/lib/diy-clock/firmware/`: `firmware.bin`, `espota.py`, `version`, `sha`) →
+  RPi `voice-assistant` таймером `diy-clock-ota.timer` раз в минуту забирает сборку по токену
+  `/etc/diy-clock/ota.token` и шьёт `ESP8266-Clock-Display.lan:8266` через `espota.py`
+  (`deploy/ota-update.sh`, состояние в `/var/lib/diy-clock-ota/sha`). Пароль OTA не задан.
+  Секреты и токены не коммитить и не выводить в чат/логи. Подробности — в `VPS.md`.
 - **Root-команды на VPS в этом окружении** выполняются через постоянное SSH-соединение:
   `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps` (ключ смонтирован, известный хост закреплён).
   Не отключай проверку ключа хоста и не создавай новых ключей без нужды.

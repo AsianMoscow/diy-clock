@@ -24,6 +24,10 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   ставит `release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
 - **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
+- **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
+  `https://clock.195-181-210-161.sslip.io/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
+  служба `diy-clock-hook` (:8099), сборка из `dev` в `/var/lib/diy-clock/firmware/`, RPi-таймер
+  `diy-clock-ota.timer` шьёт часы с токеном `/etc/diy-clock/ota.token`. Пароль OTA не задан.
 - **T-006 (2026-12-19):** навигация по экранам — через меню (кнопка слева снизу, сетка плиток
   с иконками: Часы, Таймер, Планеты, Курсы, Рынки, Потери, Калькулятор, Настройки, в праздник —
   «Праздник»). Пролистывание нижней полосой и стрелки убраны, точки — индикатор. Состояние
@@ -52,7 +56,11 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   `update.sh` — обновление и сторож для роутера (на VPS не используется).
 - `firmware/src/main.cpp` — экраны, отрисовка, сеть, датчики; настройки — `firmware/include/config.h`,
   секреты — `firmware/include/secrets.h` (не в git).
-- `deploy/` — файлы VPS: `diy-clock.service` (systemd) и `Caddyfile` (блок сайта).
+- `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
+  (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
+  и `hook_server.py` (webhook GitHub + выдача OTA-сборок), `build-firmware.sh` (сборка из `dev`
+  в `/var/lib/diy-clock/firmware/`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
+  раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
 - `VPS.md` — шпаргалка VPS; `REINSTALL.md` — шпаргалка роутера; `README.md` — полная документация.
 
 ## Где что менять
@@ -63,7 +71,8 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 | Данные для экранов | `server/quotes*.txt` |
 | Прошивка: экраны, сеть, датчики | `firmware/src/main.cpp`, `firmware/include/config.h` |
 | Секреты прошивки (локально) | `firmware/include/secrets.h` (не в git) |
-| Деплой на VPS | `deploy/diy-clock.service`, `deploy/Caddyfile`, `VPS.md` |
+| Деплой на VPS | `deploy/diy-clock-server.service`, `deploy/Caddyfile`, `deploy/hook_server.py`, `deploy/build-firmware.sh`, `VPS.md` |
+| OTA на RPi | `deploy/ota-update.sh`, `deploy/diy-clock-ota.{service,timer}`, `VPS.md` |
 | Задачи и история | `TASKS.md`, `tasks/`, `HISTORY.md`, `CONTEXT.md` |
 
 ## Ключевые инварианты

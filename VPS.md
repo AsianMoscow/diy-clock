@@ -189,6 +189,74 @@ curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status
 NTP: на роутере время часам раздавал роутер; на VPS NTP-сервер не поднимается, прошивка
 использует запасной `pool.ntp.org` (см. `NTP_FALLBACK` в `firmware/include/config.h`).
 
+## OTA-конвейер: GitHub → VPS → RPi → часы
+
+По push в `dev`:
+
+1. GitHub шлёт webhook на `https://clock.195-181-210-161.sslip.io/hooks/dev`.
+2. Служба `diy-clock-hook` (`deploy/hook_server.py`, `deploy/diy-clock-hook.service`,
+   `127.0.0.1:8099`) проверяет подпись `X-Hub-Signature-256` секретом из
+   `/etc/diy-clock/webhook.secret`, реагирует только на `refs/heads/dev`, `ping` и чужие ветки
+   игнорирует. На push в `dev` запускает `deploy/build-firmware.sh` в фоне (одна сборка за раз;
+   push во время сборки — ещё один запуск после неё).
+3. Сборка на VPS (x86_64): `git pull --ff-only origin dev` в `/opt/projects/diy-clock`,
+   `pio run -e usb` с `firmware/include/secrets.h` (лежит на VPS, не в git), результат атомарно
+   в `/var/lib/diy-clock/firmware/`: `firmware.bin`, `espota.py`, `version`, `sha` (sha — последним).
+   Лог PlatformIO — `/var/lib/diy-clock/pio.log`, лог хаба и сборок — `/var/lib/diy-clock/hook.log`.
+4. RPi `voice-assistant` (aarch64, PlatformIO не нужен) раз в минуту таймером
+   `diy-clock-ota.timer` запускает `/opt/diy-clock-ota/ota-update.sh`: запрашивает `/ota/latest`
+   с токеном `/etc/diy-clock/ota.token`, при новом SHA скачивает `firmware.bin` и `espota.py`
+   и шьёт `ESP8266-Clock-Display.lan:8266`. Успешный SHA пишется в `/var/lib/diy-clock-ota/sha`,
+   повторно та же сборка не шьётся. Журнал: `journalctl -u diy-clock-ota.service`,
+   лог espota: `/var/lib/diy-clock-ota/ota.log`.
+
+Секреты (вне git, в чат и логи не выводить):
+
+| Файл | Где | Права | Назначение |
+| --- | --- | --- | --- |
+| `/etc/diy-clock/webhook.secret` | VPS | `opencode` 600 | подпись webhook GitHub |
+| `/etc/diy-clock/ota.token` | VPS | `opencode` 600 | токен `X-OTA-Token` для `/ota/*` |
+| `/etc/diy-clock/ota.token` | RPi | `root:asian` 640 | тот же токен для `ota-update.sh` |
+| `firmware/include/secrets.h` | VPS | `root` 644 | Wi-Fi и `SERVER_HOST` для сборки |
+
+Маршруты Caddy в блоке `clock.195-181-210-161.sslip.io`: `/hooks/dev` и `/ota/*` →
+`127.0.0.1:8099`, остальное → `127.0.0.1:8080`. `/ota/health` открыт без токена;
+`/ota/latest`, `/ota/firmware.bin`, `/ota/espota.py` требуют заголовок `X-OTA-Token`.
+
+Webhook в GitHub: Settings → Webhooks → Add webhook. Payload URL
+`https://clock.195-181-210-161.sslip.io/hooks/dev`, Content type `application/json`, Secret —
+как в `/etc/diy-clock/webhook.secret`, события «Just the push event», Active. После сохранения
+в Recent Deliveries должен быть ответ 200.
+
+Проверка и ручной запуск:
+
+```sh
+# собрать прошивку из текущего dev на VPS вручную
+/opt/projects/diy-clock/deploy/build-firmware.sh
+# состояние хаба и последней сборки
+curl -s https://clock.195-181-210-161.sslip.io/ota/health
+# что видят часы (версия клиента)
+curl -s https://clock.195-181-210-161.sslip.io/api/v1/status
+```
+
+На RPi:
+
+```sh
+systemctl list-timers diy-clock-ota.timer
+systemctl status diy-clock-ota.service --no-pager
+sudo journalctl -u diy-clock-ota.service -n 20 --no-pager
+cat /var/lib/diy-clock-ota/sha
+```
+
+Ограничения и заметки:
+
+- Пароль OTA не задан (решение владельца): любой в сети часов может залить прошивку.
+  `upload_flags = --auth=…` в `platformio.ini` включается вместе с `OTA_PASSWORD` в `secrets.h`.
+- Сборка идёт из ветки `dev`; `main` в конвейер не попадает.
+- Если сборка упала (нет `secrets.h`, ошибка компиляции), старая сборка в
+  `/var/lib/diy-clock/firmware/` остаётся, RPi её повторно не шьёт (SHA тот же).
+- `deploy/hook_server.py` использует venv бэкенда (`server/venv`, aiohttp).
+
 ## Обновление сервера
 
 ```sh
