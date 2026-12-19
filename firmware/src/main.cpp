@@ -6529,8 +6529,7 @@ void logoBegin() {
     txt("DIY Часы", CX, 200, F_T, C_TEXT, C_BG, TC_DATUM);
 
     char v[64];
-    if (strchr(FW_FULL, '+')) snprintf(v, sizeof(v), "версия %s · сборка %d%s", FW_VERSION, FW_BUILD, FW_DIRTY ? "*" : "");
-    else snprintf(v, sizeof(v), "версия %s", FW_VERSION);   // релиз: ровно на теге vX.Y.Z
+    snprintf(v, sizeof(v), "версия %s", FW_FULL);   // на dev — с суффиксом -dev, на main — чистый X.Y.Z
     txt(v, CX, 290, F_S, C_DIM, C_BG, TC_DATUM);
 
     logo.drawnH = logo.drawnM = -1;
@@ -6680,7 +6679,7 @@ bool timeValid() {
 
 void setup() {
     Serial.begin(74880);
-    Serial.printf("\nDIY Clock %s (сборка %d, git %s, %s)\n", FW_VERSION, FW_BUILD, FW_GIT, FW_DATE);
+    Serial.printf("\nDIY Clock %s (git %s, %s)\n", FW_FULL, FW_GIT, FW_DATE);
 
 #if BMP_USE_SPI
     pinMode(BMP_CS_PIN, OUTPUT);       // BMP280 не должен слушать обмен с дисплеем
