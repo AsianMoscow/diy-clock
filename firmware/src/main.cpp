@@ -647,24 +647,24 @@ const char* monthsNom[] = {"Январь", "Февраль", "Март", "Апр
 const char* calDays[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
 
 constexpr int FOOTER_Y = 284;
-constexpr int DBG_BTN_X = 6, DBG_BTN_Y = 284, DBG_BTN_W = 104, DBG_BTN_H = 30;   // кнопка DEBUG (HOLIDAY_DEBUG)
+constexpr int DBG_BTN_X = 56, DBG_BTN_Y = 284, DBG_BTN_W = 104, DBG_BTN_H = 30;   // кнопка DEBUG (HOLIDAY_DEBUG), правее меню
 constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 30;   // касание: угол 56x48
+constexpr int MENU_BTN_X = 6, MENU_BTN_Y = 286, MENU_BTN_W = 40, MENU_BTN_H = 28;   // кнопка меню слева снизу
+constexpr int MENU_CORNER = 56, MENU_TAP_Y = 284;   // зона касания кнопки меню: левый нижний угол
 
-// Фон и точки навигации внизу
+void drawMenuButton();
+
+// Точки-индикатор экрана внизу и кнопка меню слева снизу
 void drawNavDots() {
-    if (current == S_GRAPH) return;                  // графики вне карусели — без точек
+    if (current == S_GRAPH) return;                  // графики вне карусели — без точек и меню
     const int n = S_COUNT - 1;                       // экраны карусели (без графиков)
     const int y = 312, span = (n - 1) * 14;
-    // подсказка: касание внизу слева — назад, справа — вперёд
-    useFont(F_S);
-    const int ty = y - tft.fontHeight() / 2;
-    txt("‹", CX - span / 2 - 22, ty, F_S, C_TEXT2, C_BG, TC_DATUM, 0, false);
-    txt("›", CX + span / 2 + 22, ty, F_S, C_TEXT2, C_BG, TC_DATUM, 0, false);
     for (int i = 0, k = 0; i < S_COUNT; i++) {
         if (i == S_GRAPH) continue;
         int cx = CX - span / 2 + k++ * 14;
         tft.fillCircle(cx, y, 3, i == current ? C_TEXT : C_DIM);
     }
+    drawMenuButton();
 }
 
 void drawChrome() {
@@ -1253,6 +1253,79 @@ void drawGear(int cx, int cy, int r, uint16_t c, uint16_t bg) {
     tft.fillSmoothCircle(cx, cy, r * 3 / 10, bg, c);
 }
 
+
+// ---------- Меню экранов: кнопка слева снизу и иконки плиток ----------
+bool menuOpen = false;   // открыто меню экранов (рисуется поверх текущего экрана)
+
+void drawMenuButton() {
+    tft.fillRoundRect(MENU_BTN_X, MENU_BTN_Y, MENU_BTN_W, MENU_BTN_H, 8, C_CARD);
+    const int cx = MENU_BTN_X + MENU_BTN_W / 2, cy = MENU_BTN_Y + MENU_BTN_H / 2;
+    for (int k = -1; k <= 1; k++) tft.fillRect(cx - 9, cy + k * 5 - 1, 18, 3, C_TEXT2);   // три полоски
+}
+
+enum MenuIcon : uint8_t { MI_CLOCK, MI_TIMER, MI_HOLIDAY, MI_PLANETS, MI_RATES, MI_MARKETS, MI_LOSSES, MI_CALC, MI_SETTINGS };
+
+// Иконки рисуются примитивами — без файлов и лишнего флеша
+void drawMenuItemIcon(uint8_t icon, int cx, int cy, uint16_t c, uint16_t bg) {
+    switch (icon) {
+        case MI_CLOCK:
+            tft.drawCircle(cx, cy, 14, c);
+            tft.drawCircle(cx, cy, 13, c);
+            tft.drawLine(cx, cy, cx, cy - 9, c);
+            tft.drawLine(cx, cy, cx + 6, cy + 3, c);
+            tft.fillRect(cx - 1, cy - 1, 3, 3, c);
+            break;
+        case MI_TIMER:
+            tft.drawCircle(cx, cy + 2, 12, c);
+            tft.drawCircle(cx, cy + 2, 11, c);
+            tft.fillRect(cx - 5, cy - 16, 10, 3, c);      // кнопка сверху
+            tft.fillRect(cx - 2, cy - 4, 4, 8, c);        // стрелка
+            tft.drawLine(cx, cy + 2, cx + 5, cy + 2, c);
+            break;
+        case MI_HOLIDAY:                                   // ёлка
+            tft.fillTriangle(cx, cy - 15, cx - 9, cy - 3, cx + 9, cy - 3, c);
+            tft.fillTriangle(cx, cy - 8, cx - 12, cy + 5, cx + 12, cy + 5, c);
+            tft.fillTriangle(cx, cy - 1, cx - 15, cy + 12, cx + 15, cy + 12, c);
+            tft.fillRect(cx - 2, cy + 12, 4, 4, c);
+            break;
+        case MI_PLANETS:                                   // планета с кольцом
+            tft.drawCircle(cx, cy, 15, c);
+            tft.drawCircle(cx, cy, 14, c);
+            tft.fillCircle(cx, cy, 12, bg);
+            tft.fillSmoothCircle(cx, cy, 7, c, bg);
+            break;
+        case MI_RATES:                                     // банкнота
+            tft.drawRoundRect(cx - 16, cy - 9, 32, 19, 4, c);
+            tft.drawCircle(cx, cy, 5, c);
+            tft.fillRect(cx - 12, cy - 5, 2, 2, c);
+            tft.fillRect(cx + 10, cy + 4, 2, 2, c);
+            break;
+        case MI_MARKETS: {                                 // свечи
+            const int xs[3] = {-12, -2, 8};
+            const int top[3] = {2, -8, -3}, bot[3] = {13, 6, 12};
+            for (int i = 0; i < 3; i++) {
+                tft.drawFastVLine(cx + xs[i], cy + top[i] - 3, bot[i] - top[i] + 6, c);
+                tft.fillRect(cx + xs[i] - 2, cy + top[i], 5, bot[i] - top[i], c);
+            }
+            break;
+        }
+        case MI_LOSSES:                                    // флаг
+            tft.drawFastVLine(cx - 8, cy - 14, 29, c);
+            tft.drawFastVLine(cx - 7, cy - 14, 29, c);
+            tft.fillTriangle(cx - 7, cy - 14, cx - 7, cy - 1, cx + 11, cy - 8, c);
+            break;
+        case MI_CALC:
+            tft.drawRoundRect(cx - 11, cy - 14, 23, 29, 3, c);
+            tft.fillRect(cx - 7, cy - 10, 15, 5, c);
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++)
+                    tft.fillRect(cx - 7 + k * 6, cy - 1 + r * 5, 4, 3, c);
+            break;
+        default:                                           // MI_SETTINGS
+            drawGear(cx, cy, 13, c, bg);
+            break;
+    }
+}
 
 // Шарик интернета: окружность, меридианы и параллели
 void drawGlobe(int cx, int cy, int r, uint16_t c, uint16_t bg) {
@@ -5005,6 +5078,7 @@ bool festiveFree(int x, int y) {
     if (x < 0 || x >= W || y < 0 || y >= H) return false;
     if (x < FS_TEXT_X1 && y >= FS_TEXT_Y) return false;                 // текст и отсчёт
     if (y >= 300) return false;                                         // точки навигации
+    if (x >= MENU_BTN_X - 4 && x <= MENU_BTN_X + MENU_BTN_W + 4 && y >= MENU_BTN_Y - 4) return false;   // кнопка меню
     // ёлка: три яруса-треугольника и звезда
     struct Tier { int apex, base, hw; } tiers[] = {{46, 112, 42}, {80, 176, 62}, {126, 244, 84}};
     for (auto& t : tiers)
@@ -6259,6 +6333,7 @@ void tmrTick() {
     if (dv.open) freeDayView();                        // закрыть окна — показать, что время вышло
     pop = POP_NONE;
     qs.open = nw.open = st.open = calOpen = false;
+    menuOpen = false;
     current = S_TIMER;
     drawCurrent(true);
 }
@@ -6454,12 +6529,95 @@ void calcTap(int x, int y) {
     calcKey(CALC_KEYS[r][c]);
 }
 
+// ---------- Меню экранов: панель с плитками ----------
+struct MenuEntry { Screen target; uint8_t icon; const char* label; };   // target == S_COUNT → «Настройки»
+
+int menuEntries(MenuEntry* out) {
+    int n = 0;
+    out[n++] = {S_CLOCK, MI_CLOCK, "Часы"};
+    out[n++] = {S_TIMER, MI_TIMER, "Таймер"};
+    if (festiveMode()) out[n++] = {S_NEWYEAR, MI_HOLIDAY, "Праздник"};   // только в праздник
+    out[n++] = {S_PLANETS, MI_PLANETS, "Планеты"};
+    out[n++] = {S_RATES, MI_RATES, "Курсы"};
+    out[n++] = {S_MARKETS, MI_MARKETS, "Рынки"};
+    out[n++] = {S_LOSSES, MI_LOSSES, "Потери"};
+    out[n++] = {S_CALC, MI_CALC, "Калькулятор"};
+    out[n++] = {S_COUNT, MI_SETTINGS, "Настройки"};
+    return n;
+}
+
+// Сетка 4 колонки; 2 ряда без праздника, 3 ряда в праздник (9 плиток)
+void menuTile(int i, int n, int& x, int& y, int& w, int& h) {
+    const int cols = 4, gap = 8, left = 12, top = 52, bottom = 272;
+    const int rows = (n + cols - 1) / cols;
+    w = (W - 2 * left - (cols - 1) * gap) / cols;
+    h = (bottom - top - (rows - 1) * gap) / rows;
+    x = left + (i % cols) * (w + gap);
+    y = top + (i / cols) * (h + gap);
+}
+
+void menuCloseRect(int& x, int& y, int& w, int& h) { w = 120; h = 32; x = CX - w / 2; y = 282; }
+
+void drawMenu() {
+    tft.fillScreen(C_BG);
+    txt("Меню", 20, 10, F_T, C_TEXT, C_BG, TL_DATUM, 300);
+    txt("выберите экран", W - 20, 20, F_S, C_TEXT2, C_BG, TR_DATUM, 240);
+    MenuEntry items[9];
+    const int n = menuEntries(items);
+    for (int i = 0; i < n; i++) {
+        int x, y, w, h;
+        menuTile(i, n, x, y, w, h);
+        tft.fillRoundRect(x, y, w, h, 12, C_CARD);
+        drawMenuItemIcon(items[i].icon, x + w / 2, y + (h - 18) / 2, C_TEXT, C_CARD);
+        txt(items[i].label, x + w / 2, y + h - 22, F_S, C_TEXT, C_CARD, TC_DATUM, w - 8);
+    }
+    int bx, by, bw, bh;
+    menuCloseRect(bx, by, bw, bh);
+    calButton(bx, by, bw, bh, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
+void openMenu() {
+    menuOpen = true;
+    drawCurrent(true);
+}
+
+void closeMenu() {
+    menuOpen = false;
+    drawCurrent(true);
+}
+
+void menuTouch(int x, int y) {
+    MenuEntry items[9];
+    const int n = menuEntries(items);
+    for (int i = 0; i < n; i++) {
+        int tx, ty, tw, th;
+        menuTile(i, n, tx, ty, tw, th);
+        if (x >= tx && x < tx + tw && y >= ty && y < ty + th) {
+            const Screen target = items[i].target;
+            if (target == S_COUNT) {          // «Настройки»
+                menuOpen = false;
+                openSettings();
+            } else {
+                menuOpen = false;
+                current = target;
+                drawCurrent(true);
+            }
+            return;
+        }
+    }
+    closeMenu();                              // «Закрыть» и касание вне плиток — назад
+}
+
 uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
 
 void drawCurrent(bool full) {
     if (full) {
         drawCacheReset();         // экран будет нарисован заново — кэш элементов недействителен
         fullDraws++;
+    }
+    if (menuOpen) {               // меню поверх экрана: фоновые кадры экран не перерисовывают
+        if (full) drawMenu();
+        return;
     }
     if (current != S_LOSSES) lossUnlocked = false;   // ушли с потерь — снова под блюр
     time_t now = time(nullptr);
@@ -6757,16 +6915,18 @@ void setup() {
     }
 }
 
-// ---------- Касания главных экранов: касание, свайп, удержание ----------
-// Листание экранов — касанием нижней полосы (у точек): левая половина — предыдущий экран,
-// правая — следующий. Никаких свайпов: просто ткнуть внизу слева или справа.
-// Касание срабатывает при отпускании. На главном экране шестерёнка и DEBUG в углах важнее.
-constexpr int NAV_Y = H - 26;                     // нижняя полоса экрана
-
+// ---------- Касания главных экранов: касание, удержание ----------
+// Экраны переключаются через меню: кнопка слева снизу открывает панель с плитками.
+// Касание срабатывает при отпускании. Касания карточек, часов, цитат, шарика и шестерёнки
+// остаются на своих местах.
 constexpr int TAP_SLOP = 18;                      // px — дрожание пальца при касании
 constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без касания — палец убран
 
 void mainTap(int tx, int ty) {
+    if (tx < MENU_CORNER && ty >= MENU_TAP_Y) {   // кнопка меню слева снизу (на всех экранах кроме графиков)
+        openMenu();
+        return;
+    }
     if (current == S_TIMER) {
         timerTap(tx, ty);
     } else if (current == S_CALC) {
@@ -6848,19 +7008,7 @@ int mainTouchPoll() {
         if (mt.done) return 2;
         const int dx = mt.x - mt.x0, dy = mt.y - mt.y0;
         if (abs(dx) > TAP_SLOP || abs(dy) > TAP_SLOP) return 2;   // палец поехал — не касание
-        const bool corner = current == S_CLOCK && (mt.x0 >= W - 56
-#if HOLIDAY_DEBUG
-                                                   || mt.x0 < DBG_BTN_X + DBG_BTN_W + 8
-#endif
-                                                   );
-        if (mt.y0 >= NAV_Y && current != S_GRAPH && !corner) {     // нижняя полоса — листание
-            int dir = mt.x0 < CX ? -1 : 1;
-            do current = (Screen)((current + dir + S_COUNT) % S_COUNT);
-            while (current == S_GRAPH);               // графики не в карусели — по касанию «Дома»
-            drawCurrent(true);
-        } else {
-            mainTap(mt.x0, mt.y0);
-        }
+        mainTap(mt.x0, mt.y0);
         return 2;
     }
     if (mt.down && mt.hold) {                         // короткий «пропуск» касания не рвёт удержание
@@ -6946,7 +7094,7 @@ void loop() {
                 if (dv.open) drawDvButtons();
             }
         }
-    } else if (!(pop || qs.open || nw.open || st.open || calOpen)) {   // главные экраны: свайпы
+    } else if (!(pop || qs.open || nw.open || st.open || calOpen || menuOpen)) {   // главные экраны: касания
         int ev = mainTouchPoll();
         if (ev) {
             lastTouch = lastInteraction = millis();
@@ -6970,6 +7118,8 @@ void loop() {
             netTouch(tx, ty);
         } else if (st.open) {
             settingsTouch(tx, ty);
+        } else if (menuOpen) {
+            menuTouch(tx, ty);
         } else if (calOpen) {
             calendarTouch(tx, ty);
         }
@@ -6978,7 +7128,7 @@ void loop() {
 
     // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
     // обратный отсчёт в правом нижнем углу. Пока идёт тест скорости или проверка — не уходим.
-    bool away = pop || qs.open || nw.open || st.open || calOpen || current != homeScreen();
+    bool away = pop || qs.open || nw.open || st.open || calOpen || menuOpen || current != homeScreen();
     if (away && (sp.running || ookla.running || nw.busy || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
     unsigned long idleFor = millis() - lastInteraction;
     const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
@@ -6996,6 +7146,7 @@ void loop() {
         else if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
         else if (st.open) closeSettings();
+        else if (menuOpen) closeMenu();
         else if (calOpen) {
             if (dv.open) freeDayView();
             closeCalendar();
