@@ -138,14 +138,16 @@ main       ──●────────────●     только р�
 
 - **VPS (production):** `195.181.210.161` (hostname `fix-vpn`), проект в `/opt/projects/diy-clock`.
   Сервер работает из ветки `dev` под пользователем `opencode`.
-- **Служба:** `diy-clock-server` (исходник `deploy/diy-clock.service`, установленная копия
-  `/etc/systemd/system/diy-clock-server.service`), слушает только `127.0.0.1:18080`.
-- **Наружу** смотрит только Caddy: `:443` — HTTPS для браузера и `/api/v1/status`,
-  `:8080` — HTTP для часов (прошивка не умеет TLS). Блок — `deploy/Caddyfile`, установленная
-  копия — `/etc/caddy/Caddyfile`.
+- **Служба:** `diy-clock-server` (исходник `deploy/diy-clock-server.service`, установленная копия
+  `/etc/systemd/system/diy-clock-server.service`), слушает `0.0.0.0:8080` напрямую.
+- **Часы** ходят на `http://195.181.210.161:8080` (прошивка умеет только HTTP, без TLS);
+  порт `8080/tcp` открыт в ufw. Caddy для часов не используется.
+- **Caddy** обслуживает только HTTPS для браузера и `/api/v1/status`:
+  `https://clock.195-181-210-161.sslip.io` (`:443`) → `127.0.0.1:8080`. Блок — `deploy/Caddyfile`,
+  установленная копия — `/etc/caddy/Caddyfile`. Порт 8080 Caddy не занимает.
 - Домен берётся из wildcard-DNS `sslip.io`: `clock.195-181-210-161.sslip.io` → `195.181.210.161`.
   Свой домен можно подключить, добавив A-запись на VPS и поправив блок Caddy.
-- Порт 18080 наружу не открывать. Прямые запросы к нему — только с localhost.
+- Порт 18080 больше не используется; если появится, наружу его не открывать.
 - **Не ломай чужое на VPS:** сайты Caddy `cz1.big-black.store`, `5ka.big-black.store`,
   службу `5ka`, docker-стек `portal-dev`, контейнер `amnezia-awg2`. Caddyfile не перезаписывай
   целиком — добавляй/меняй только свой блок.
@@ -166,12 +168,13 @@ main       ──●────────────●     только р�
 systemctl status diy-clock-server --no-pager
 journalctl -u diy-clock-server -n 50 --no-pager
 curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status
-curl -fsS http://clock.195-181-210-161.sslip.io:8080/api/v1/status
+curl -fsS http://195.181.210.161:8080/api/v1/status
 ```
 
-- Часы после переезда нужно перешить: `SERVER_HOST "clock.195-181-210-161.sslip.io"` в
-  `firmware/include/secrets.h`, затем `cd firmware && pio run -e ota -t upload` с компьютера
-  владельца в домашней сети. Без этого они продолжают стучаться на старый адрес роутера.
+- Часы после переезда нужно перешить: `SERVER_HOST "195.181.210.161"` (или
+  `"clock.195-181-210-161.sslip.io"`) в `firmware/include/secrets.h`, затем
+  `cd firmware && pio run -e ota -t upload` с компьютера владельца в домашней сети.
+  Признак успеха — IP часов в `clients` в `/api/v1/status`.
 
 ## Правила владельца
 

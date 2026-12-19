@@ -2,13 +2,14 @@
 # чужие сайты (cz1.big-black.store, 5ka.big-black.store) не трогать.
 #
 # HTTPS :443 — браузер и /api/v1/status (сертификат Let's Encrypt Caddy получает сам).
-# HTTP  :8080 — часы: прошивка умеет только HTTP (WiFiClient), TLS в ней нет.
-# Оба входа ведут на один бэкенд 127.0.0.1:18080 (server.conf: HOST/PORT).
+# Часы ходят к бэкенду напрямую: http://195.181.210.161:8080
+# (server.conf: HOST=0.0.0.0, PORT=8080). Прошивка умеет только HTTP (WiFiClient), TLS в ней нет.
+# Порт 8080 открыт в ufw; Caddy на :8080 не слушает.
 
 clock.195-181-210-161.sslip.io {
 	encode gzip
 
-	reverse_proxy 127.0.0.1:18080
+	reverse_proxy 127.0.0.1:8080
 
 	header {
 		X-Content-Type-Options nosniff
@@ -16,10 +17,4 @@ clock.195-181-210-161.sslip.io {
 		Referrer-Policy no-referrer
 		-Server
 	}
-}
-
-http://clock.195-181-210-161.sslip.io:8080 {
-	encode gzip
-
-	reverse_proxy 127.0.0.1:18080
 }

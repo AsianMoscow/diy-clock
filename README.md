@@ -104,7 +104,7 @@ diy-clock/
 | Репозиторий на компьютере | `C:\Users\ASUS\Documents\PlatformIO\Projects\diy-clock` |
 | Репозиторий на GitHub | `https://github.com/AsianMoscow/diy-clock` (приватный) |
 | Сервер на VPS (сейчас) | `195.181.210.161`, `/opt/projects/diy-clock`, служба `diy-clock-server`, ветка `dev` |
-| Часы ходят на VPS | `http://clock.195-181-210-161.sslip.io:8080`; браузер и статус — `https://clock.195-181-210-161.sslip.io` |
+| Часы ходят на VPS | `http://195.181.210.161:8080` (напрямую, порт открыт в ufw); браузер и статус — `https://clock.195-181-210-161.sslip.io` |
 | Логи сервера на VPS | `journalctl -u diy-clock-server -n 50 --no-pager` |
 | Сервер на роутере (запасной) | `/root/diy-clock/server` (только папка `server`, sparse checkout) |
 | Лог сервера на роутере | `/tmp/clock-server.log` |

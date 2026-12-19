@@ -20,15 +20,16 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
 - **Сервер перенесён на VPS (T-003, 2026-12-19).** Роутер часов `192.168.10.10` умер и с VPS
   недоступен. Теперь сервер работает на VPS `195.181.210.161` из `/opt/projects/diy-clock` (ветка
-  `dev`) под systemd-службой `diy-clock-server` на `127.0.0.1:18080`. Наружу — Caddy:
-  `https://clock.195-181-210-161.sslip.io` (браузер, статус) и
-  `http://clock.195-181-210-161.sslip.io:8080` (часы). Все источники, включая `balance`, работают;
+  `dev`) под systemd-службой `diy-clock-server` **напрямую на `0.0.0.0:8080`** (порт `8080/tcp`
+  открыт в ufw). Часы ходят на `http://195.181.210.161:8080` (прошивка умеет только HTTP, без TLS).
+  Браузер и статус — по HTTPS через Caddy: `https://clock.195-181-210-161.sslip.io` (`:443`) →
+  `127.0.0.1:8080`; Caddy порт 8080 не занимает. Все источники, включая `balance`, работают;
   секреты `BILL_LOGIN`/`BILL_PASSWORD` владелец вписал в `server/server.conf` на VPS.
   Подробности и атомы — в [tasks/T-003-vps-migration.md](tasks/T-003-vps-migration.md).
-- Прошивка общается с сервером только по HTTP (`WiFiClient`, `SERVER_PORT` 8080) — TLS в ней нет.
-  **Остался атом 10 (владелец):** перешить часы с компьютера в домашней сети — в
-  `firmware/include/secrets.h` прописать `SERVER_HOST "clock.195-181-210-161.sslip.io"` и выполнить
-  `pio run -e ota -t upload`. До этого часы стучатся на старый адрес роутера.
+- **Часы перешиты и выходят на связь:** в `clients` в `/api/v1/status` виден клиент
+  `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "195.181.210.161"`.
+- Важно: без `ufw allow 8080/tcp` часы снаружи не достучатся (именно это сначала и было причиной
+  «Сервер недоступен»).
 - На VPS отключены роутерные функции: в `NET_CHECKS` нет `@awg3pl` (и нет `ping` — у `opencode`
   нет `cap_net_raw`, Cloudflare проверяется по HTTP), `REBOOT_TOKEN` не задан, Ookla не установлен.
 
@@ -63,7 +64,8 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
 - Caddy на VPS общий: не ломать `cz1.big-black.store`, `5ka.big-black.store`;
   не трогать службу `5ka`, `portal-dev`, `amnezia-awg2`.
-- На VPS сервер слушает только `127.0.0.1:18080`; наружу — Caddy `:443` и `:8080`.
+- На VPS сервер слушает `0.0.0.0:8080` напрямую; `8080/tcp` открыт в ufw; Caddy обслуживает
+  только `:443` (HTTPS) и проксирует на `127.0.0.1:8080`. Порт 18080 не используется.
 - Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
 
 ## Production (VPS)
@@ -73,8 +75,8 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 - Домен: `clock.195-181-210-161.sslip.io` (Let's Encrypt через Caddy); конфиг Caddy:
   `/etc/caddy/Caddyfile` (бэкап до правки — `/root/Caddyfile.bak.diy-clock.*`).
 - Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
-- Проверка: `curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status` и то же по
-  `http://clock.195-181-210-161.sslip.io:8080/api/v1/status`.
+- Проверка: `curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status` и
+  `curl -fsS http://195.181.210.161:8080/api/v1/status`.
 
 ## Команды
 
