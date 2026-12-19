@@ -658,12 +658,10 @@ void drawMenuButton();
 
 constexpr int HOME_TAP_Y = 288;   // нижняя полоса: касание правее меню возвращает на главный экран
 
-// Нижняя панель: кнопка меню слева, подсказка «домой» по центру (точек-индикаторов нет)
+// Нижняя панель: только кнопка меню слева (точек-индикаторов и подсказок нет)
 void drawBottomBar() {
     if (current == S_GRAPH) return;                  // графики возвращаются на главный по любому касанию
     drawMenuButton();
-    if (current != homeScreen())
-        txt("домой", CX, 306, F_S, C_DIM, C_BG, TC_DATUM);
 }
 
 void drawChrome() {
