@@ -3088,6 +3088,38 @@ bool fetchNet(bool force) {
         k.ms = c["ms"].isNull() ? -1 : c["ms"].as<int>();
         strlcpy(k.err, c["err"] | "", sizeof(k.err));
     }
+    // Свой хост: часы сами стучат на SERVER_HOST:SERVER_PORT (как их видит домашняя сеть).
+    // Ответ /api/v1/net уже пришёл с сервера; здесь отдельный запрос к /api/v1/status.
+    if (nw.count < NET_MAX) {
+        NetCheck& k = nw.checks[nw.count++];
+        strlcpy(k.name, "Свой хост", sizeof(k.name));
+        k.ok = false;
+        k.ms = -1;
+        k.err[0] = '\0';
+        WiFiClient c2;
+        HTTPClient h2;
+        h2.setTimeout(HTTP_TIMEOUT_MS);
+        h2.useHTTP10(true);
+        if (h2.begin(c2, SERVER_HOST, SERVER_PORT, "/api/v1/status")) {
+            h2.setUserAgent("DIYClock/" FW_FULL);
+            unsigned long t0 = millis();
+            int code = h2.GET();
+            int dt = (int)(millis() - t0);
+            if (code == HTTP_CODE_OK) {
+                k.ok = true;
+                k.ms = dt;
+                nw.okCnt++;
+            } else if (code < 0) {
+                strlcpy(k.err, "недоступен", sizeof(k.err));
+            } else {
+                snprintf(k.err, sizeof(k.err), "HTTP %d", code);
+            }
+            h2.end();
+        } else {
+            strlcpy(k.err, "Неверный адрес", sizeof(k.err));
+        }
+        if (!k.ok && nw.level == NL_OK) nw.level = NL_PARTIAL;
+    }
     // итог на главном экране — сразу свежий, не дожидаясь следующего опроса
     netSum.level = nw.level;
     netSum.ok = nw.okCnt;
