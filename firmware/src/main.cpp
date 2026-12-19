@@ -424,7 +424,7 @@ struct Theme {
 
 const Theme THEMES[] = {
     // name            light  bg               card             line             text             text2            dim              cloud            accent           good             bad              warn             holiday          obs              btn              seg (цифры часов)
-    {"Тёмная",         false, 0x0000,          GREY5(4),        GREY5(6),        0xFFFF,          GREY5(20),       GREY5(11),       GREY5(26),       HEX565(0x60CDFF), HEX565(0x6CCB5F), HEX565(0xFF99A4), HEX565(0xFCE100), HEX565(0xFF4D4D), HEX565(0xFFA63D), GREY5(8),        HEX565(SEG_COLOR)},
+    {"Графит",         false, HEX565(0x10151E), HEX565(0x202B39), HEX565(0x364459), HEX565(0xF1F6FF), HEX565(0xB6C7DB), HEX565(0x899CB3), HEX565(0xD4E1F7), HEX565(0x62DAD4), HEX565(0x83E6AE), HEX565(0xFF9296), HEX565(0xFFD077), HEX565(0xFF9296), HEX565(0xFFB285), HEX565(0x314256), HEX565(SEG_COLOR)},
     {"Светлая",        true,  HEX565(0xF3F3F3), HEX565(0xFFFFFF), HEX565(0xD5D5D5), HEX565(0x1A1A1A), HEX565(0x5F5F5F), HEX565(0xA0A0A0), HEX565(0x8A8A8A), HEX565(0x005FB8), HEX565(0x0F7B0F), HEX565(0xC42B1C), HEX565(0x9D5D00), HEX565(0xD13438), HEX565(0xCA5010), HEX565(0xE2E2E2), HEX565(0x005FB8)},
     {"Dracula",        false, HEX565(0x282A36), HEX565(0x343746), HEX565(0x44475A), HEX565(0xF8F8F2), HEX565(0xC0C3D4), HEX565(0x6272A4), HEX565(0xBFBFD0), HEX565(0xBD93F9), HEX565(0x50FA7B), HEX565(0xFF5555), HEX565(0xF1FA8C), HEX565(0xFF5555), HEX565(0xFFB86C), HEX565(0x44475A), HEX565(0xBD93F9)},
     {"Nord",           false, HEX565(0x2E3440), HEX565(0x3B4252), HEX565(0x434C5E), HEX565(0xECEFF4), HEX565(0xA5AEBF), HEX565(0x616E88), HEX565(0xD8DEE9), HEX565(0x88C0D0), HEX565(0xA3BE8C), HEX565(0xBF616A), HEX565(0xEBCB8B), HEX565(0xBF616A), HEX565(0xD08770), HEX565(0x4C566A), HEX565(0x88C0D0)},
@@ -648,7 +648,7 @@ const char* monthsNom[] = {"Январь", "Февраль", "Март", "Апр
                            "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"};
 const char* calDays[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
 
-constexpr int FOOTER_Y = 284;
+constexpr int FOOTER_Y = 286;
 constexpr int DBG_BTN_X = 56, DBG_BTN_Y = 284, DBG_BTN_W = 104, DBG_BTN_H = 30;   // кнопка DEBUG (HOLIDAY_DEBUG), правее меню
 constexpr int SET_BTN_X = W - 46, SET_BTN_Y = 284, SET_BTN_W = 40, SET_BTN_H = 30;   // касание: угол 56x48
 constexpr int MENU_BTN_X = 6, MENU_BTN_Y = 286, MENU_BTN_W = 40, MENU_BTN_H = 28;   // кнопка меню слева снизу
@@ -670,8 +670,14 @@ void drawChrome() {
     drawBottomBar();
 }
 
+void panel(int x, int y, int w, int h) {
+    tft.fillSmoothRoundRect(x, y, w, h, 16, C_CARD, C_BG);
+    if (C_BG == C_CARD) tft.drawRoundRect(x, y, w, h, 16, C_LINE);
+}
+
 void drawTitle(const char* s) {
-    txt(s, 20, 10, F_T, C_TEXT, C_BG, TL_DATUM, 440);
+    tft.fillRoundRect(14, 14, 5, 23, 2, C_ACCENT);
+    txt(s, 30, 6, F_T, C_TEXT);
 }
 
 void drawFooter(const Section& s, long limit) {
@@ -684,7 +690,7 @@ void drawFooter(const Section& s, long limit) {
         fmtAge(ageNow(s), ag, sizeof(ag));
         snprintf(buf, sizeof(buf), "обновлено %s", ag);
     }
-    txt(buf, CX, FOOTER_Y, F_S, stale ? C_WARN : C_TEXT2, C_BG, TC_DATUM, 440);
+    txt(buf, CX, FOOTER_Y, F_S, stale ? C_WARN : C_TEXT2, C_BG, TC_DATUM, 364);
 }
 
 bool needsUpdate(bool full, uint32_t& ver, unsigned long& last) {
@@ -699,11 +705,11 @@ bool needsUpdate(bool full, uint32_t& ver, unsigned long& last) {
 // =====================================================================
 //  Иконки погоды
 // =====================================================================
-void drawSun(int cx, int cy, uint16_t c) {
-    tft.fillCircle(cx, cy, 10, c);
+void drawSun(int cx, int cy, uint16_t c, uint16_t bg) {
+    tft.fillSmoothCircle(cx, cy, 10, c, bg);
     for (int i = 0; i < 8; i++) {
         float a = i * PI / 4;
-        tft.drawLine(cx + cos(a) * 14, cy + sin(a) * 14, cx + cos(a) * 19, cy + sin(a) * 19, c);
+        tft.drawWideLine(cx + cos(a) * 15, cy + sin(a) * 15, cx + cos(a) * 19, cy + sin(a) * 19, 3, c, bg);
     }
 }
 
@@ -723,11 +729,12 @@ void drawWeatherIcon(int cx, int cy, WeatherIcon ic, bool dim, uint16_t bg) {
 
     switch (ic) {
         case W_SUN:
-            drawSun(cx, cy, sun);
+            drawSun(cx, cy, sun, bg);
             break;
         case W_MOON:
-            tft.fillCircle(cx, cy, 13, dim ? C_DIM : C_TEXT);
-            tft.fillCircle(cx + 7, cy - 5, 12, bg);
+            tft.fillSmoothCircle(cx, cy, 15, sun, bg);
+            tft.fillCircle(cx + 7, cy - 6, 13, bg);
+            tft.fillSmoothCircle(cx + 9, cy - 9, 2, snow, bg);
             break;
         case W_CLOUD:
             drawCloud(cx, cy, cloud);
@@ -748,9 +755,8 @@ void drawWeatherIcon(int cx, int cy, WeatherIcon ic, bool dim, uint16_t bg) {
             break;
         case W_STORM:
             drawCloud(cx, cy - 7, cloud);
-            tft.drawLine(cx + 2, cy + 6, cx - 3, cy + 14, bolt);
-            tft.drawLine(cx - 3, cy + 14, cx + 4, cy + 14, bolt);
-            tft.drawLine(cx + 4, cy + 14, cx - 2, cy + 22, bolt);
+            tft.fillTriangle(cx + 3, cy + 5, cx - 7, cy + 15, cx + 1, cy + 15, bolt);
+            tft.fillTriangle(cx - 3, cy + 22, cx + 7, cy + 12, cx - 1, cy + 12, bolt);
             break;
         default:
             txt("?", cx, cy - 12, F_M, C_DIM, bg, TC_DATUM);
@@ -879,80 +885,74 @@ void segUpdate(SegDigit& d) {
 // =====================================================================
 //  Экран 1: часы, дата и три карточки
 // =====================================================================
-constexpr int DIG_W = 56, DIG_H = 100, DIG_T = 11;   // большие цифры HH:MM
-constexpr int SEC_W = 24, SEC_H = 42, SEC_T = 5;     // секунды
-constexpr int CLOCK_W = 4 * DIG_W + 2 * 12 + 40 + 16 + 2 * SEC_W + 6;
-constexpr int CLOCK_X = (W - CLOCK_W) / 2;
-constexpr int CLOCK_Y = 14;
-constexpr int COLON_X = CLOCK_X + 2 * DIG_W + 12 + 20;
-
-constexpr int DATE_Y = CLOCK_Y + DIG_H + 8;
-constexpr int CARD_Y = 160;
-constexpr int CARD_H = 120;
+constexpr int CLOCK_Y = 17, COLON_X = 202, DATE_Y = 118;
+constexpr int CARD_Y = 156;
+constexpr int CARD_H = 124;
 constexpr int CARD_W = 148;
 constexpr int CARD_X[3] = {12, 166, 320};
 constexpr int CARD_PAD = 12;
 constexpr int CARD_IN = CARD_W - 2 * CARD_PAD;   // ширина содержимого
 constexpr int CARD_LBL = 8, CARD_VAL = 30, CARD_L2 = 68, CARD_L3 = 92;   // строки карточки
 
-SegDigit digs[6];   // H H M M S S
-uint16_t segOn, segOff;
+#include "ui_art.h"
 
-void clockLayout() {
-    segOn = theme.seg;
-    segOff = SEG_GHOST ? lerp565(C_BG, segOn, 22) : C_BG;
-    uint16_t secOn = C_TEXT2;
-    uint16_t secOff = SEG_GHOST ? lerp565(C_BG, secOn, 22) : C_BG;
-
-    const int xs[6] = {CLOCK_X, CLOCK_X + DIG_W + 12,
-                       COLON_X + 20, COLON_X + 20 + DIG_W + 12,
-                       CLOCK_X + CLOCK_W - 2 * SEC_W - 6, CLOCK_X + CLOCK_W - SEC_W};
-    for (int i = 0; i < 6; i++) {
-        SegDigit& d = digs[i];
-        bool big = i < 4;
-        d.x = xs[i];
-        d.w = big ? DIG_W : SEC_W;
-        d.h = big ? DIG_H : SEC_H;
-        d.t = big ? DIG_T : SEC_T;
-        d.y = big ? CLOCK_Y : CLOCK_Y + DIG_H - SEC_H;  // секунды выровнены по низу
-        d.stagger = big ? 35 : 18;
-        d.dur = big ? 140 : 90;
-        d.on = big ? segOn : secOn;
-        d.off = big ? segOff : secOff;
+// Декодируем серии прямо из флеша, одна строка занимает до 120 байт.
+void drawMask(int x, int y, int w, int h, const uint8_t* src, const uint16_t* palette) {
+    uint16_t line[60];
+    int left = 0;
+    uint16_t color = 0;
+    tft.startWrite();
+    tft.setAddrWindow(x, y, w, h);
+    for (int row = 0; row < h; row++) {
+        for (int i = 0; i < w; i++) {
+            if (!left) {
+                uint8_t run = pgm_read_byte(src);
+                ++src;
+                left = 1 + (run >> 4);
+                color = palette[run & 15];
+            }
+            line[i] = color;
+            left--;
+        }
+        tft.pushColors(line, w);
     }
+    tft.endWrite();
 }
 
-void drawColon(uint16_t c) {
-    const int hw = DIG_T / 2;
-    tft.fillRect(COLON_X - hw, CLOCK_Y + DIG_H * 3 / 10 - hw, DIG_T, DIG_T, c);
-    tft.fillRect(COLON_X - hw, CLOCK_Y + DIG_H * 7 / 10 - hw, DIG_T, DIG_T, c);
+void drawDigit(int x, int y, int d, bool big, uint16_t fg) {
+    uint16_t palette[16];
+    for (int i = 0; i < 16; i++) palette[i] = lerp565(C_BG, fg, i * 256 / 15);
+    if (big) drawMask(x, y, 60, 96, faceData + pgm_read_word(faceOffset + d), palette);
+    else drawMask(x, y, 30, 48, smallData + pgm_read_word(smallOffset + d), palette);
 }
 
 void drawTime(struct tm* t, bool full) {
-    static int lastSec = -1;
-    static unsigned long secStart = 0;
-    static int colonLevel = -1;
-
-    uint8_t m[6] = {SEG_MASK[t->tm_hour / 10], SEG_MASK[t->tm_hour % 10],
-                    SEG_MASK[t->tm_min / 10],  SEG_MASK[t->tm_min % 10],
-                    SEG_MASK[t->tm_sec / 10],  SEG_MASK[t->tm_sec % 10]};
+    static int8_t digits[6];
+    static uint8_t phase[6];
+    static unsigned long changed;
+    static int colon = -1;
+    const int xs[] = {60, 124, 220, 284, 358, 391};
+    int values[] = {t->tm_hour, t->tm_min, t->tm_sec};
+    unsigned long now = millis();
+    if (full || digits[5] != t->tm_sec % 10) changed = now;
+    int step = min(3UL, (now - changed) / 40);
     for (int i = 0; i < 6; i++) {
-        if (full) segDrawAll(digs[i], m[i]);
-        else segSet(digs[i], m[i]);
-        segUpdate(digs[i]);
+        int d = values[i / 2] / (i % 2 ? 1 : 10) % 10;
+        if (full || digits[i] != d) {
+            digits[i] = d;
+            phase[i] = 0;
+        }
+        int level = full || !CLOCK_ANIM ? 4 : step + 1;
+        if (phase[i] >= level) continue;
+        phase[i] = level;
+        uint16_t c = i < 4 ? theme.seg : C_ACCENT;
+        drawDigit(xs[i], CLOCK_Y + (i < 4 ? 0 : 48), d, i < 4, lerp565(C_BG, c, 96 + level * 40));
     }
-
-    // Двоеточие "дышит": вспыхивает в начале секунды и плавно гаснет
-    if (t->tm_sec != lastSec) {
-        lastSec = t->tm_sec;
-        secStart = millis();
-    }
-    unsigned long ph = millis() - secStart;
-    if (ph > 999) ph = 999;
-    int level = (256 - (int)ph * 180 / 1000) / 16;
-    if (full || level != colonLevel) {
-        colonLevel = level;
-        drawColon(lerp565(segOff, segOn, level * 16));
+    int level = CLOCK_ANIM ? 256 - min(10UL, (now - changed) / 80) * 13 : 256;
+    if (full || level != colon) {
+        colon = level;
+        for (int y : {30, 66})
+            tft.fillSmoothCircle(COLON_X, CLOCK_Y + y, 7, lerp565(C_BG, C_ACCENT, level), C_BG);
     }
 }
 
@@ -1001,7 +1001,7 @@ void drawBalanceCard() {
     if (!drawnAlready(x0 + 1, CARD_Y + 1, cc)) {
         tft.fillSmoothCircle(x + 12, CARD_Y + 26, 13, cc, C_CARD);
         useFont(F_S);
-        txt("₽", x + 12, CARD_Y + 26 - tft.fontHeight() / 2 + 1, F_S, RGB(255, 255, 255), cc, TC_DATUM, 0, false);
+        txt("₽", x + 12, CARD_Y + 26 - tft.fontHeight() / 2 + 1, F_S, C_BG, cc, TC_DATUM, 0, false);
     }
     txt(v, x + 32, CARD_Y + 10, F_M, vc, C_CARD, TL_DATUM, CARD_IN - 32);
     tft.drawFastHLine(x, CARD_Y + 50, CARD_IN, C_LINE);
@@ -1019,10 +1019,10 @@ void drawBalanceCard() {
 void drawIndoorCard() {
     const int x = CARD_X[1] + CARD_PAD;
     const int xr = CARD_X[1] + CARD_W - CARD_PAD;
-    txt("Дома", x, CARD_Y + CARD_LBL, F_S, C_TEXT2, C_CARD);
+    txt("Дома", x, CARD_Y + CARD_LBL, F_S, C_ACCENT, C_CARD);
 
     bool fresh = indoorFresh();
-    char tb[16] = "—", hb[16] = "", nb[16];
+    char tb[20] = "—", hb[20] = "", nb[16];
     if (indoor.everOk) {
         fmtNum(nb, sizeof(nb), indoor.t, 1);
         snprintf(tb, sizeof(tb), "%s°", nb);
@@ -1030,7 +1030,7 @@ void drawIndoorCard() {
         snprintf(hb, sizeof(hb), "%s%%", nb);
     }
     txt(tb, x, CARD_Y + CARD_VAL, F_M, fresh ? C_TEXT : C_DIM, C_CARD, TL_DATUM, 76);
-    txt(hb, xr, CARD_Y + CARD_VAL, F_M, fresh ? C_ACCENT : C_DIM, C_CARD, TR_DATUM, 48);
+    txt(hb, xr, CARD_Y + CARD_VAL + 7, F_S, fresh ? C_ACCENT : C_DIM, C_CARD, TR_DATUM, 48);
 
     char l2[48] = "", l3[48] = "";
     uint16_t c2 = C_TEXT, c3 = C_TEXT2;
@@ -1083,10 +1083,10 @@ void drawForecastLine(Forecast fc) {
 void drawOutdoorCard() {
     const int x0 = CARD_X[2];
     const int x = x0 + CARD_PAD;
-    txt("На улице", x, CARD_Y + CARD_LBL, F_S, C_TEXT2, C_CARD);
+    txt("На улице", x, CARD_Y + CARD_LBL, F_S, C_WARN, C_CARD);
 
     bool stale = isStale(M.weatherS, STALE_WEATHER_SEC);
-    char tb[16] = "—", nb[16];
+    char tb[20] = "—", nb[16];
     if (M.weatherS.has) {
         fmtNum(nb, sizeof(nb), M.temp, 0, true);
         snprintf(tb, sizeof(tb), "%s°", nb);
@@ -1100,6 +1100,8 @@ void drawOutdoorCard() {
     }
 
     const char* desc = !M.weatherS.has ? "нет данных" : (M.desc[0] ? M.desc : weatherText(M.icon));
+    useFont(F_S);
+    if (tft.textWidth(desc) > CARD_IN) desc = weatherText(M.icon);
     txt(desc, x, CARD_Y + CARD_L2, F_S, stale ? C_DIM : C_TEXT2, C_CARD, TL_DATUM, CARD_IN);
     drawForecastLine(pressureForecast());
 }
@@ -1151,7 +1153,7 @@ void drawDateLine(struct tm* t) {
     int wWd = tft.textWidth(wd), wCm = tft.textWidth(", "), wDn = tft.textWidth(dn), wRest = tft.textWidth(rest);
     int x = CX - (wWd + wCm + wDn + wRest) / 2;
     tft.fillRect(20, DATE_Y, W - 40, tft.fontHeight(), C_BG);
-    txt(wd, x, DATE_Y, F_M, weekend ? C_HOLIDAY : C_TEXT2);
+    txt(wd, x, DATE_Y, F_M, weekend ? C_HOLIDAY : C_ACCENT);
     txt(", ", x + wWd, DATE_Y, F_M, C_TEXT2);
     txt(dn, x + wWd + wCm, DATE_Y, F_M, kind == HK_PUBLIC ? C_HOLIDAY : (kind == HK_OBS ? C_OBS : C_TEXT2));
     txt(rest, x + wWd + wCm + wDn, DATE_Y, F_M, C_TEXT2);
@@ -1172,15 +1174,12 @@ constexpr int QUOTE_ICON_X = 10, QUOTE_ICON_Y = 10;   // касание в уг�
 constexpr int EE_SIZE = 128, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1;
 constexpr uint8_t EE_MAGIC = 0xC7;
 
-void clockLayout();
-
 void applyTheme(uint8_t i) {
     themeIdx = i < THEME_COUNT ? i : 0;
     theme = THEMES[themeIdx];
 #if !CARDS_FILLED
     theme.card = theme.bg;                 // карточки — только контуром на фоне
 #endif
-    clockLayout();                         // цвета цифр часов зависят от темы
 }
 
 void loadTheme() {
@@ -1255,73 +1254,23 @@ void drawGear(int cx, int cy, int r, uint16_t c, uint16_t bg) {
 bool menuOpen = false;   // открыто меню экранов (рисуется поверх текущего экрана)
 
 void drawMenuButton() {
-    tft.fillRoundRect(MENU_BTN_X, MENU_BTN_Y, MENU_BTN_W, MENU_BTN_H, 8, C_CARD);
+    tft.fillRoundRect(MENU_BTN_X, MENU_BTN_Y, MENU_BTN_W, MENU_BTN_H, 10, C_BTN);
     const int cx = MENU_BTN_X + MENU_BTN_W / 2, cy = MENU_BTN_Y + MENU_BTN_H / 2;
-    for (int k = -1; k <= 1; k++) tft.fillRect(cx - 9, cy + k * 5 - 1, 18, 3, C_TEXT2);   // три полоски
+    for (int k = 0; k < 4; k++)
+        tft.fillRoundRect(cx - 9 + k % 2 * 11, cy - 9 + k / 2 * 11, 7, 7, 2, k == 1 ? C_ACCENT : C_TEXT);
 }
 
 enum MenuIcon : uint8_t { MI_CLOCK, MI_TIMER, MI_HOLIDAY, MI_PLANETS, MI_RATES, MI_MARKETS, MI_LOSSES, MI_CALC, MI_SETTINGS };
 
-// Иконки рисуются примитивами — без файлов и лишнего флеша
-void drawMenuItemIcon(uint8_t icon, int cx, int cy, uint16_t c, uint16_t bg) {
-    switch (icon) {
-        case MI_CLOCK:
-            tft.drawCircle(cx, cy, 14, c);
-            tft.drawCircle(cx, cy, 13, c);
-            tft.drawLine(cx, cy, cx, cy - 9, c);
-            tft.drawLine(cx, cy, cx + 6, cy + 3, c);
-            tft.fillRect(cx - 1, cy - 1, 3, 3, c);
-            break;
-        case MI_TIMER:
-            tft.drawCircle(cx, cy + 2, 12, c);
-            tft.drawCircle(cx, cy + 2, 11, c);
-            tft.fillRect(cx - 5, cy - 16, 10, 3, c);      // кнопка сверху
-            tft.fillRect(cx - 2, cy - 4, 4, 8, c);        // стрелка
-            tft.drawLine(cx, cy + 2, cx + 5, cy + 2, c);
-            break;
-        case MI_HOLIDAY:                                   // ёлка
-            tft.fillTriangle(cx, cy - 15, cx - 9, cy - 3, cx + 9, cy - 3, c);
-            tft.fillTriangle(cx, cy - 8, cx - 12, cy + 5, cx + 12, cy + 5, c);
-            tft.fillTriangle(cx, cy - 1, cx - 15, cy + 12, cx + 15, cy + 12, c);
-            tft.fillRect(cx - 2, cy + 12, 4, 4, c);
-            break;
-        case MI_PLANETS:                                   // планета с кольцом
-            tft.drawCircle(cx, cy, 15, c);
-            tft.drawCircle(cx, cy, 14, c);
-            tft.fillCircle(cx, cy, 12, bg);
-            tft.fillSmoothCircle(cx, cy, 7, c, bg);
-            break;
-        case MI_RATES:                                     // банкнота
-            tft.drawRoundRect(cx - 16, cy - 9, 32, 19, 4, c);
-            tft.drawCircle(cx, cy, 5, c);
-            tft.fillRect(cx - 12, cy - 5, 2, 2, c);
-            tft.fillRect(cx + 10, cy + 4, 2, 2, c);
-            break;
-        case MI_MARKETS: {                                 // свечи
-            const int xs[3] = {-12, -2, 8};
-            const int top[3] = {2, -8, -3}, bot[3] = {13, 6, 12};
-            for (int i = 0; i < 3; i++) {
-                tft.drawFastVLine(cx + xs[i], cy + top[i] - 3, bot[i] - top[i] + 6, c);
-                tft.fillRect(cx + xs[i] - 2, cy + top[i], 5, bot[i] - top[i], c);
-            }
-            break;
-        }
-        case MI_LOSSES:                                    // флаг
-            tft.drawFastVLine(cx - 8, cy - 14, 29, c);
-            tft.drawFastVLine(cx - 7, cy - 14, 29, c);
-            tft.fillTriangle(cx - 7, cy - 14, cx - 7, cy - 1, cx + 11, cy - 8, c);
-            break;
-        case MI_CALC:
-            tft.drawRoundRect(cx - 11, cy - 14, 23, 29, 3, c);
-            tft.fillRect(cx - 7, cy - 10, 15, 5, c);
-            for (int r = 0; r < 3; r++)
-                for (int k = 0; k < 3; k++)
-                    tft.fillRect(cx - 7 + k * 6, cy - 1 + r * 5, 4, 3, c);
-            break;
-        default:                                           // MI_SETTINGS
-            drawGear(cx, cy, 13, c, bg);
-            break;
+void drawMenuItemIcon(uint8_t icon, int cx, int cy, uint16_t bg) {
+    const uint16_t accents[] = {C_ACCENT, C_WARN, C_BAD, theme.light ? HEX565(0x7545B8) : HEX565(0xBAA3FF),
+                                C_GOOD, C_ACCENT, C_BAD, C_WARN, C_ACCENT};
+    uint16_t palette[16];
+    for (int i = 0; i < 8; i++) {
+        palette[i] = lerp565(bg, accents[icon], i * 256 / 7);
+        palette[8 + i] = lerp565(bg, C_TEXT, i * 256 / 7);
     }
+    drawMask(cx - 22, cy - 22, 44, 44, iconsData + pgm_read_word(iconsOffset + icon), palette);
 }
 
 // Шарик интернета: окружность, меридианы и параллели
@@ -1369,17 +1318,14 @@ void drawClock(struct tm* t, bool full) {
 
     if (full) {
         drawChrome();
-        tft.fillRoundRect(6, 8, 44, 36, 8, C_CARD);                 // кнопка "цитаты"
-        drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_TEXT2, C_CARD);
-        tft.fillRoundRect(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H, 8, C_CARD);   // кнопка Internet checker
-        tft.fillRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 8, C_CARD);   // кнопка «Настройки»
+        panel(6, 8, 44, 36);
+        drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_ACCENT, C_CARD);
+        panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
+        tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
         drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
-#if CARDS_FILLED
-            tft.fillRoundRect(CARD_X[i], CARD_Y, CARD_W, CARD_H, 10, C_CARD);
-#else
-            tft.drawRoundRect(CARD_X[i], CARD_Y, CARD_W, CARD_H, 10, C_LINE);
-#endif
+            panel(CARD_X[i], CARD_Y, CARD_W, CARD_H);
+            if (i) tft.drawFastHLine(CARD_X[i] + CARD_PAD, CARD_Y + 65, CARD_IN, C_LINE);
         }
         lastDay = -1;
     }
@@ -1658,7 +1604,12 @@ bool scrollTouch(int y) {
 
 // ---------- шапка ----------
 void calButton(int x, int y, int w, int h, const char* label, uint16_t bg, uint16_t fg, FontId f = F_M) {
-    tft.fillRoundRect(x, y, w, h, 8, bg);
+    tft.fillRoundRect(x, y, w, h, min(12, h / 2), bg);
+    if (!strcmp(label, "◀") || !strcmp(label, "▶")) {
+        int cx = x + w / 2, cy = y + h / 2, dx = !strcmp(label, "◀") ? 4 : -4;
+        for (int dy : {-7, 7}) tft.drawWideLine(cx + dx, cy + dy, cx - dx, cy, 3, fg, bg);
+        return;
+    }
     useFont(f);
     if (f == F_M && tft.textWidth(label) > w - 12) {   // длинная надпись ("Сентябрь 2026") — мельче
         f = F_S;
@@ -1703,8 +1654,8 @@ void drawDaysGrid() {
 
         uint16_t fg = hol ? hc : (col >= 5 ? C_TEXT2 : C_TEXT);
         uint16_t bg = C_BG;
-        if (today) {                                   // сегодня — залитый круг
-            tft.fillCircle(cx, y + 16, 15, C_ACCENT);
+        if (today) {                                   // сегодня — заливка
+            tft.fillSmoothRoundRect(cx - 15, y, 30, 32, 10, C_ACCENT, C_BG);
             fg = C_BG;
             bg = C_ACCENT;
         }
@@ -1972,7 +1923,7 @@ void drawMonthHolidays() {
 }
 
 void drawCalPanel() {
-    tft.fillRoundRect(PNL_X, PNL_Y, PNL_W, PNL_H, 12, C_CARD);
+    panel(PNL_X, PNL_Y, PNL_W, PNL_H);
     if (cal.view == CV_MONTHS) {
         const int x = PNL_X + PNL_PAD;
         txt("Выберите", x, PNL_Y + 10, F_M, C_TEXT, C_CARD);
@@ -2296,7 +2247,7 @@ constexpr int DV_SRC_W = 110;         // место справа под «Вик
 void drawDvHeader(bool loading = false) {
     char dn[32];
     snprintf(dn, sizeof(dn), "%d %s", cal.sel, monthsGen[cal.month - 1]);
-    txt(dn, DV_X, 10, F_T, C_TEXT);
+    txt(dn, DV_X, 10, F_T, C_ACCENT);
     int w = tft.textWidth(dn);
     tft.fillRect(DV_X + w, 10, 14, 40, C_BG);
     char sub[40];
@@ -2311,7 +2262,7 @@ void drawDvHeader(bool loading = false) {
 void drawDvButtons() {
     calButton(16, DV_BTN_Y, 72, DV_BTN_H, "◀", C_BTN, C_TEXT, F_S);
     calButton(96, DV_BTN_Y, 72, DV_BTN_H, "▶", C_BTN, C_TEXT, F_S);
-    calButton(W - 16 - 150, DV_BTN_Y, 150, DV_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
+    calButton(W - 16 - 150, DV_BTN_Y, 150, DV_BTN_H, "← Календарь", C_ACCENT, C_BG, F_S);
 }
 
 void drawDayView() {
@@ -2325,7 +2276,7 @@ void drawDayView() {
 // dy > 0 — палец вниз: текст вниз, показываются строки выше.
 struct DvSwipe {
     bool down = false, dragged = false;
-    bool ignore = false;              // касание, которым карточку открыли, — не считать
+    bool ignore = false;              // палец сдвинулся с кнопки
     int x0 = 0, y0 = 0, lastY = 0;
     int acc = 0;                      // накопленный сдвиг пальца, ещё не превращённый в строки
     unsigned long lastSeen = 0, lastMove = 0;
@@ -2369,8 +2320,6 @@ void openDayView() {
     }
     dv.open = true;
     dsw = DvSwipe();
-    dsw.down = dsw.ignore = true;     // палец ещё на кнопке «Факты дня» — дождаться отпускания
-    dsw.lastSeen = millis();
     dvLoad(true);
 }
 
@@ -2465,6 +2414,8 @@ bool dayViewPoll() {
             dsw.lastSeen = dsw.lastMove = now;
             return true;
         }
+        if (dsw.y0 >= DV_BTN_Y - 6 && (abs(int(x) - dsw.x0) > 18 || abs(int(y) - dsw.y0) > 18))
+            dsw.ignore = true;
         if (dsw.ignore) return true;
         if (!dsw.dragged && dsw.y0 >= DV_Y0 - 10 && dsw.y0 < DV_BTN_Y - 6 && abs((int)y - dsw.y0) > DV_DRAG_START) {
             dsw.dragged = true;
@@ -2631,8 +2582,8 @@ void changePill(int xr, int y, const Quote& q, bool dim, int clearW = 84) {
 }
 
 void drawScreenHeader(const char* title, const char* right) {
-    txt(title, 20, 10, F_T, C_TEXT, C_BG, TL_DATUM, 300);
-    if (right) txt(right, W - 20, 20, F_S, C_TEXT2, C_BG, TR_DATUM, 160);
+    drawTitle(title);
+    if (right) txt(right, W - 16, 15, F_S, C_TEXT2, C_BG, TR_DATUM);
 }
 
 // =====================================================================
@@ -2656,14 +2607,14 @@ void drawRates(bool full) {
         drawScreenHeader("Курсы ЦБ", "рублей за единицу");
         for (int i = 0; i < 3; i++) {
             int x = xs[i];
-            tft.fillRoundRect(x, cy, cw, ch, 12, C_CARD);
+            panel(x, cy, cw, ch);
             tft.fillSmoothCircle(x + 26, cy + 26, 15, cards[i].color, C_CARD);
             useFont(F_M);
-            txt(cards[i].sym, x + 26, cy + 26 - tft.fontHeight() / 2 + 1, F_M, C_TEXT, cards[i].color, TC_DATUM, 0, false);
+            txt(cards[i].sym, x + 26, cy + 26 - tft.fontHeight() / 2 + 1, F_M, 0xFFFF, cards[i].color, TC_DATUM, 0, false);
             txt(cards[i].name, x + 50, cy + 8, F_S, C_TEXT, C_CARD);
             txt(cards[i].code, x + 50, cy + 28, F_S, C_TEXT2, C_CARD);
         }
-        tft.fillRoundRect(12, xy, W - 24, xh, 12, C_CARD);
+        panel(12, xy, W - 24, xh);
         tft.drawFastVLine(CX, xy + 12, xh - 24, C_LINE);
         txt("EUR / USD", 28, xy + 10, F_S, C_TEXT2, C_CARD);
         txt("USD / CNY", CX + 16, xy + 10, F_S, C_TEXT2, C_CARD);
@@ -2710,11 +2661,11 @@ struct MarketRow { const char* name; uint16_t dot; const Quote* q; };
 void drawMarketCard(int x, int y, const MarketRow* rows, bool full, bool dim) {
     const int w = 224, rowH = 48, top = y + 10;
     if (full) {
-        tft.fillRoundRect(x, y, w, 202, 12, C_CARD);
+        panel(x, y, w, 202);
         for (int i = 0; i < 4; i++) {
             int ry = top + i * rowH;
             if (i) tft.drawFastHLine(x + 12, ry - 2, w - 24, C_LINE);
-            tft.fillSmoothCircle(x + 18, ry + 11, 4, rows[i].dot, C_CARD);
+            tft.fillRoundRect(x + 13, ry + 4, 6, 14, 3, rows[i].dot);
             txt(rows[i].name, x + 28, ry, F_S, C_TEXT2, C_CARD);
         }
     }
@@ -2832,13 +2783,13 @@ void drawLossesBlurred() {
     drawChrome();
     drawScreenHeader("Потери", nullptr);
     blurBlob(W - 16 - 150, 14, 150, 24, C_ACCENT, C_BG);              // «день …»
-    tft.fillRoundRect(12, hy, W - 24, hh, 12, C_CARD);
+    panel(12, hy, W - 24, hh);
     blurBlob(28, hy + 12, 120, 12, C_TEXT2, C_CARD);
     blurBlob(28, hy + 36, 220, 26, C_TEXT, C_CARD);
     blurBlob(W - 28 - 96, hy + 26, 96, 22, C_WARN, C_CARD);
     for (int i = 0; i < 4; i++) {
         int x = tx[i % 2], y = ty[i / 2];
-        tft.fillRoundRect(x, y, tw, th, 12, C_CARD);
+        panel(x, y, tw, th);
         blurBlob(x + 16, y + 12, 60 + i * 9, 10, C_TEXT2, C_CARD);
         blurBlob(x + 16, y + 36, 100 + (i % 3) * 14, 22, C_TEXT, C_CARD);
         blurBlob(x + tw - 14 - 58, y + 38, 58, 18, C_WARN, C_CARD);
@@ -2901,11 +2852,11 @@ void drawLosses(bool full) {
     }
     if (full) {
         drawChrome();
-        tft.fillRoundRect(12, hy, W - 24, hh, 12, C_CARD);
+        panel(12, hy, W - 24, hh);
         txt("Личный состав", 28, hy + 10, F_S, C_TEXT2, C_CARD);
         for (int i = 0; i < 4; i++) {
             int x = tx[i % 2], y = ty[i / 2];
-            tft.fillRoundRect(x, y, tw, th, 12, C_CARD);
+            panel(x, y, tw, th);
             txt(tiles[i].name, x + 16, y + 10, F_S, C_TEXT2, C_CARD);
         }
     }
@@ -3027,7 +2978,7 @@ void drawQuoteBody() {
 
     char a[100] = "";
     if (!qs.err[0] && qs.count && qs.author[0]) snprintf(a, sizeof(a), "— %s", qs.author);
-    txt(a, Q_CARD_X + Q_CARD_W - 18, Q_CARD_Y + Q_CARD_H - 30, F_S, C_TEXT2, C_CARD, TR_DATUM, Q_CARD_W - 36);
+    txt(a, Q_CARD_X + Q_CARD_W - 18, Q_CARD_Y + Q_CARD_H - 30, F_S, C_ACCENT, C_CARD, TR_DATUM, Q_CARD_W - 36);
     char cnt[24] = "";
     if (qs.count && !qs.err[0]) snprintf(cnt, sizeof(cnt), "%d / %d", qs.i + 1, qs.count);
     txt(cnt, W - 16, 18, F_S, C_TEXT2, C_BG, TR_DATUM, 110);
@@ -3037,7 +2988,7 @@ void drawQuotes() {
     tft.fillScreen(C_BG);
     drawQuoteIcon(16, 12, C_ACCENT, C_BG);
     txt("Цитаты", 54, 8, F_T, C_TEXT);
-    tft.fillRoundRect(Q_CARD_X, Q_CARD_Y, Q_CARD_W, Q_CARD_H, 12, C_CARD);
+    panel(Q_CARD_X, Q_CARD_Y, Q_CARD_W, Q_CARD_H);
     drawQuoteBody();
     calButton(16, Q_BTN_Y, 64, Q_BTN_H, "◀", C_BTN, C_TEXT, F_S);
     calButton(88, Q_BTN_Y, 150, Q_BTN_H, "Случайная", C_BTN, C_TEXT, F_S);
@@ -3106,11 +3057,11 @@ struct NetWin {
 
 constexpr int N_CARD_X = 16, N_CARD_Y = 48, N_CARD_W = W - 32, N_CARD_H = 210;   // 8 строк по 24 px
 constexpr int N_BTN_Y = 264, N_BTN_H = 40;
-// Кнопки внизу: «Проверить» | «QR» | «Скорость» | «Перезагрузить» | «Закрыть»
-constexpr int N_CHECK_W = 90;
-constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 42;
-constexpr int N_SP_X = N_QR_X + N_QR_W + 8, N_SP_W = 84;
-constexpr int N_RB_X = N_SP_X + N_SP_W + 8, N_RB_W = 120;
+// Кнопки внизу: «Проверить» | «QR» | «Скорость» | «Рестарт» | «Закрыть»
+constexpr int N_CHECK_W = 110;
+constexpr int N_QR_X = 16 + N_CHECK_W + 8, N_QR_W = 40;
+constexpr int N_SP_X = N_QR_X + N_QR_W + 8, N_SP_W = 94;
+constexpr int N_RB_X = N_SP_X + N_SP_W + 8, N_RB_W = 84;
 constexpr int N_CLOSE_X = N_RB_X + N_RB_W + 8;   // до правого края (W - 16)
 
 bool fetchNet(bool force) {
@@ -3229,7 +3180,7 @@ void drawNetBody() {
     // иначе после «Проверить» строки обновляются поверх старых — без мигания
     const bool list = !(nw.err[0] || nw.count == 0);
     if (!drawnAlready(N_CARD_X, N_CARD_Y, hashMix(list, list ? nw.count : 0)) || !list)
-        tft.fillRoundRect(N_CARD_X, N_CARD_Y, N_CARD_W, N_CARD_H, 12, C_CARD);
+        panel(N_CARD_X, N_CARD_Y, N_CARD_W, N_CARD_H);
     if (!list) {
         const char* msg = nw.err[0] ? nw.err : "Проверок ещё не было — нажмите «Проверить».";
         sa.x = N_CARD_X + 18;
@@ -3278,11 +3229,11 @@ void drawNetBody() {
 }
 
 void drawNetButtons() {
-    calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.busy ? "Проверяю…" : "Проверить",
+    calButton(16, N_BTN_Y, N_CHECK_W, N_BTN_H, nw.busy ? "Проверка" : "Проверить",
               C_BTN, nw.busy ? C_TEXT2 : C_TEXT, F_S);
     calButton(N_QR_X, N_BTN_Y, N_QR_W, N_BTN_H, "QR", C_BTN, C_TEXT, F_S);
     calButton(N_SP_X, N_BTN_Y, N_SP_W, N_BTN_H, "Скорость", C_BTN, C_TEXT, F_S);
-    calButton(N_RB_X, N_BTN_Y, N_RB_W, N_BTN_H, "Перезагрузить", C_BTN, C_BAD, F_S);
+    calButton(N_RB_X, N_BTN_Y, N_RB_W, N_BTN_H, "Рестарт", C_BTN, C_BAD, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
@@ -3389,7 +3340,7 @@ void drawWifiQr() {
         txt("телефона на код", tx, 236, F_S, C_TEXT2);
     }
 
-    calButton(16, N_BTN_Y, N_CLOSE_X - 8 - 16, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
+    calButton(16, N_BTN_Y, N_CLOSE_X - 8 - 16, N_BTN_H, "← К сети", C_BTN, C_TEXT, F_S);
     calButton(N_CLOSE_X, N_BTN_Y, W - 16 - N_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
@@ -3658,7 +3609,7 @@ void drawSpeedStatus() {
 void drawSpeedButtons() {
     bool run = speedTab ? ookla.running : sp.running;
     bool was = speedTab ? ookla.done : sp.done;
-    calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "◀ Назад", C_BTN, C_TEXT, F_S);
+    calButton(16, N_BTN_Y, S_BACK_W, N_BTN_H, "← К сети", C_BTN, C_TEXT, F_S);
     if (run) calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, "Идёт тест…", C_BTN, C_TEXT2, F_S);
     else calButton(S_AGAIN_X, N_BTN_Y, S_CLOSE_X - 8 - S_AGAIN_X, N_BTN_H, was ? "Ещё раз" : "▶ Старт",
                    was ? C_BTN : C_GOOD, was ? C_TEXT : C_BG, F_S);
@@ -3793,8 +3744,8 @@ constexpr int D_CANCEL_X = D_X + 18, D_OK_X = D_X + D_W / 2 + 6, D_BTN_W = D_W /
 // Диалог подтверждения: заголовок, две строки пояснения, «Отмена» / «Перезагрузить»
 void drawConfirmDialog(const char* title, const char* l1, const char* l2) {
     tft.fillRoundRect(D_X - 3, D_Y - 3, D_W + 6, D_H + 6, 16, C_BG);      // тень-рамка
-    tft.fillRoundRect(D_X, D_Y, D_W, D_H, 14, C_CARD);
-    tft.drawRoundRect(D_X, D_Y, D_W, D_H, 14, C_LINE);
+    panel(D_X, D_Y, D_W, D_H);
+    tft.fillRoundRect(CX - 22, D_Y + 7, 44, 4, 2, C_BAD);
     txt(title, D_X + D_W / 2, D_Y + 18, F_M, C_TEXT, C_CARD, TC_DATUM);
     txt(l1, D_X + D_W / 2, D_Y + 58, F_S, C_TEXT2, C_CARD, TC_DATUM);
     txt(l2, D_X + D_W / 2, D_Y + 80, F_S, C_TEXT2, C_CARD, TC_DATUM);
@@ -3856,7 +3807,7 @@ void drawNet(bool full) {
     }
     if (full) {
         tft.fillScreen(C_BG);
-        txt("Internet checker", 54, 10, F_M, C_TEXT);
+        txt("Сеть", 54, 10, F_M, C_TEXT);
         drawNetHeader();
         drawNetBody();
         drawNetButtons();
@@ -3980,7 +3931,9 @@ void drawThemeSwatch(int i) {
 void infoCell(int col, int row, const char* label, const char* val) {
     int x = 16 + col * (ST_COL_W + 16), y = ST_INFO_Y + row * ST_INFO_H;
     txt(label, x, y, F_S, C_TEXT2, C_BG);
-    txt(val, x + ST_COL_W, y, F_S, C_TEXT, C_BG, TR_DATUM, 110);
+    useFont(F_S);
+    txt(val, x + ST_COL_W, y, F_S, col == 1 && row == 3 ? C_ACCENT : C_TEXT,
+        C_BG, TR_DATUM, ST_COL_W - tft.textWidth(label) - 4);
 }
 
 void drawSettingsInfo() {
@@ -3988,10 +3941,10 @@ void drawSettingsInfo() {
     snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getFreeHeap() / 1024));
     infoCell(0, 0, "Свободно RAM", b);
     snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getMaxFreeBlockSize() / 1024));
-    infoCell(0, 1, "Крупнейший блок", b);
+    infoCell(0, 1, "Макс. блок", b);
     snprintf(b, sizeof(b), "%u %%", (unsigned)ESP.getHeapFragmentation());
     infoCell(0, 2, "Фрагментация", b);
-    infoCell(0, 3, "Темп. чипа", "нет датчика");          // у ESP8266 внутреннего датчика нет
+    infoCell(0, 3, "Чип", "нет датчика");          // у ESP8266 внутреннего датчика нет
     snprintf(b, sizeof(b), "%u МГц", (unsigned)ESP.getCpuFreqMHz());
     infoCell(0, 4, "Процессор", b);
 
@@ -4017,11 +3970,12 @@ void drawSettingsButtons() {
 void drawSettings(bool full) {
     if (full) {
         tft.fillScreen(C_BG);
-        drawGear(30, 26, 13, C_ACCENT, C_BG);
+        drawMenuItemIcon(MI_SETTINGS, 30, 24, C_BG);
         txt("Настройки", 54, 10, F_M, C_TEXT);
         char b[64];
         snprintf(b, sizeof(b), "Тема: %s", THEMES[themeIdx].name);
-        txt(b, 16, 44, F_S, C_TEXT2, C_BG);
+        txt(b, W - 16, 15, F_S, C_TEXT2, C_BG, TR_DATUM);
+        tft.drawFastVLine(CX, ST_INFO_Y, 5 * ST_INFO_H - 4, C_LINE);
         for (int i = 0; i < THEME_COUNT; i++) drawThemeSwatch(i);
         drawSettingsInfo();
         drawSettingsButtons();
@@ -4075,7 +4029,8 @@ void settingsTouch(int x, int y) {
 // =====================================================================
 //  Экран "До Нового года": градиентное небо, ёлка с мерцающими игрушками
 // =====================================================================
-constexpr uint16_t NY_TOP = RGB(12, 20, 64), NY_BOTTOM = RGB(70, 16, 90);
+constexpr int DIG_W = 56, DIG_H = 100, DIG_T = 11;   // праздничный счётчик
+constexpr uint16_t NY_TOP = RGB(9, 18, 45), NY_BOTTOM = RGB(22, 69, 84);
 constexpr uint16_t NY_GOLD = RGB(255, 200, 60), NY_SNOW = RGB(235, 240, 255);
 // Небо всегда тёмное — текст светлый при любой теме
 constexpr uint16_t NY_TEXT = 0xFFFF, NY_TEXT2 = GREY5(20), NY_DIM = GREY5(11);
@@ -4935,9 +4890,6 @@ void decorDraw(Decor d, bool full) {
             hangThread(DEC_LX, 46, 36);
             xmasBall(DEC_LX, 96, 11, RGB(220, 40, 60));
             hangThread(DEC_RX, 46, 30);
-            const NyFlake fl[] = {{14, 300, 5}, {36, 309, 3}, {40, 294, 3}};   // левый нижний угол
-            uint16_t snowC = lerp565(C_BG, RGB(170, 200, 255), 200);
-            for (const auto& f : fl) drawFlake(f, snowC);
         }
         if (tick) {
             for (int i = 0; i < XG_BULBS; i++) {
@@ -5522,7 +5474,7 @@ struct ChartStyle {
 };
 
 void drawChartCard(int cx, int cy, int cw, int ch, const ChartStyle& st, const int16_t* v, const char* liveVal) {
-    tft.fillRoundRect(cx, cy, cw, ch, 12, C_CARD);
+    panel(cx, cy, cw, ch);
     txt(st.title, cx + 14, cy + 8, F_S, C_TEXT, C_CARD);
     useFont(F_S);
     txt(st.sub, cx + 14 + tft.textWidth(st.title) + 8, cy + 8, F_S, C_TEXT2, C_CARD);
@@ -5656,13 +5608,12 @@ void drawGraph(bool full) {
 
     if (full) {
         drawChrome();
-        txt("За сутки", 20, 6, F_T, C_TEXT);
-        txt("каждые 10 минут", W - 20, 16, F_S, C_TEXT2, C_BG, TR_DATUM);
+        drawScreenHeader("За сутки", "каждые 10 минут");
     }
 
     char live[24], num[16];
-    const ChartStyle temp = {"Температура", "дома", "°", RGB(255, 140, 80), 20, 10};
-    const ChartStyle pres = {"Давление", "мм рт. ст.", "", RGB(190, 240, 90), 40, 10};
+    const ChartStyle temp = {"Температура", "дома", "°", C_OBS, 20, 10};
+    const ChartStyle pres = {"Давление", "мм рт. ст.", "", C_ACCENT, 40, 10};
     // Текущие значения — прямо с датчиков, если они живы
     const char* tLive = nullptr;
     if (indoorFresh()) {
@@ -5751,7 +5702,7 @@ float daysJ2000() { return (time(nullptr) - 946728000L) / 86400.0f; }
 uint16_t starColor(uint8_t b) { return RGB(b, b, min(255, b + 30)); }
 
 void drawOrbit(int i) {
-    tft.drawEllipse(SS_CX, SS_CY, PLANETS[i].rx, ssRy(PLANETS[i].rx), i == 2 ? RGB(28, 50, 90) : RGB(30, 34, 58));
+    tft.drawEllipse(SS_CX, SS_CY, PLANETS[i].rx, ssRy(PLANETS[i].rx), i == 2 ? RGB(36, 102, 122) : RGB(35, 44, 69));
 }
 
 // Солнце: ядро рисуется один раз, «дыхание» короны — только перекраска колец вокруг него.
@@ -5780,6 +5731,7 @@ void drawPlanet(int i, int x, int y) {
     const PlanetDef& p = PLANETS[i];
     if (i == 5) tft.drawEllipse(x, y, p.r + 6, 3, RGB(200, 180, 120));          // кольца Сатурна
     tft.fillSmoothCircle(x, y, p.r, p.c, SPACE);
+    tft.fillSmoothCircle(x - p.r / 3, y - p.r / 3, max(1, int(p.r / 3)), lerp565(p.c, 0xFFFF, 98), p.c);
     if (i == 4) {                                                                 // полосы Юпитера
         tft.drawFastHLine(x - 8, y - 3, 17, RGB(180, 120, 80));
         tft.drawFastHLine(x - 9, y + 2, 19, RGB(190, 130, 90));
@@ -5853,7 +5805,7 @@ void drawSolarLabels() {
     for (int i = 0; i < 6; i++)
         if (ssBoxFree(cand[i][0], cand[i][1], w, h)) { k = i; break; }
     txt(lab, cand[k][0], cand[k][1], F_S, RGB(120, 180, 255), SPACE, TL_DATUM, 0, false);
-    txt("не в масштабе · вид с севера", 20, 282, F_S, RGB(90, 100, 130), SPACE, TL_DATUM, 0, false);
+    txt("не в масштабе · вид с севера", CX, FOOTER_Y, F_S, RGB(150, 160, 190), SPACE, TC_DATUM, 0, false);
 }
 
 void drawPlanets(bool full) {
@@ -6039,9 +5991,8 @@ void fmtTemp(char* out, size_t n, int16_t t) {
 
 void drawPopupFrame() {
     tft.fillScreen(C_BG);
-    tft.fillRoundRect(PP_X, PP_Y, PP_W, PP_H, 14, C_CARD);
-    tft.drawRoundRect(PP_X, PP_Y, PP_W, PP_H, 14, C_LINE);
-    txt("коснитесь, чтобы закрыть", CX, PP_Y + PP_H - 26, F_S, C_DIM, C_CARD, TC_DATUM);
+    panel(PP_X, PP_Y, PP_W, PP_H);
+    txt("← Назад", CX, PP_Y + PP_H - 26, F_S, C_ACCENT, C_CARD, TC_DATUM);
 }
 
 // Значок рубля в цветном кружке — как на карточке, только крупнее
@@ -6049,7 +6000,7 @@ void rubleBadge(int cx, int cy, int r, uint16_t c, uint16_t bg) {
     tft.fillSmoothCircle(cx, cy, r, c, bg);
     FontId f = r >= 16 ? F_M : F_S;
     useFont(f);
-    txt("₽", cx, cy - tft.fontHeight() / 2 + 1, f, RGB(255, 255, 255), c, TC_DATUM, 0, false);
+    txt("₽", cx, cy - tft.fontHeight() / 2 + 1, f, C_BG, c, TC_DATUM, 0, false);
 }
 
 
@@ -6230,8 +6181,8 @@ void closePopup() {
 }
 
 // =====================================================================
-//  Таймер (второй экран): обратный отсчёт до 24 часов. Кнопки + и − над и под часами,
-//  минутами и секундами, «Старт/Стоп» и «Сброс». Пока таймер идёт (или звенит), часы не
+//  Таймер: обратный отсчёт до 24 часов. Кнопки + и − над и под часами,
+//  минутами и секундами, «Старт/Пауза» и «Сброс». Пока таймер идёт (или звенит), часы не
 //  уходят на главный экран по таймауту. Время вышло — экран таймера открывается сам и мигает.
 // =====================================================================
 struct TimerState {
@@ -6243,8 +6194,8 @@ struct TimerState {
 } tmr;
 
 constexpr long TMR_MAX = 24L * 3600;
-constexpr int TMR_DIG_Y = 100;                         // верх цифр (шрифт 7: высота 48)
-constexpr int TMR_PLUS_Y = 52, TMR_MINUS_Y = 160, TMR_PM_W = 70, TMR_PM_H = 38;
+constexpr int TMR_DIG_Y = 100;
+constexpr int TMR_PLUS_Y = 52, TMR_MINUS_Y = 160, TMR_PM_W = 94, TMR_PM_H = 38;
 constexpr int TMR_BTN_Y = 220, TMR_BTN_H = 46;
 
 long tmrLeft() {
@@ -6254,51 +6205,55 @@ long tmrLeft() {
 }
 
 // Центры групп ЧЧ, ММ, СС для кнопок +/−
-void tmrColumns(int* cx) {
-    useFont(F_NONE);
-    tft.setTextFont(7);
-    int dw = tft.textWidth("00"), cw = tft.textWidth(":");
-    int total = 3 * dw + 2 * cw, x0 = CX - total / 2;
-    for (int i = 0; i < 3; i++) cx[i] = x0 + i * (dw + cw) + dw / 2;
+constexpr int TMR_CX[] = {110, CX, 370};
+
+void drawTimerDigits(bool force, bool visible = true) {
+    long left = tmr.done ? 0 : tmrLeft();
+    if (!force && left == tmr.shown) return;
+    long previous = tmr.shown;
+    tmr.shown = left;
+    uint16_t c = !visible ? C_BG : tmr.done ? C_BAD : tmr.running ? C_ACCENT : C_TEXT;
+    for (int i = 0; i < 3; i++) {
+        int unit = i == 0 ? 3600 : i == 1 ? 60 : 1;
+        int pair = left / unit % 60, old = previous / unit % 60;
+        if (force || pair / 10 != old / 10) drawDigit(TMR_CX[i] - 32, TMR_DIG_Y, pair / 10, false, c);
+        if (force || pair % 10 != old % 10) drawDigit(TMR_CX[i] + 2, TMR_DIG_Y, pair % 10, false, c);
+        if (force && i) {
+            for (int y : {15, 33}) tft.fillSmoothCircle(TMR_CX[i] - 65, TMR_DIG_Y + y, 4, c, C_BG);
+        }
+    }
+    const int width = 400;
+    int progress = tmr.setSec ? width * (tmr.setSec - left) / tmr.setSec : 0;
+    if (force) tft.fillRoundRect(40, 206, width, 6, 3, C_LINE);
+    if (progress >= 6) tft.fillRoundRect(40, 206, progress, 6, 3, tmr.done ? C_BAD : C_ACCENT);
 }
 
-void drawTimerDigits(bool force) {
-    long left = tmrLeft();
-    if (!force && left == tmr.shown) return;
-    tmr.shown = left;
-    char b[12];
-    snprintf(b, sizeof(b), "%02ld:%02ld:%02ld", left / 3600, left / 60 % 60, left % 60);
-    useFont(F_NONE);
-    tft.setTextFont(7);
-    tft.setTextDatum(TC_DATUM);
-    uint16_t c = tmr.done ? C_BAD : (tmr.running ? C_ACCENT : C_TEXT);
-    tft.setTextColor(c, C_BG, true);
-    tft.setTextPadding(tft.textWidth("88:88:88"));
-    tft.drawString(b, CX, TMR_DIG_Y);
-    tft.setTextPadding(0);
+void drawTimerKey(int i, bool pressed) {
+    uint16_t bg = i == 6 ? (tmr.running ? C_BAD : C_ACCENT) : i < 6 && tmr.running ? C_CARD : C_BTN;
+    if (pressed) bg = lerp565(bg, C_TEXT, 80);
+    if (i < 6) {
+        calButton(TMR_CX[i % 3] - TMR_PM_W / 2, i < 3 ? TMR_PLUS_Y : TMR_MINUS_Y,
+                  TMR_PM_W, TMR_PM_H, i < 3 ? "+" : "−", bg, tmr.running ? C_DIM : C_TEXT);
+    } else if (i == 6) {
+        calButton(40, TMR_BTN_Y, 240, TMR_BTN_H, tmr.running ? "Пауза" : "Старт", bg, C_BG);
+    } else {
+        calButton(296, TMR_BTN_Y, 144, TMR_BTN_H, "Сброс", bg, C_TEXT);
+    }
 }
 
 void drawTimerButtons() {
-    int cx[3];
-    tmrColumns(cx);
-    const bool edit = !tmr.running;
-    for (int i = 0; i < 3; i++) {
-        calButton(cx[i] - TMR_PM_W / 2, TMR_PLUS_Y, TMR_PM_W, TMR_PM_H, "+", edit ? C_BTN : C_CARD, edit ? C_TEXT : C_DIM, F_M);
-        calButton(cx[i] - TMR_PM_W / 2, TMR_MINUS_Y, TMR_PM_W, TMR_PM_H, "−", edit ? C_BTN : C_CARD, edit ? C_TEXT : C_DIM, F_M);
-    }
-    calButton(40, TMR_BTN_Y, 240, TMR_BTN_H, tmr.running ? "Стоп" : "Старт", tmr.running ? C_BAD : C_ACCENT, C_BG, F_M);
-    calButton(296, TMR_BTN_Y, 144, TMR_BTN_H, "Сброс", C_BTN, C_TEXT, F_M);
+    for (int i = 0; i < 8; ++i) drawTimerKey(i, false);
 }
 
 void drawTimerStatus() {
     const char* t = tmr.done ? "Время вышло! Коснитесь экрана" : (tmr.running ? "идёт отсчёт" : (tmr.remain != tmr.setSec ? "пауза" : ""));
-    txt(t, CX, 278, F_S, tmr.done ? C_BAD : C_TEXT2, C_BG, TC_DATUM, 400);
+    txt(t, CX, 282, F_S, tmr.done ? C_BAD : C_TEXT2, C_BG, TC_DATUM, 364);
 }
 
 void drawTimer(bool full) {
     if (full) {
         drawChrome();
-        txt("Таймер", 20, 10, F_T, C_TEXT);
+        drawScreenHeader("Таймер", "часы : минуты : секунды");
         drawTimerButtons();
         drawTimerStatus();
         drawTimerDigits(true);
@@ -6310,11 +6265,7 @@ void drawTimer(bool full) {
         if (millis() - lastBlink >= 500) {
             lastBlink = millis();
             on = !on;
-            useFont(F_NONE);
-            tft.setTextFont(7);
-            tft.setTextDatum(TC_DATUM);
-            tft.setTextColor(on ? C_BAD : C_BG, C_BG, true);
-            tft.drawString("00:00:00", CX, TMR_DIG_Y);
+            drawTimerDigits(true, on);
         }
         return;
     }
@@ -6335,14 +6286,30 @@ void tmrTick() {
     drawCurrent(true);
 }
 
+int timerIndex(int x, int y) {
+    if (y >= TMR_BTN_Y && y < TMR_BTN_Y + TMR_BTN_H) {
+        if (x >= 40 && x < 280) return 6;
+        if (x >= 296 && x < 440) return 7;
+    }
+    if (tmr.running) return -1;
+    for (int i = 0; i < 3; i++) {
+        if (x < TMR_CX[i] - TMR_PM_W / 2 || x >= TMR_CX[i] + TMR_PM_W / 2) continue;
+        if (y >= TMR_PLUS_Y && y < TMR_PLUS_Y + TMR_PM_H) return i;
+        if (y >= TMR_MINUS_Y && y < TMR_MINUS_Y + TMR_PM_H) return i + 3;
+    }
+    return -1;
+}
+
 void timerTap(int x, int y) {
     if (tmr.done) {                                    // любое касание гасит сигнал
         tmr.done = false;
         drawCurrent(true);
         return;
     }
-    if (y >= TMR_BTN_Y - 6 && y < TMR_BTN_Y + TMR_BTN_H + 6) {
-        if (x < 288) {                                 // Старт / Стоп
+    int key = timerIndex(x, y);
+    if (key < 0) return;
+    if (key >= 6) {
+        if (key == 6) {                                // Старт / Пауза
             if (tmr.running) {
                 tmr.remain = tmrLeft();
                 tmr.running = false;
@@ -6355,24 +6322,13 @@ void timerTap(int x, int y) {
             tmr.remain = tmr.setSec;
         }
         drawTimerButtons();
-        drawTimerStatus();
-        drawTimerDigits(true);
-        return;
-    }
-    if (tmr.running) return;
-    const bool plus = y >= TMR_PLUS_Y - 6 && y < TMR_PLUS_Y + TMR_PM_H + 6;
-    const bool minus = y >= TMR_MINUS_Y - 6 && y < TMR_MINUS_Y + TMR_PM_H + 6;
-    if (!plus && !minus) return;
-    int cx[3];
-    tmrColumns(cx);
-    static const long STEP[3] = {3600, 60, 1};
-    for (int i = 0; i < 3; i++) {
-        if (abs(x - cx[i]) > TMR_PM_W / 2 + 8) continue;
-        long v = tmr.remain + (plus ? STEP[i] : -STEP[i]);
+    } else {
+        static const long STEP[] = {3600, 60, 1, -3600, -60, -1};
+        long v = tmr.remain + STEP[key];
         tmr.remain = tmr.setSec = constrain(v, 0L, TMR_MAX);
-        drawTimerStatus();
-        drawTimerDigits(true);
     }
+    drawTimerStatus();
+    drawTimerDigits(true);
 }
 
 // =====================================================================
@@ -6387,10 +6343,10 @@ struct CalcState {
     char expr[48] = "";            // строка над табло: «12 + »
 } clc;
 
-constexpr int CALC_DISP_Y = 14, CALC_DISP_H = 76;   // без заголовка — табло крупнее
-constexpr int CALC_GX = 12, CALC_GY = 100, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 6;
-constexpr int CALC_BW = (W - 2 * CALC_GX - (CALC_COLS - 1) * CALC_GAP) / CALC_COLS;   // 86
-constexpr int CALC_BH = 42;
+constexpr int CALC_DISP_Y = 10, CALC_DISP_H = 64;   // без заголовка — табло крупнее
+constexpr int CALC_GX = 10, CALC_GY = 84, CALC_COLS = 5, CALC_ROWS = 4, CALC_GAP = 5;
+constexpr int CALC_BW = (W - 2 * CALC_GX - (CALC_COLS - 1) * CALC_GAP) / CALC_COLS;
+constexpr int CALC_BH = 46;
 const char* const CALC_KEYS[CALC_ROWS][CALC_COLS] = {
     {"7", "8", "9", ":", "C"},
     {"4", "5", "6", "·", "←"},
@@ -6437,20 +6393,24 @@ void drawCalcDisplay() {
     txt(clc.expr, W - 28, CALC_DISP_Y + 4, F_S, C_TEXT2, C_CARD, TR_DATUM, W - 56);
     useFont(F_T);
     FontId f = tft.textWidth(b) > W - 56 ? F_M : F_T;
-    txt(b, W - 28, CALC_DISP_Y + 34, f, clc.err ? C_BAD : C_TEXT, C_CARD, TR_DATUM, W - 56);
+    txt(b, W - 28, CALC_DISP_Y + 26, f, clc.err ? C_BAD : C_TEXT, C_CARD, TR_DATUM, W - 56);
+}
+
+void drawCalcKey(int i, bool pressed) {
+    int r = i / CALC_COLS, c = i % CALC_COLS;
+    const char* k = CALC_KEYS[r][c];
+    bool opk = c >= 3, eq = !strcmp(k, "=");
+    uint16_t bg = eq ? C_ACCENT : (opk ? C_BTN : C_CARD);
+    calButton(CALC_GX + c * (CALC_BW + CALC_GAP), CALC_GY + r * (CALC_BH + CALC_GAP), CALC_BW, CALC_BH, k,
+              pressed ? lerp565(bg, C_TEXT, 80) : bg,
+              eq ? C_BG : (c == 4 && r < 2 ? C_BAD : opk ? C_ACCENT : C_TEXT), F_M);
 }
 
 void drawCalc(bool full) {
     if (!full) return;
     drawChrome();
-    tft.fillRoundRect(CALC_GX, CALC_DISP_Y - 4, W - 2 * CALC_GX, CALC_DISP_H + 8, 12, C_CARD);
-    for (int r = 0; r < CALC_ROWS; r++)
-        for (int c = 0; c < CALC_COLS; c++) {
-            const char* k = CALC_KEYS[r][c];
-            bool opk = c >= 3, eq = !strcmp(k, "=");
-            calButton(CALC_GX + c * (CALC_BW + CALC_GAP), CALC_GY + r * (CALC_BH + CALC_GAP), CALC_BW, CALC_BH, k,
-                      eq ? C_ACCENT : (opk ? C_CARD : C_BTN), eq ? C_BG : (opk ? C_ACCENT : C_TEXT), F_M);
-        }
+    panel(CALC_GX, CALC_DISP_Y - 4, W - 2 * CALC_GX, CALC_DISP_H + 8);
+    for (int i = 0; i < CALC_ROWS * CALC_COLS; i++) drawCalcKey(i, false);
     drawCalcDisplay();
 }
 
@@ -6519,11 +6479,18 @@ void calcKey(const char* k) {
     drawCalcDisplay();
 }
 
+int calcIndex(int x, int y) {
+    x -= CALC_GX;
+    y -= CALC_GY;
+    const int dx = CALC_BW + CALC_GAP, dy = CALC_BH + CALC_GAP;
+    if (x < 0 || y < 0 || x / dx >= CALC_COLS || y / dy >= CALC_ROWS) return -1;
+    if (x % dx >= CALC_BW || y % dy >= CALC_BH) return -1;
+    return (y / dy) * CALC_COLS + x / dx;
+}
+
 void calcTap(int x, int y) {
-    if (y < CALC_GY - 3) return;
-    int c = (x - CALC_GX) / (CALC_BW + CALC_GAP), r = (y - CALC_GY) / (CALC_BH + CALC_GAP);
-    if (c < 0 || c >= CALC_COLS || r < 0 || r >= CALC_ROWS) return;
-    calcKey(CALC_KEYS[r][c]);
+    int i = calcIndex(x, y);
+    if (i >= 0) calcKey(CALC_KEYS[i / CALC_COLS][i % CALC_COLS]);
 }
 
 // ---------- Меню экранов: панель с плитками ----------
@@ -6543,37 +6510,52 @@ int menuEntries(MenuEntry* out) {
     return n;
 }
 
-// Сетка 4 колонки; 2 ряда без праздника, 3 ряда в праздник (9 плиток)
+// Обычная сетка: длинным подписям отведено больше места. В праздник — три равных столбца.
 void menuTile(int i, int n, int& x, int& y, int& w, int& h) {
-    const int cols = 4, gap = 8, left = 12, top = 52, bottom = 272;
-    const int rows = (n + cols - 1) / cols;
-    w = (W - 2 * left - (cols - 1) * gap) / cols;
-    h = (bottom - top - (rows - 1) * gap) / rows;
-    x = left + (i % cols) * (w + gap);
-    y = top + (i / cols) * (h + gap);
+    const int edges[] = {10, 112, 218, 354, 478};
+    int cols = n == 9 ? 3 : 4, col = i % cols;
+    x = n == 9 ? 10 + col * 156 : edges[col];
+    w = n == 9 ? 148 : edges[col + 1] - x - 8;
+    h = n == 9 ? 74 : 111;
+    y = (n == 9 ? 44 : 48) + i / cols * (h + (n == 9 ? 5 : 8));
 }
 
-void menuCloseRect(int& x, int& y, int& w, int& h) { w = 120; h = 32; x = CX - w / 2; y = 282; }
+int menuCount;
+MenuEntry menuItems[9];   // состав не меняется под пальцем на границе суток
+
+int menuIndex(int x, int y) {
+    for (int i = 0; i < menuCount; i++) {
+        int tx, ty, w, h;
+        menuTile(i, menuCount, tx, ty, w, h);
+        if (x >= tx && x < tx + w && y >= ty && y < ty + h) return i;
+    }
+    return y >= 282 ? 9 : -1;
+}
+
+void drawMenuTile(int i, bool pressed) {
+    int x, y, w, h;
+    menuTile(i, menuCount, x, y, w, h);
+    const MenuEntry& item = menuItems[i];
+    bool active = item.target == current;
+    uint16_t bg = lerp565(C_CARD, C_ACCENT, pressed ? 82 : active ? 28 : 0);
+    tft.fillSmoothRoundRect(x, y, w, h, 16, bg, C_BG);
+    if (active || pressed || C_CARD == C_BG)
+        tft.drawSmoothRoundRect(x, y, 16, 14, w, h, active || pressed ? C_ACCENT : C_LINE, C_BG);
+    drawMenuItemIcon(item.icon, x + w / 2, y + (menuCount == 9 ? 25 : 40), bg);
+    txt(item.label, x + w / 2, y + (menuCount == 9 ? 46 : 70), F_S,
+        active ? C_ACCENT : C_TEXT, bg, TC_DATUM, 0, false);
+}
 
 void drawMenu() {
     tft.fillScreen(C_BG);
-    txt("Меню", 20, 10, F_T, C_TEXT, C_BG, TL_DATUM, 300);
-    txt("выберите экран", W - 20, 20, F_S, C_TEXT2, C_BG, TR_DATUM, 240);
-    MenuEntry items[9];
-    const int n = menuEntries(items);
-    for (int i = 0; i < n; i++) {
-        int x, y, w, h;
-        menuTile(i, n, x, y, w, h);
-        tft.fillRoundRect(x, y, w, h, 12, C_CARD);
-        drawMenuItemIcon(items[i].icon, x + w / 2, y + (h - 18) / 2, C_TEXT, C_CARD);
-        txt(items[i].label, x + w / 2, y + h - 22, F_S, C_TEXT, C_CARD, TC_DATUM, w - 8);
-    }
-    int bx, by, bw, bh;
-    menuCloseRect(bx, by, bw, bh);
-    calButton(bx, by, bw, bh, "Закрыть", C_ACCENT, C_BG, F_S);
+    drawTitle("Меню");
+    for (int i = 0; i < menuCount; i++) drawMenuTile(i, false);
+    calButton(CX - 80, 282, 160, 34, "← Назад", C_BTN, C_TEXT, F_S);
 }
 
 void openMenu() {
+    lossUnlocked = false;
+    menuCount = menuEntries(menuItems);
     menuOpen = true;
     drawCurrent(true);
 }
@@ -6584,25 +6566,13 @@ void closeMenu() {
 }
 
 void menuTouch(int x, int y) {
-    MenuEntry items[9];
-    const int n = menuEntries(items);
-    for (int i = 0; i < n; i++) {
-        int tx, ty, tw, th;
-        menuTile(i, n, tx, ty, tw, th);
-        if (x >= tx && x < tx + tw && y >= ty && y < ty + th) {
-            const Screen target = items[i].target;
-            if (target == S_COUNT) {          // «Настройки»
-                menuOpen = false;
-                openSettings();
-            } else {
-                menuOpen = false;
-                current = target;
-                drawCurrent(true);
-            }
-            return;
-        }
-    }
-    closeMenu();                              // «Закрыть» и касание вне плиток — назад
+    int i = menuIndex(x, y);
+    if (i < 0) return;
+    if (i == 9) return closeMenu();
+    menuOpen = false;
+    if (menuItems[i].target == S_COUNT) return openSettings();
+    current = menuItems[i].target;
+    drawCurrent(true);
 }
 
 uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
@@ -6713,11 +6683,12 @@ void logoBegin() {
         tft.fillSmoothCircle(LOGO_X + cosf(clockRad(i * 30)) * 54, LOGO_Y + sinf(clockRad(i * 30)) * 54,
                              major ? 3 : 2, major ? C_TEXT : C_TEXT2, C_BG);
     }
-    txt("DIY Часы", CX, 200, F_T, C_TEXT, C_BG, TC_DATUM);
+    txt("DIY Часы", CX, 200, F_T, C_ACCENT, C_BG, TC_DATUM);
 
     char v[64];
     snprintf(v, sizeof(v), "версия %s", FW_FULL);   // на dev — с суффиксом -dev, на main — чистый X.Y.Z
-    txt(v, CX, 290, F_S, C_DIM, C_BG, TC_DATUM);
+    tft.fillSmoothRoundRect(CX - 108, 278, 216, 34, 16, C_CARD, C_BG);
+    txt(v, CX, 283, F_S, C_TEXT2, C_CARD, TC_DATUM);
 
     logo.drawnH = logo.drawnM = -1;
     logo.stage = 0;
@@ -6839,6 +6810,7 @@ void setupOTA() {
         otaActive = true;
         if (dv.open) freeDayView();               // больше свободной памяти под прошивку
         tft.fillScreen(C_BG);
+        tft.drawSmoothArc(CX, 108, 80, 77, 0, 360, C_LINE, C_BG, false);
         drawUpdateLogo(CX, 108);
         txt("Обновление прошивки…", CX, 200, F_M, C_TEXT, C_BG, TC_DATUM);
         tft.fillRoundRect(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, UPD_BAR_H, UPD_BAR_H / 2, C_CARD);
@@ -6851,6 +6823,9 @@ void setupOTA() {
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
         int w = (int)((uint32_t)progress * UPD_BAR_W / total);
         if (w >= UPD_BAR_H) tft.fillRoundRect(UPD_BAR_X, UPD_BAR_Y, w, UPD_BAR_H, UPD_BAR_H / 2, C_ACCENT);
+        char pct[8];
+        snprintf(pct, sizeof(pct), "%u%%", (unsigned)(progress * 100UL / total));
+        txt(pct, CX, 274, F_S, C_ACCENT, C_BG, TC_DATUM, 72);
     });
     ArduinoOTA.onError([](ota_error_t) {
         otaActive = false;
@@ -6875,7 +6850,7 @@ void setup() {
     tft.init();
     tft.setRotation(1);
     tft.setTouch(touchCal);
-    loadTheme();          // тема из EEPROM (внутри и clockLayout)
+    loadTheme();          // тема из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
     logoBegin();
     baroBegin();
@@ -6920,7 +6895,14 @@ constexpr int TAP_SLOP = 18;                      // px — дрожание п�
 constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без касания — палец убран
 
 void mainTap(int tx, int ty) {
-    if (tx < MENU_CORNER && ty >= MENU_TAP_Y) {   // кнопка меню слева снизу (на всех экранах кроме графиков)
+    if (menuOpen) return menuTouch(tx, ty);
+    if (qs.open) return quotesTouch(tx, ty);
+    if (nw.open) return netTouch(tx, ty);
+    if (st.open) return settingsTouch(tx, ty);
+    if (pop) return closePopup();
+    if (calOpen) return calendarTouch(tx, ty);
+    if (current == S_TIMER && tmr.done) return timerTap(tx, ty);
+    if (current != S_GRAPH && tx < MENU_CORNER && ty >= MENU_TAP_Y) {   // кнопка меню слева снизу (на всех экранах кроме графиков)
         openMenu();
         return;
     }
@@ -6944,7 +6926,7 @@ void mainTap(int tx, int ty) {
         openQuotes();
     } else if (current == S_CLOCK && tx >= W - 56 && ty < 56) {
         openNet();
-    } else if (current == S_CLOCK && tx >= W - 56 && ty >= H - 48) {
+    } else if (current == S_CLOCK && tx >= W - 56 && ty >= MENU_TAP_Y) {
         openSettings();
 #if HOLIDAY_DEBUG
     } else if ((current == S_CLOCK || current == S_NEWYEAR) && tx < DBG_BTN_X + DBG_BTN_W + 8 && ty >= DBG_BTN_Y - 10) {
@@ -6965,30 +6947,82 @@ void mainTap(int tx, int ty) {
 
 struct MainTouch {
     bool down = false, hold = false, done = false;
-    int x0 = 0, y0 = 0, x = 0, y = 0;
+    int x0 = 0, y0 = 0, key = -1;
+    uint32_t frame = 0;
     unsigned long lastSeen = 0;
 } mt;
 
-// Каждый проход loop(), пока не открыто окно. 1 — палец только что коснулся,
-// 2 — касание продолжается или отпущено, 0 — ничего.
-int mainTouchPoll() {
+bool overlayOpen() {
+    return menuOpen || qs.open || nw.open || st.open || pop || calOpen;
+}
+
+// Сравниваем зоны при движении пальца, даже если соседняя кнопка ближе TAP_SLOP.
+int touchKey(int x, int y) {
+    if (menuOpen) return menuIndex(x, y);
+    if (st.open || nw.open) {
+        if (st.open ? st.confirm : nw.confirm) return dialogOkHit(x, y);
+        if (st.open && y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6)
+            return x < 14 ? -1 : (x - 14) / (ST_SW_W + ST_SW_GAP);
+        if (nw.open && nw.speed && y < S_TAB_Y + S_TAB_H + 6) return x < S_TAB2_X - 3;
+        if (y < N_BTN_Y - 6) return -1;
+        if (st.open) return 10 + (x >= ST_CLOSE_X);
+        if (nw.qr) return 10 + (x >= N_CLOSE_X);
+        if (nw.speed) return 10 + (x >= S_AGAIN_X - 4) + (x >= S_CLOSE_X);
+        return 10 + (x >= N_QR_X - 4) + (x >= N_SP_X - 4) + (x >= N_RB_X - 4) + (x >= N_CLOSE_X);
+    }
+    if (qs.open) return y < Q_BTN_Y - 6 ? -1 : (x >= 84) + (x >= 242) + (x >= 314) + (x >= 318);
+    if (calOpen && x >= CAL_X0 && x < CAL_X0 + CAL_GW && y >= CAL_GRID_Y && cal.view == CV_DAYS)
+        return (y - CAL_GRID_Y) / CAL_ROWH * 7 + (x - CAL_X0) / CAL_COLW;
+    if (overlayOpen() || current == S_GRAPH || tmr.done) return -1;
+    if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
+    if (y >= HOME_TAP_Y && current != homeScreen()) return -3;
+    if (current == S_CALC) return calcIndex(x, y);
+    if (current == S_TIMER) return timerIndex(x, y);
+    if (current == S_CLOCK) {
+        if (y < 56 && x < 56) return 0;
+        if (y < 56 && x >= W - 56) return 1;
+        if (y >= MENU_TAP_Y && x >= W - 56) return 2;
+        if (y < CARD_Y) return 3;
+        for (int i = 0; i < 3; i++)
+            if (y < CARD_Y + CARD_H && x >= CARD_X[i] && x < CARD_X[i] + CARD_W) return 4 + i;
+    }
+    return -1;
+}
+
+void touchFeedback(bool pressed) {
+    if (mt.key < 0) return;
+    if (menuOpen && mt.key < menuCount) drawMenuTile(mt.key, pressed);
+    else if (!overlayOpen() && current == S_CALC) drawCalcKey(mt.key, pressed);
+    else if (!overlayOpen() && current == S_TIMER) drawTimerKey(mt.key, pressed);
+}
+
+// Карточка дня обрабатывает прокрутку отдельно. Остальные экраны — по отпусканию.
+bool mainTouchPoll(bool& countdownShown) {
     uint16_t x = 0, y = 0;
     const unsigned long now = millis();
+    if (mt.down && mt.frame != fullDraws) {  // например, таймер закончился под пальцем
+        mt.done = true;
+        mt.hold = false;
+    }
     if (tft.getTouch(&x, &y)) {
         mt.lastSeen = now;
         if (!mt.down) {
+            if (countdownShown) {
+                countdownShown = false;
+                drawCurrent(true);
+            }
             mt = MainTouch();
             mt.down = true;
-            mt.x0 = mt.x = x;
-            mt.y0 = mt.y = y;
+            mt.frame = fullDraws;
+            mt.x0 = x;
+            mt.y0 = y;
+            mt.key = touchKey(x, y);
             mt.lastSeen = now;
-            mt.hold = eyeHit(x, y);
+            mt.hold = !overlayOpen() && eyeHit(x, y);
             if (mt.hold) eyeHoldStart();
-            return 1;
+            else touchFeedback(true);
+            return true;
         }
-        mt.x = x;
-        mt.y = y;
-
         if (mt.hold) {
             if (!eyeHit(x, y)) {                      // палец съехал с глаза
                 mt.hold = false;
@@ -6998,33 +7032,32 @@ int mainTouchPoll() {
                 mt.hold = false;
                 mt.done = true;
             }
+        } else if (!mt.done && (abs(int(x) - mt.x0) > TAP_SLOP || abs(int(y) - mt.y0) > TAP_SLOP ||
+                               touchKey(x, y) != mt.key)) {
+            mt.done = true;
+            touchFeedback(false);
         }
-        return 2;
+        return true;
     }
     if (mt.down && now - mt.lastSeen > TOUCH_RELEASE_MS) {   // палец убран
         mt.down = false;
-        if (mt.hold) {
-            eyeHoldCancel();
-            return 2;
+        if (mt.hold) eyeHoldCancel();
+        else if (!mt.done) {
+            touchFeedback(false);
+            mainTap(mt.x0, mt.y0);
         }
-        if (mt.done) return 2;
-        const int dx = mt.x - mt.x0, dy = mt.y - mt.y0;
-        if (abs(dx) > TAP_SLOP || abs(dy) > TAP_SLOP) return 2;   // палец поехал — не касание
-        mainTap(mt.x0, mt.y0);
-        return 2;
+        return true;
     }
     if (mt.down && mt.hold) {                         // короткий «пропуск» касания не рвёт удержание
         if (eyeHoldTick()) {
             mt.hold = false;
             mt.done = true;
         }
-        return 2;
     }
-    return 0;
+    return mt.down;
 }
 
 void loop() {
-    static unsigned long lastTouch = 0;
     static unsigned long lastInteraction = 0;
     static unsigned long lastDht = 0;
     static unsigned long lastBaro = 0;
@@ -7083,54 +7116,21 @@ void loop() {
         drawCurrent(true);
     }
 
-    // Тач. Календарь открыт — касания его. На главном экране касание часов и даты открывает
-    // календарь. В остальных случаях левая половина экрана — назад, правая — вперёд.
     static bool countdownShown = false;
-    uint16_t tx = 0, ty = 0;
     if (dv.open) {                            // карточка дня: свайпы, своя обработка касаний
         if (dayViewPoll()) {
-            lastTouch = lastInteraction = millis();
+            lastInteraction = millis();
             if (countdownShown) {             // убрать значок отсчёта поверх кнопки «Закрыть»
                 countdownShown = false;
                 tft.fillRect(CD_X - CD_R - 4, CD_Y - CD_R - 4, 2 * CD_R + 8, 2 * CD_R + 8, C_BG);
                 if (dv.open) drawDvButtons();
             }
         }
-    } else if (!(pop || qs.open || nw.open || st.open || calOpen || menuOpen)) {   // главные экраны: касания
-        int ev = mainTouchPoll();
-        if (ev) {
-            lastTouch = lastInteraction = millis();
-            if (ev == 1 && countdownShown) {          // коснулись — убрать значок отсчёта
-                countdownShown = false;
-                drawCurrent(true);
-            }
-        }
-    } else if (tft.getTouch(&tx, &ty) && millis() - lastTouch > TOUCH_DEBOUNCE_MS) {
-        lastTouch = lastInteraction = millis();
-        // Отсчёт отменён касанием: значок уберёт перерисовка экрана. Если касание само
-        // перерисует экран (сменит его), второй раз не рисуем — иначе двойное мигание.
-        const bool cdCancel = countdownShown;
-        const uint32_t drawsBefore = fullDraws;
-        countdownShown = false;
-        if (pop) {
-            closePopup();
-        } else if (qs.open) {
-            quotesTouch(tx, ty);
-        } else if (nw.open) {
-            netTouch(tx, ty);
-        } else if (st.open) {
-            settingsTouch(tx, ty);
-        } else if (menuOpen) {
-            menuTouch(tx, ty);
-        } else if (calOpen) {
-            calendarTouch(tx, ty);
-        }
-        if (cdCancel && fullDraws == drawsBefore) drawCurrent(true);   // убрать значок отсчёта
-    }
+    } else if (mainTouchPoll(countdownShown)) lastInteraction = millis();
 
     // Возврат на главный экран через SCREEN_TIMEOUT_MS без касаний; последние COUNTDOWN_MS —
     // обратный отсчёт в правом нижнем углу. Пока идёт тест скорости или проверка — не уходим.
-    bool away = pop || qs.open || nw.open || st.open || calOpen || menuOpen || current != homeScreen();
+    bool away = overlayOpen() || current != homeScreen();
     if (away && (sp.running || ookla.running || nw.busy || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
     unsigned long idleFor = millis() - lastInteraction;
     const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
@@ -7162,8 +7162,7 @@ void loop() {
 
     // Кадры экрана — по таймеру, без delay(): loop() крутится свободно и не задерживает OTA
     static unsigned long lastFrame = 0;
-    bool anim = digs[0].anim || digs[3].anim || digs[5].anim;
-    if (millis() - lastFrame >= (anim ? 5UL : 15UL)) {
+    if (millis() - lastFrame >= 15UL) {
         lastFrame = millis();
         drawCurrent(false);
     }
