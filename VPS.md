@@ -202,6 +202,8 @@ NTP: на роутере время часам раздавал роутер; н
 3. Сборка на VPS (x86_64): `git pull --ff-only origin dev` в `/opt/projects/diy-clock`,
    `pio run -e usb` с `firmware/include/secrets.h` (лежит на VPS, не в git), результат атомарно
    в `/var/lib/diy-clock/firmware/`: `firmware.bin`, `espota.py`, `version`, `sha` (sha — последним).
+   `SHA` и `VERSION` фиксируются до сборки; если во время `pio run` дерево изменилось (новый
+   коммит/правка в `firmware/`), сборка не публикуется и считается ошибкой.
    Лог PlatformIO — `/var/lib/diy-clock/pio.log`, лог хаба и сборок — `/var/lib/diy-clock/hook.log`.
 4. RPi `voice-assistant` (aarch64, PlatformIO не нужен) раз в минуту таймером
    `diy-clock-ota.timer` запускает `/opt/diy-clock-ota/ota-update.sh`: запрашивает `/ota/latest`

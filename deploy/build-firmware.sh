@@ -21,6 +21,13 @@ say ">> git pull origin dev"
 git fetch -q origin dev
 git pull -q --ff-only origin dev
 
+# Метки коммита фиксируем ДО сборки: если дерево изменится во время pio run,
+# бинарник нельзя подписывать чужим SHA/версией. После сборки сверяем и при
+# расхождении ничего не публикуем.
+SHA=$(git rev-parse HEAD)
+VER=$(tr -d ' \r\n' < firmware/VERSION)
+say ">> сборка $VER ($SHA)"
+
 [ -f firmware/include/secrets.h ] || { say "ОШИБКА: нет firmware/include/secrets.h"; exit 1; }
 
 say ">> pio run -e usb"
@@ -31,11 +38,16 @@ if ! ( cd firmware && "$PIO" run -e usb ) >"$LOGDIR/pio.log" 2>&1; then
     exit 1
 fi
 
+AFTER_SHA=$(git rev-parse HEAD)
+AFTER_VER=$(tr -d ' \r\n' < firmware/VERSION)
+if [ "$AFTER_SHA" != "$SHA" ] || [ "$AFTER_VER" != "$VER" ] || ! git diff --quiet "$SHA" -- firmware; then
+    say "ОШИБКА: дерево изменилось во время сборки (HEAD $SHA -> $AFTER_SHA, VERSION $VER -> $AFTER_VER), сборка не опубликована"
+    exit 1
+fi
+
 ESPOTA=$(find "$ESPOTA_DIR" -maxdepth 2 -name espota.py | head -n 1)
 [ -n "$ESPOTA" ] || { say "ОШИБКА: espota.py не найден в $ESPOTA_DIR"; exit 1; }
 
-SHA=$(git rev-parse HEAD)
-VER=$(tr -d ' \r\n' < firmware/VERSION)
 mkdir -p "$OUT"
 cp firmware/.pio/build/usb/firmware.bin "$OUT/firmware.bin.tmp"
 cp "$ESPOTA" "$OUT/espota.py.tmp"
