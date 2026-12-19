@@ -4,6 +4,29 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-19 — Приёмник webhook и OTA-сборок на VPS
+
+- **Коммит:** `Фича: приёмник webhook и OTA-сборок на VPS`. Атом 4 задачи T-007.
+- **Что сделано:**
+  - `deploy/hook_server.py` (aiohttp): `POST /hooks/dev` проверяет `X-Hub-Signature-256` по секрету
+    из `/etc/diy-clock/webhook.secret`, отвечает на `ping`, игнорирует push в другие ветки,
+    на push в `refs/heads/dev` запускает `deploy/build-firmware.sh` в фоне (одна сборка за раз,
+    повторный push во время сборки — ещё один запуск после неё). `GET /ota/latest`,
+    `/ota/firmware.bin`, `/ota/espota.py` требуют `X-OTA-Token` (`/etc/diy-clock/ota.token`),
+    `/ota/health` — без токена.
+  - `deploy/diy-clock-hook.service`: systemd-служба `diy-clock-hook` от `opencode` на
+    `127.0.0.1:8099`, `ReadWritePaths=/opt/projects/diy-clock /var/lib/diy-clock`, автоперезапуск.
+  - `deploy/Caddyfile` и `/etc/caddy/Caddyfile`: в блоке `clock.195-181-210-161.sslip.io`
+    добавлены `handle /hooks/dev` и `handle /ota/*` → `127.0.0.1:8099`, остальное → `127.0.0.1:8080`.
+    Бэкап прежнего конфига — `/root/Caddyfile.bak.diy-clock.ota.*`.
+  - на VPS сгенерирован токен `/etc/diy-clock/ota.token` (`chmod 600`, значение в чат не выводилось).
+- **Версия:** `firmware/VERSION` 3.8.4 → 3.9.0 (minor — новая возможность OTA-конвейера).
+- **Проверка (через HTTPS, локально с VPS):** неверная подпись → 403; `ping` → 200; push в
+  `refs/heads/main` → `ignored`; push в `refs/heads/dev` → `building: true`, сборка завершилась
+  (`version 3.8.4`, `last_error` пуст); `/ota/latest` без токена → 403, с токеном → 200,
+  `firmware.bin` 717 392 байт, `espota.py` 9 666 байт; `/api/v1/status`, `5ka` и `cz1` отвечают 200.
+- **Осталось:** RPi-скрипт и таймер (атом 5), end-to-end с GitHub webhook (атом 6), документация (атом 7).
+
 ## 2026-12-19 — Сборка прошивки для OTA на VPS
 
 - **Коммит:** `Сервер: сборка прошивки для OTA на VPS`. Атом 3 задачи T-007.

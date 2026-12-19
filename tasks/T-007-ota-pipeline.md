@@ -31,7 +31,7 @@
 | 1 | Задача T-007, план, `TASKS.md` | Готово | `Документация: задача T-007 — OTA-конвейер` |
 | 2 | Прошивка: `upload_port` → `ESP8266-Clock-Display.lan` | Готово | `Прошивка: upload_port на ESP8266-Clock-Display.lan` |
 | 3 | VPS: `deploy/build-firmware.sh` и каталог сборок | Готово | `Сервер: сборка прошивки для OTA на VPS` |
-| 4 | VPS: приёмник webhook `deploy/hook_server.py`, systemd, Caddy | Запланировано | — |
+| 4 | VPS: приёмник webhook `deploy/hook_server.py`, systemd, Caddy | Готово | `Фича: приёмник webhook и OTA-сборок на VPS` |
 | 5 | RPi: `deploy/ota-update.sh` и systemd-таймер | Запланировано | — |
 | 6 | Проверка end-to-end на реальном push | Запланировано | — |
 | 7 | Документация: VPS.md, README.md, CONTEXT.md, HISTORY.md, закрытие | Запланировано | — |
