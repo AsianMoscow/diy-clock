@@ -1116,32 +1116,78 @@ async def quote_handler(request):
 
 
 # ---------- История датчиков (графики) ----------
-# Минутные показания часов: {минута_unix: {"t": °C, "h": %, "p": гПа}}. Храним 25 часов,
+# Минутные показания часов: {минута_unix: {"t": °C, "h": %, "p": гПа}}. Храним 35 суток,
 # раз в 10 минут и при остановке сохраняем в файл (не в /tmp — там оперативная память).
+# Формат v2: {"version": 2, "samples": {...}}. Старый плоский словарь минут читается и
+# переписывается в v2 при загрузке.
 HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json"))
-HISTORY_KEEP_MIN = 25 * 60
+HISTORY_VERSION = 2
+HISTORY_KEEP_MIN = 35 * 24 * 60
 HISTORY_SAVE_SEC = 600
 SENSORS = {}
+
+
+def _num(v, lo, hi):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if lo <= v <= hi else None
+
+
+def _sensor_record(data):
+    if not isinstance(data, dict):
+        return {}
+    return {k: x for k, x in (("t", _num(data.get("t"), -40, 80)),
+                              ("h", _num(data.get("h"), 0, 100)),
+                              ("p", _num(data.get("p"), 300, 1200))) if x is not None}
+
+
+def history_parse(raw):
+    """Разбирает v2 и старый формат; возвращает (минуты, признак_старого_формата)."""
+    if not isinstance(raw, dict):
+        raise ValueError("ожидался объект")
+    if "version" in raw or "samples" in raw:
+        if raw.get("version") != HISTORY_VERSION or not isinstance(raw.get("samples"), dict):
+            raise ValueError("неизвестный формат истории")
+        samples, legacy = raw["samples"], False
+    else:
+        samples, legacy = raw, True
+    out = {}
+    for k, v in samples.items():
+        try:
+            minute = int(k)
+        except (TypeError, ValueError):
+            continue
+        rec = _sensor_record(v)
+        if rec:
+            out[minute] = rec
+    return out, legacy
 
 
 def history_load():
     try:
         with open(HISTORY_FILE, encoding="utf-8") as f:
-            raw = json.load(f)
-        SENSORS.update({int(k): v for k, v in raw.items()})
-        history_prune()
-        log.info("история: загружено %d минут из %s", len(SENSORS), HISTORY_FILE)
+            samples, legacy = history_parse(json.load(f))
     except FileNotFoundError:
-        pass
+        return
     except Exception as e:
         log.warning("история: не удалось прочитать %s: %s", HISTORY_FILE, e)
+        return
+    SENSORS.clear()
+    SENSORS.update(samples)
+    history_prune()
+    log.info("история: загружено %d минут из %s", len(SENSORS), HISTORY_FILE)
+    if legacy:
+        log.info("история: старый формат перенесён в v%d", HISTORY_VERSION)
+        history_save()
 
 
 def history_save():
     tmp = HISTORY_FILE + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(SENSORS, f, separators=(",", ":"))
+            json.dump({"version": HISTORY_VERSION, "samples": SENSORS}, f, separators=(",", ":"))
         os.replace(tmp, HISTORY_FILE)   # атомарно: файл не испортится при сбое питания
     except Exception as e:
         log.warning("история: не удалось сохранить: %s", e)
@@ -1160,23 +1206,13 @@ async def history_saver():
         history_save()
 
 
-def _num(v, lo, hi):
-    try:
-        v = float(v)
-    except (TypeError, ValueError):
-        return None
-    return v if lo <= v <= hi else None
-
-
 async def sensors_handler(request):
     note_client(request)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "bad json"}, status=400)
-    rec = {k: x for k, x in (("t", _num(data.get("t"), -40, 80)),
-                             ("h", _num(data.get("h"), 0, 100)),
-                             ("p", _num(data.get("p"), 300, 1200))) if x is not None}
+    rec = _sensor_record(data)
     if not rec:
         return web.json_response({"ok": False, "error": "no values"}, status=400)
     SENSORS[int(time.time() // 60)] = rec
