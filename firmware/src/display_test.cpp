@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 AsianMoscow
 // Временная диагностика дисплея (тач не используется).
 // Сборка и вывод в монитор:
 //   pio run -e display_test -t upload && pio device monitor

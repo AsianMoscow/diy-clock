@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 """Бэкенд для DIY-часов: собирает данные в фоне и отдаёт их из кэша.
 
 Эндпоинты:
@@ -30,36 +32,37 @@ import logging
 import aiohttp
 from aiohttp import web
 
-__version__ = "3.5.0"   # запасной вариант, если git недоступен; обычно версия берётся из git
+__version__ = "3.5.0"   # запасной вариант, если рядом нет firmware/VERSION (например, sparse checkout на роутере)
 
 
-def git_version(default):
-    """Версия как у прошивки: старший тег vX.Y.Z + число коммитов: «2.9.0+31»,
-    ровно на теге — «2.9.0». Теги на роутер приносит update.sh (git fetch --tags)."""
-    import subprocess
+def file_version(default):
+    """Версия из firmware/VERSION — того же файла, что и у прошивки: X.Y.Z.
+    Суффикс по ветке: dev, feature/* и прочие — -dev, test — -test, fix — -fix;
+    на main версия чистая: «3.6.1»."""
     here = os.path.dirname(os.path.abspath(__file__))
-
-    def git(*args):
-        try:
-            r = subprocess.run(["git", *args], cwd=here, capture_output=True, text=True, timeout=5)
-            return r.stdout.strip() if r.returncode == 0 else None
-        except Exception:
-            return None
-
-    best = None
-    for t in (git("tag", "-l", "v*") or "").split():
-        m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", t)
-        if m and (best is None or tuple(map(int, m.groups())) > best[0]):
-            best = (tuple(map(int, m.groups())), t)
-    count = git("rev-list", "--count", "HEAD")
-    if not best or count is None:
+    try:
+        with open(os.path.join(here, "..", "firmware", "VERSION"), encoding="utf-8") as f:
+            base = f.read().strip()
+    except OSError:
         return default
-    if best[1] in (git("tag", "--points-at", "HEAD") or "").split():
-        return best[1][1:]
-    return f"{best[1][1:]}+{count}"
+    if not re.match(r"^\d+\.\d+\.\d+$", base):
+        return default
+    branch = ""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=here,
+                           capture_output=True, text=True, timeout=5)
+        if r.returncode == 0:
+            branch = r.stdout.strip()
+    except Exception:
+        pass
+    if not branch or branch in ("main", "HEAD"):
+        return base
+    if branch in ("test", "fix"):
+        return f"{base}-{branch}"
+    return f"{base}-dev"
 
 
-__version__ = git_version(__version__)
+__version__ = file_version(__version__)
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
 def required_env(name):

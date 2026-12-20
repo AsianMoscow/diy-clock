@@ -1,17 +1,19 @@
-"""Автоматическая версия прошивки — из git.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
+"""Версия прошивки — из файла VERSION.
 
 Подключается в platformio.ini как  extra_scripts = pre:tools/version.py
 и перед каждой сборкой генерирует include/build_info.h.
 
-- Версия (major.minor.patch) — самый свежий тег релиза vX.Y.Z в репозитории.
-  Теги ставит release.ps1 при выпуске релиза — руками ничего менять не нужно.
-- Номер сборки — число коммитов в текущей ветке (git rev-list --count HEAD):
-  растёт с каждым коммитом, одинаков на любом компьютере, ничего не надо коммитить.
-- Сборка ровно на теге релиза — «чистая» версия без номера: 2.9.0.
-  Сборка с незакоммиченными правками помечается звёздочкой: 2.9.0+31*.
-- Без git (например, из zip-архива) версия берётся из файла VERSION.
+- Базовая версия X.Y.Z лежит в firmware/VERSION и поднимается каждым коммитом
+  (шаг выбирает агент: patch — исправления и документация, minor — новая возможность,
+  major — несовместимые изменения).
+- Суффикс зависит от ветки: dev, feature/* и прочие (кроме main) получают -dev
+  («3.6.1-dev»), ветка test — -test («3.6.1-test»), ветка fix — -fix («3.6.1-fix»).
+  На main версия чистая: «3.6.1».
+- Без git (сборка из архива) версия берётся из VERSION как есть.
 
-Можно запустить и вручную: python tools/version.py
+Можно запустить вручную: python tools/version.py
 """
 import os
 import re
@@ -24,7 +26,7 @@ except NameError:
     PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 HEADER = os.path.join(PROJECT, "include", "build_info.h")
-TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+VER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def git(*args):
@@ -36,41 +38,36 @@ def git(*args):
         return None
 
 
-def latest_tag():
-    """Самый старший тег vX.Y.Z во всём репозитории (релизы живут в main, а собираем часто из dev)."""
-    tags = git("tag", "-l", "v*")
-    best = None
-    for t in (tags or "").split():
-        m = TAG_RE.match(t)
-        if m:
-            key = tuple(int(x) for x in m.groups())
-            if best is None or key > best[0]:
-                best = (key, t)
-    return best[1] if best else None
-
-
 def file_version():
     try:
         with open(os.path.join(PROJECT, "VERSION"), encoding="utf-8") as f:
-            return f.read().strip() or "0.0.0"
+            v = f.read().strip()
     except OSError:
         return "0.0.0"
+    return v if VER_RE.match(v) else "0.0.0"
+
+
+def branch():
+    """Текущая ветка git; пустая строка, если git недоступен или HEAD отделён."""
+    b = git("rev-parse", "--abbrev-ref", "HEAD") or ""
+    return "" if b == "HEAD" else b
+
+
+def suffix(br):
+    """Суффикс версии по ветке: main — пусто, test — -test, fix — -fix, остальные — -dev."""
+    if not br or br in ("main", "HEAD"):
+        return ""
+    if br in ("test", "fix"):
+        return f"-{br}"
+    return "-dev"
 
 
 def info():
-    tag = latest_tag()
-    count = git("rev-list", "--count", "HEAD")
-    if tag is None or count is None:                      # нет git или тегов
-        return {"version": file_version(), "build": 0, "full": file_version(),
-                "rev": "nogit", "dirty": 0, "date": ""}
-    version = tag[1:]
-    build = int(count)
-    dirty = 1 if git("status", "--porcelain", "--untracked-files=no") else 0
-    exact = git("tag", "--points-at", "HEAD") or ""
-    release = tag in exact.split() and not dirty
-    full = version if release else f"{version}+{build}{'*' if dirty else ''}"
-    return {"version": version, "build": build, "full": full,
-            "rev": git("rev-parse", "--short", "HEAD") or "nogit", "dirty": dirty,
+    base = file_version()
+    br = branch()
+    full = f"{base}{suffix(br)}"
+    return {"version": base, "full": full, "branch": br or "nogit",
+            "rev": git("rev-parse", "--short", "HEAD") or "nogit",
             "date": git("log", "-1", "--format=%cd", "--date=format:%Y-%m-%d %H:%M") or ""}
 
 
@@ -78,10 +75,8 @@ def main():
     v = info()
     text = ("// Генерируется tools/version.py при сборке — не редактировать\n#pragma once\n\n"
             f'#define FW_VERSION   "{v["version"]}"\n'
-            f'#define FW_BUILD     {v["build"]}\n'
             f'#define FW_FULL      "{v["full"]}"\n'
             f'#define FW_GIT       "{v["rev"]}"\n'
-            f'#define FW_DIRTY     {v["dirty"]}\n'
             f'#define FW_DATE      "{v["date"]}"\n')
     old = None
     if os.path.exists(HEADER):
@@ -90,7 +85,7 @@ def main():
     if old != text:                       # не трогаем файл без нужды — иначе лишняя перекомпиляция
         with open(HEADER, "w", encoding="utf-8") as f:
             f.write(text)
-    print(f"[version] {v['full']} ({v['rev']})")
+    print(f"[version] {v['full']} ({v['branch']} {v['rev']})")
 
 
 main()

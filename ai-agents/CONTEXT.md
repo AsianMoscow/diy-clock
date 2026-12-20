@@ -1,0 +1,138 @@
+# Контекст проекта
+
+Краткая выжимка для ИИ-агентов. Читай вместе с [TASKS.md](TASKS.md) и [HISTORY.md](HISTORY.md);
+подробности — в [README.md](../README.md), [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
+
+_Обновлено: 2026-12-20_
+
+## Что это
+
+DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.5", тачем, BMP280 и DHT22.
+Прошивка в `firmware/` раз в минуту забирает данные у Python-сервера (`server/server.py`, aiohttp),
+который в фоне собирает баланс биллинга, погоду, курсы, товары, крипту и потери и отдаёт их из кэша.
+Часы также шлют показания датчиков на сервер для графиков.
+
+## Текущее состояние
+
+- **T-020, `3.9.25-dev`:** новый [README](../README.md) в корне. Превью — в `assets/previews/`,
+  PowerShell — в `deploy/windows/`, рабочая область — в `tools/vscode/`.
+- **T-017, `3.9.22-test`:** руководства и карточки задач перенесены в `ai-agents/`. См. [обзор](../README.md)
+  и [границы модулей](ARCHITECTURE.md).
+
+- **T-012, `3.9.15-test`:** «Потери → Личный состав» открывает неделю.
+  `diy-clock-week` на VPS, HTTP 8098, `server/week.py` из `test`, отдельно от `dev`.
+- **T-011, `3.9.14-test`:** «Графит» теперь светлый, номер темы прежний.
+  Баланс: карточки, запас на 30 дней, предупреждения. См. `preview_balance.png`.
+- **T-016, `3.9.21-test`:** `firmware/src/main.cpp` разобран на 39 модулей в `app/`, `core/`,
+  `ui/`, `features/`; общий заголовок — `include/app/app.h`. `main.cpp` — только `setup()`/`loop()`.
+  Экраны — в `features/`, примитивы — в `ui/`, данные и датчики — в `core/`.
+- **T-014, `3.9.19-test`:** на экране «Баланс» кнопка «Пополнить» открывает окно с QR-кодом
+  на `https://bill.annex.pro/login/?next=/` и недостающей суммой на 30 дней; QR рисуется на
+  часах, данные входа не раскрываются, при недоступности кабинета окно продолжает работать.
+  См. `BILL_PAY_URL` в `config.h`.
+- **T-010, `3.9.13-test`:** прогноз на сутки в стиле «Графит», карточка «На улице»,
+  маски `sky` в `make_art.py`, образец `preview_forecast.png`. API прежний.
+
+- **T-018, `3.9.23-dev`:** рабочая ветка и production — `dev`. Код `test` перенесён,
+  история `main` и обеих `feature/*` сохранена без возврата старого кода.
+- **T-009, `3.9.12-test`:** правила «Графита» в [DESIGN.md](DESIGN.md),
+  новые экраны потерь и календаря в `preview_graphite.png`. До удержания значка глаза
+  3 секунды числовые данные потерь не выводятся. Раскладка календаря — сетка 34×38
+  на ячейку, справа карточка выбранной даты, калькулятор и переход к фактам.
+- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный).
+- Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
+  `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
+- **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит поднимает её
+  (шаг patch/minor/major выбирает агент). При сборке суффикс зависит от ветки: `dev`/`feature/*` и прочие — `-dev` (`3.7.1-dev`),
+  `test` — `-test`, `fix` — `-fix`; на `main` версия чистая. Ветки `test` и `fix` — для проверки
+  прошивки на железе. Теги `vX.Y.Z`
+  ставит `deploy/windows/release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
+- **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
+  запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
+- **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
+  `https://clock.195-181-210-161.sslip.io/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
+  служба `diy-clock-hook` (:8099), сборка из `dev` в `/var/lib/diy-clock/firmware/`, RPi-таймер
+  `diy-clock-ota.timer` шьёт часы с токеном `/etc/diy-clock/ota.token`. Пароль OTA не задан.
+- **T-008 (2026-12-20, `3.9.11-test`):** тема «Графит», округлые цифры, двухцветные иконки,
+  меню 4×2 или 3×3 в праздник, подсветка кнопок и выбор при отпускании. Рисунки генерирует
+  `firmware/tools/make_art.py`, превью — `preview.png`. Сборка из отдельной ветки `test`;
+  следующая автоматическая установка из `dev` может заменить её на часах.
+- **T-006 (2026-12-19):** навигация по экранам — через меню (кнопка слева снизу, сетка плиток
+  с иконками: Часы, Таймер, Планеты, Курсы, Рынки, Потери, Калькулятор, Настройки, в праздник —
+  «Праздник»). Пролистывание нижней полосой и стрелки убраны. Точек-индикаторов больше нет:
+  нижняя полоса (касание правее кнопки меню) возвращает на главный экран. Состояние
+  `menuOpen`, таймаут 60 с.
+- **Сервер перенесён на VPS (T-003, 2026-12-19).** Роутер часов `192.168.10.10` умер и с VPS
+  недоступен. Теперь сервер работает на VPS `195.181.210.161` из `/opt/projects/diy-clock` (ветка
+  `dev`) под systemd-службой `diy-clock-server` **напрямую на `0.0.0.0:8080`** (порт `8080/tcp`
+  открыт в ufw). Часы ходят на `http://195.181.210.161:8080` (прошивка умеет только HTTP, без TLS).
+  Браузер и статус — по HTTPS через Caddy: `https://clock.195-181-210-161.sslip.io` (`:443`) →
+  `127.0.0.1:8080`; Caddy порт 8080 не занимает. Все источники, включая `balance`, работают;
+  секреты `BILL_LOGIN`/`BILL_PASSWORD` владелец вписал в `server/server.conf` на VPS.
+  Подробности и атомы — в [tasks/T-003-vps-migration.md](tasks/T-003-vps-migration.md).
+- **Часы перешиты и выходят на связь:** в `clients` в `/api/v1/status` виден клиент
+  `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "195.181.210.161"`.
+- Важно: без `ufw allow 8080/tcp` часы снаружи не достучатся (именно это сначала и было причиной
+  «Сервер недоступен»).
+- На VPS отключены роутерные функции: в `NET_CHECKS` нет `@awg3pl` (и нет `ping` — у `opencode`
+  нет `cap_net_raw`, Cloudflare проверяется по HTTP), `REBOOT_TOKEN` не задан, Ookla не установлен.
+
+## Архитектура
+
+- `server/server.py` — бэкенд целиком: источники (`balance`, `weather`, `rates`, `commodities`,
+  `crypto`, `losses`, `day`), кэш `sources_cache.json`, история датчиков `history.json`,
+  цитаты `quotes.txt`, Internet checker, тесты скорости, перезагрузка, API `/api/v1/*`.
+- `server/run.sh` — запуск из venv с чтением `server.conf`; `install.sh` — venv и зависимости.
+- `firmware/src/main.cpp` — только `setup()`/`loop()`; логика — в `firmware/src/{app,core,ui,features}`,
+  общие объявления — `firmware/include/app/app.h`; настройки — `firmware/include/config.h`,
+  секреты — `firmware/include/secrets.h` (не в git).
+- `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
+  (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
+  и `hook_server.py` (webhook GitHub + выдача OTA-сборок), `build-firmware.sh` (сборка из `dev`
+  в `/var/lib/diy-clock/firmware/`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
+  раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
+- `VPS.md` — шпаргалка VPS; `README.md` — оглавление документации; `LICENSE` — GPL-3.0-only
+  (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
+
+## Где что менять
+
+| Задача | Файлы |
+| --- | --- |
+| Логика и API сервера | `server/server.py`, `server/server.conf.example` |
+| Данные для экранов | `server/quotes*.txt` |
+| Прошивка: экраны, сеть, датчики | `firmware/src/{app,core,ui,features}`, `firmware/include/app/app.h`, `firmware/include/config.h` |
+| Секреты прошивки (локально) | `firmware/include/secrets.h` (не в git) |
+| Деплой на VPS | `deploy/diy-clock-server.service`, `deploy/Caddyfile`, `deploy/hook_server.py`, `deploy/build-firmware.sh`, `VPS.md` |
+| OTA на RPi | `deploy/ota-update.sh`, `deploy/diy-clock-ota.{service,timer}`, `VPS.md` |
+| Задачи и история | `TASKS.md`, `tasks/`, `HISTORY.md`, `CONTEXT.md` |
+
+## Ключевые инварианты
+
+- Коммиты — в `dev`, атомарно, с записью в `HISTORY.md`.
+- Сначала обновляется сервер, потом прошивка; старые часы должны продолжать работать.
+- Секреты и данные не в git: `server/server.conf`, `firmware/include/secrets.h`,
+  `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
+- Caddy на VPS общий: не ломать `cz1.big-black.store`, `5ka.big-black.store`;
+  не трогать службу `5ka`, `portal-dev`, `amnezia-awg2`.
+- На VPS сервер слушает `0.0.0.0:8080` напрямую; `8080/tcp` открыт в ufw; Caddy обслуживает
+  только `:443` (HTTPS) и проксирует на `127.0.0.1:8080`. Порт 18080 не используется.
+- Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
+
+## Production (VPS)
+
+- Сервер: `195.181.210.161` (`fix-vpn`), проект `/opt/projects/diy-clock`, ветка `dev`.
+- Служба: `diy-clock-server`; логи: `journalctl -u diy-clock-server -n 50 --no-pager`.
+- Домен: `clock.195-181-210-161.sslip.io` (Let's Encrypt через Caddy); конфиг Caddy:
+  `/etc/caddy/Caddyfile` (бэкап до правки — `/root/Caddyfile.bak.diy-clock.*`).
+- Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
+- Проверка: `curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status` и
+  `curl -fsS http://195.181.210.161:8080/api/v1/status`.
+
+## Команды
+
+```sh
+python3 -m py_compile server/server.py
+sh -n server/install.sh server/run.sh
+cd firmware && pio run -e usb            # сборка прошивки
+cd firmware && pio run -e ota -t upload  # OTA на 192.168.10.64
+```

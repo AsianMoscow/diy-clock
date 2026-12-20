@@ -1,15 +1,15 @@
 ﻿# Публикация изменений одной командой (из корня репозитория):
-#   .\deploy.ps1             — git push и обновление сервера на роутере
-#   .\deploy.ps1 -Firmware   — то же + прошивка часов по воздуху
-# Роутер обновляется из той ветки, на которой он стоит (обычно dev).
-# Для входа на роутер без пароля нужен SSH-ключ — см. README, раздел «Обновление».
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
+#   .\deploy\windows\deploy.ps1             — git push в текущую ветку
+#   .\deploy\windows\deploy.ps1 -Firmware   — то же + прошивка часов по воздуху
+# Сервер на VPS обновляется вручную (см. ai-agents/VPS.md); push в dev запускает OTA-сборку.
 param(
-    [switch]$Firmware,
-    [string]$Router = "root@192.168.10.10"
+    [switch]$Firmware
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+Set-Location -LiteralPath (Join-Path $PSScriptRoot '..\..')
 
 function Step($text) { Write-Host ">> $text" -ForegroundColor Cyan }
 function Fail($text) { Write-Host "!! $text" -ForegroundColor Red; exit 1 }
@@ -28,10 +28,6 @@ if ($dirty) {
 Step "git push"
 git push
 if ($LASTEXITCODE -ne 0) { Fail "git push не удался" }
-
-Step "Обновляю сервер на роутере"
-ssh $Router clock-update
-if ($LASTEXITCODE -ne 0) { Fail "обновление на роутере не удалось" }
 
 if ($Firmware) {
     Step "Прошиваю часы по воздуху"

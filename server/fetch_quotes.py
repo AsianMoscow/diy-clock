@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 AsianMoscow
 #!/usr/bin/env python3
 """
 Скачивает цитаты автора с socratify.net в файл формата quotes.txt для часов.

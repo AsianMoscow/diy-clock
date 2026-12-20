@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 AsianMoscow
 #pragma once
 #include "secrets.h"   // WIFI_SSID, WIFI_PASS, SERVER_HOST — см. secrets.example.h
 
@@ -22,10 +24,9 @@
 constexpr unsigned long FETCH_INTERVAL_MS  = 60UL * 1000;  // сервер отдаёт из кэша — можно часто
 constexpr unsigned long FETCH_RETRY_MS     = 15UL * 1000;
 constexpr unsigned long HTTP_TIMEOUT_MS    = 3000;
-constexpr unsigned long SCREEN_TIMEOUT_MS  = 15UL * 1000;  // возврат на главный экран без касаний
+constexpr unsigned long SCREEN_TIMEOUT_MS  = 60UL * 1000;  // возврат на главный экран без касаний
 constexpr unsigned long COUNTDOWN_MS       = 3UL * 1000;   // последние секунды — отсчёт в правом нижнем углу
 constexpr unsigned long DAY_VIEW_TIMEOUT_MS = 90UL * 1000; // карточка дня в календаре: время на чтение
-constexpr unsigned long TOUCH_DEBOUNCE_MS  = 400;
 constexpr unsigned long AGE_REDRAW_MS      = 30UL * 1000;  // обновление подписей "Xm ago"
 
 // --- Когда данные считаются устаревшими, сек ---
@@ -59,18 +60,20 @@ constexpr float ALTITUDE_M = 30.0f;              // высота над уров
 
 // --- Баланс ---
 constexpr float DAILY_CHARGE_RUB = 29.35f;       // списание каждый день около полуночи
+constexpr uint16_t WEEK_PORT = 8098;             // отдельная служба недельных сводок
 constexpr int BALANCE_WARN_DAYS = 7;             // жёлтый, если хватит на столько дней или меньше
 constexpr int BALANCE_BAD_DAYS  = 3;             // красный
+// Страница входа в кабинет провайдера для QR-кода «Пополнить» на часах.
+constexpr char BILL_PAY_URL[] = "https://bill.annex.pro/login/?next=/";
 
 // --- Оформление ---
 // 1 — карточки с заливкой (как в Windows 11), 0 — только контур на чёрном фоне.
 // Если на тёмной заливке всё равно заметна рябь (особенность TN-матрицы), поставьте 0.
 #define CARDS_FILLED 1
 
-// --- Семисегментные часы ---
-#define SEG_COLOR   0x60CDFF   // цвет цифр HH:MM (RGB), например 0x5AF078 — классический зелёный
-#define SEG_GHOST   1          // 1 — погасшие сегменты чуть подсвечены, как у настоящего индикатора
-#define CLOCK_ANIM  1          // 1 — анимация смены цифр "змейка", 0 — мгновенно
+// --- Цифры часов ---
+#define SEG_COLOR   0x182536   // цвет цифр HH:MM в теме «Графит» (RGB)
+#define CLOCK_ANIM  1          // 1 — плавное появление, 0 — мгновенно
 
 // --- Калибровка тача: замените строкой из env:touch_cal ---
 // Последнее число — флаги ориентации: 1 — поменять оси X/Y, 2 — отразить X, 4 — отразить Y.

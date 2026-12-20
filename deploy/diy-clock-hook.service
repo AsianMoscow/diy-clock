@@ -1,0 +1,23 @@
+[Unit]
+Description=DIY clock webhook and OTA build server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opencode
+Group=opencode
+WorkingDirectory=/opt/projects/diy-clock
+ExecStart=/opt/projects/diy-clock/server/venv/bin/python /opt/projects/diy-clock/deploy/hook_server.py
+Environment=PYTHONUNBUFFERED=1
+Environment=HOOK_LOG=/var/lib/diy-clock/hook.log
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=no
+PrivateTmp=yes
+ReadWritePaths=/opt/projects/diy-clock /var/lib/diy-clock
+
+[Install]
+WantedBy=multi-user.target

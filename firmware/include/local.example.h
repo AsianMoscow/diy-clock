@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 AsianMoscow
 #pragma once
 // Скопируйте в local.h и меняйте там — local.h не попадает в git, и git pull на него не ругается.
 // Здесь удобно держать переключатели для проверок, чтобы не трогать config.h.

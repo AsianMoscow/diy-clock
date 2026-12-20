@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 AsianMoscow
 #pragma once
 // Праздники России и Украины для календаря часов.
 //
