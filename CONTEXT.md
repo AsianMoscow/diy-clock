@@ -18,9 +18,9 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   `diy-clock-week` на VPS, HTTP 8098, `server/week.py` из `test`, отдельно от `dev`.
 - **T-011, `3.9.14-test`:** «Графит» теперь светлый, номер темы прежний.
   Баланс: карточки, запас на 30 дней, предупреждения. См. `preview_balance.png`.
-- **T-016, запланировано:** разбить `firmware/src/main.cpp` (~7 257 строк) на `core/`,
-  `ui/`, `features/` и тонкий `app/`; план, карта переноса и 10 атомов — в
-  [tasks/T-016-modules.md](tasks/T-016-modules.md). Поведение и память не меняются.
+- **T-016, `3.9.21-test`:** `firmware/src/main.cpp` разобран на 39 модулей в `app/`, `core/`,
+  `ui/`, `features/`; общий заголовок — `include/app/app.h`. `main.cpp` — только `setup()`/`loop()`.
+  Экраны — в `features/`, примитивы — в `ui/`, данные и датчики — в `core/`.
 - **T-014, `3.9.19-test`:** на экране «Баланс» кнопка «Пополнить» открывает окно с QR-кодом
   на `https://bill.annex.pro/login/?next=/` и недостающей суммой на 30 дней; QR рисуется на
   часах, данные входа не раскрываются, при недоступности кабинета окно продолжает работать.
@@ -78,7 +78,8 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   `crypto`, `losses`, `day`), кэш `sources_cache.json`, история датчиков `history.json`,
   цитаты `quotes.txt`, Internet checker, тесты скорости, перезагрузка, API `/api/v1/*`.
 - `server/run.sh` — запуск из venv с чтением `server.conf`; `install.sh` — venv и зависимости.
-- `firmware/src/main.cpp` — экраны, отрисовка, сеть, датчики; настройки — `firmware/include/config.h`,
+- `firmware/src/main.cpp` — только `setup()`/`loop()`; логика — в `firmware/src/{app,core,ui,features}`,
+  общие объявления — `firmware/include/app/app.h`; настройки — `firmware/include/config.h`,
   секреты — `firmware/include/secrets.h` (не в git).
 - `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
   (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
@@ -94,7 +95,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 | --- | --- |
 | Логика и API сервера | `server/server.py`, `server/server.conf.example` |
 | Данные для экранов | `server/quotes*.txt` |
-| Прошивка: экраны, сеть, датчики | `firmware/src/main.cpp`, `firmware/include/config.h` |
+| Прошивка: экраны, сеть, датчики | `firmware/src/{app,core,ui,features}`, `firmware/include/app/app.h`, `firmware/include/config.h` |
 | Секреты прошивки (локально) | `firmware/include/secrets.h` (не в git) |
 | Деплой на VPS | `deploy/diy-clock-server.service`, `deploy/Caddyfile`, `deploy/hook_server.py`, `deploy/build-firmware.sh`, `VPS.md` |
 | OTA на RPi | `deploy/ota-update.sh`, `deploy/diy-clock-ota.{service,timer}`, `VPS.md` |
