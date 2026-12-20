@@ -405,7 +405,7 @@ void readIndoor() {
 }
 
 // =====================================================================
-//  Цвета: базовая тема «Графит» и семь альтернатив
+//  Цвета: тема «Графит»
 // =====================================================================
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 // Точно нейтральный серый в RGB565: зелёный (6 бит) подогнан под красный и синий (5 бит).
@@ -425,13 +425,6 @@ struct Theme {
 const Theme THEMES[] = {
     // name            light  bg               card             line             text             text2            dim              cloud            accent           good             bad              warn             holiday          obs              btn              seg (цифры часов)
     {"Графит",         true , HEX565(0xEDF2F7), HEX565(0xFFFFFF), HEX565(0xB6CADA), HEX565(0x182536), HEX565(0x52647A), HEX565(0x62758A), HEX565(0x57748C), HEX565(0x007F83), HEX565(0x087D55), HEX565(0xC43D49), HEX565(0xB56800), HEX565(0xC43D49), HEX565(0xA74819), HEX565(0xDCE8F1), HEX565(SEG_COLOR)},
-    {"Светлая",        true,  HEX565(0xF3F3F3), HEX565(0xFFFFFF), HEX565(0xD5D5D5), HEX565(0x1A1A1A), HEX565(0x5F5F5F), HEX565(0xA0A0A0), HEX565(0x8A8A8A), HEX565(0x005FB8), HEX565(0x0F7B0F), HEX565(0xC42B1C), HEX565(0x9D5D00), HEX565(0xD13438), HEX565(0xCA5010), HEX565(0xE2E2E2), HEX565(0x005FB8)},
-    {"Dracula",        false, HEX565(0x282A36), HEX565(0x343746), HEX565(0x44475A), HEX565(0xF8F8F2), HEX565(0xC0C3D4), HEX565(0x6272A4), HEX565(0xBFBFD0), HEX565(0xBD93F9), HEX565(0x50FA7B), HEX565(0xFF5555), HEX565(0xF1FA8C), HEX565(0xFF5555), HEX565(0xFFB86C), HEX565(0x44475A), HEX565(0xBD93F9)},
-    {"Nord",           false, HEX565(0x2E3440), HEX565(0x3B4252), HEX565(0x434C5E), HEX565(0xECEFF4), HEX565(0xA5AEBF), HEX565(0x616E88), HEX565(0xD8DEE9), HEX565(0x88C0D0), HEX565(0xA3BE8C), HEX565(0xBF616A), HEX565(0xEBCB8B), HEX565(0xBF616A), HEX565(0xD08770), HEX565(0x4C566A), HEX565(0x88C0D0)},
-    {"Monokai",        false, HEX565(0x272822), HEX565(0x34352F), HEX565(0x49483E), HEX565(0xF8F8F2), HEX565(0xCFCFC2), HEX565(0x75715E), HEX565(0xCFCFC2), HEX565(0x66D9EF), HEX565(0xA6E22E), HEX565(0xF92672), HEX565(0xE6DB74), HEX565(0xF92672), HEX565(0xFD971F), HEX565(0x49483E), HEX565(0xA6E22E)},
-    {"Solarized",      false, HEX565(0x002B36), HEX565(0x073642), HEX565(0x0E4B59), HEX565(0xEEE8D5), HEX565(0x93A1A1), HEX565(0x586E75), HEX565(0x93A1A1), HEX565(0x268BD2), HEX565(0x859900), HEX565(0xDC322F), HEX565(0xB58900), HEX565(0xDC322F), HEX565(0xCB4B16), HEX565(0x0E4B59), HEX565(0x2AA198)},
-    {"Solarized светлая", true, HEX565(0xFDF6E3), HEX565(0xEEE8D5), HEX565(0xD9D2BC), HEX565(0x073642), HEX565(0x586E75), HEX565(0x93A1A1), HEX565(0x657B83), HEX565(0x268BD2), HEX565(0x859900), HEX565(0xDC322F), HEX565(0xB58900), HEX565(0xDC322F), HEX565(0xCB4B16), HEX565(0xE4DDC8), HEX565(0x268BD2)},
-    {"GitHub светлая", true,  HEX565(0xFFFFFF), HEX565(0xF6F8FA), HEX565(0xD0D7DE), HEX565(0x1F2328), HEX565(0x59636E), HEX565(0x8C959F), HEX565(0x8C959F), HEX565(0x0969DA), HEX565(0x1A7F37), HEX565(0xCF222E), HEX565(0x9A6700), HEX565(0xCF222E), HEX565(0xBC4C00), HEX565(0xEAEEF2), HEX565(0x0969DA)},
 };
 constexpr int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
 Theme theme = THEMES[0];
