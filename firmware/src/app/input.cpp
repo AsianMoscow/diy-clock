@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/home_graph.h"
 #include "app/clock_actions.h"
 
 MainTouch mt;
@@ -41,12 +42,14 @@ void mainTap(int tx, int ty) {
         timerTap(tx, ty);
     } else if (current == S_CALC) {
         calcTap(tx, ty);
-    } else if (current == S_GRAPH) {                        // графики: касание — назад на главный
+    } else if (current == S_GRAPH) {
+        if (HomeGraph::tap(tx, ty)) return;
         current = homeScreen();
         drawCurrent(true);
     } else if (current == S_CLOCK && ty >= CARD_Y && ty < CARD_Y + CARD_H &&
                tx >= CARD_X[1] && tx < CARD_X[1] + CARD_W) {
-        current = S_GRAPH;                           // карточка «Дома» — графики за сутки
+        HomeGraph::open();
+        current = S_GRAPH;
         drawCurrent(true);
     } else if (current == S_CLOCK && tx < 56 && ty < 56) {
         openQuotes();
@@ -106,7 +109,8 @@ int touchKey(int x, int y) {
             return y < CAL_GRID_Y ? -1 : (y - CAL_GRID_Y) / CAL_ROWH * 7 + (x - CAL_X0) / CAL_COLW;
         return periodIndex(x, y);
     }
-    if (overlayOpen() || current == S_GRAPH || tmr.done) return -1;
+    if (overlayOpen() || tmr.done) return -1;
+    if (current == S_GRAPH) return HomeGraph::hit(x, y);
     if (weekHit(x, y)) return 80;
     if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
     if (y >= HOME_TAP_Y && current != homeScreen()) return -3;

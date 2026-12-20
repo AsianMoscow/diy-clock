@@ -1,8 +1,15 @@
 #include "app/app.h"
+#include "app/history_request.h"
 
 History hist24;
 
 bool fetchHistory() {
+    return requestHistory(24, HIST_POINTS);
+}
+
+bool requestHistory(int hours, int points) {
+    if (points < 2 || points > HIST_POINTS) return false;
+    strlcpy(hist24.err, "Ошибка запроса", sizeof(hist24.err));
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(hist24.err, "Нет Wi-Fi", sizeof(hist24.err));
         return false;
@@ -12,7 +19,7 @@ bool fetchHistory() {
     http.setTimeout(HTTP_TIMEOUT_MS + 2000);
     http.useHTTP10(true);
     char path[64];
-    snprintf(path, sizeof(path), "/api/v1/history?hours=24&points=%d&fields=t,p", HIST_POINTS);
+    snprintf(path, sizeof(path), "/api/v1/history?hours=%d&points=%d&fields=t,p", hours, points);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) return false;
     http.setUserAgent("DIYClock/" FW_FULL);
     int code = http.GET();
@@ -29,10 +36,19 @@ bool fetchHistory() {
         strlcpy(hist24.err, "Ошибка ответа сервера", sizeof(hist24.err));
         return false;
     }
-    hist24.end = doc["end"] | 0UL;
-    hist24.step = doc["step"] | 600UL;
     JsonArrayConst ta = doc["t"], pa = doc["p"];
-    for (int i = 0; i < HIST_POINTS; i++) {
+    uint32_t end = doc["end"] | 0UL, step = doc["step"] | 0UL;
+    if (!end || ta.size() != size_t(points) || pa.size() != size_t(points) || !step) {
+        strlcpy(hist24.err, "Неверные данные", sizeof(hist24.err));
+        return false;
+    }
+    if (step != hours * 3600UL / points) {
+        strlcpy(hist24.err, "Период недоступен", sizeof(hist24.err));
+        return false;
+    }
+    hist24.end = end;
+    hist24.step = step;
+    for (int i = 0; i < points; i++) {
         JsonVariantConst tv = ta[i], pv = pa[i];
         hist24.t[i] = tv.isNull() ? NO_VAL : (int16_t)lroundf(tv.as<float>() * 10);
         hist24.p[i] = pv.isNull() ? NO_VAL : (int16_t)lroundf(pv.as<float>() * 10);

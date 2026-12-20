@@ -1,163 +1,141 @@
 #include "app/app.h"
+#include "app/home_graph.h"
+#include "app/history_request.h"
 
-void drawChartCard(int cx, int cy, int cw, int ch, const ChartStyle& st, const int16_t* v, const char* liveVal) {
-    panel(cx, cy, cw, ch);
-    txt(st.title, cx + 14, cy + 8, F_S, C_TEXT, C_CARD);
-    useFont(F_S);
-    txt(st.sub, cx + 14 + tft.textWidth(st.title) + 8, cy + 8, F_S, C_TEXT2, C_CARD);
+namespace HomeGraph {
+namespace {
+struct Period {
+    const char* label;
+    int hours, points;
+    const char* step;
+};
+constexpr Period periods[] = {
+    {"День", 24, 48, "Шаг 30 мин"},
+    {"Неделя", 168, 84, "Шаг 2 ч"},
+    {"Месяц", 720, 120, "Шаг 6 ч"}
+};
+int selected = 0;
+unsigned long attempted = 0;
+bool available = false;
 
-    const int x0 = cx + 14, x1 = cx + cw - 50, y0 = cy + 46, y1 = cy + ch - 26;
+void footer(const char* status, uint16_t color) {
+    tft.fillRect(0, 280, W, 40, C_BG);
+    txt("← Назад", 18, 300, F_S, C_ACCENT, C_BG, ML_DATUM);
+    txt(status, 462, 300, F_S, color, C_BG, MR_DATUM);
+}
 
-    // Пределы шкалы
-    int lo = INT16_MAX, hi = INT16_MIN, last = NO_VAL, n = 0;
-    for (int i = 0; i < HIST_POINTS; i++) {
-        if (v[i] == NO_VAL) continue;
-        lo = min(lo, (int)v[i]);
-        hi = max(hi, (int)v[i]);
-        last = v[i];
-        n++;
+void axis(int y, int count) {
+    // Метки стоят в центре соответствующих интервалов, включая крайние.
+    for (int k = 0; k <= 4; ++k) {
+        int i = (count - 1) * k / 4;
+        int x = 26 + i * 428 / (count - 1);
+        time_t stamp = hist24.end - (count - i) * hist24.step + hist24.step / 2;
+        char label[12];
+        strftime(label, sizeof(label), selected ? "%d.%m" : "%H:%M", localtime(&stamp));
+        for (int row = y + 39; row <= y + 80; row += 5)
+            tft.drawFastVLine(x, row, 2, C_LINE);
+        txt(label, constrain(x, 54, 426), y + 95, F_S, C_TEXT2, C_CARD, MC_DATUM);
     }
+}
 
-    // Текущее значение — крупно справа вверху
-    char cur[24] = "—", num[16];
-    if (liveVal) strlcpy(cur, liveVal, sizeof(cur));
-    else if (last != NO_VAL) {
-        fmtNum(num, sizeof(num), last / 10.0, st.minSpan >= 40 ? 0 : 1);
-        snprintf(cur, sizeof(cur), "%s%s", num, st.unit);
+void card(int y, bool pressure, const char* message) {
+    panel(12, y, 456, 111);
+    const uint16_t color = pressure ? C_ACCENT : C_OBS;
+    const int decimals = pressure ? 0 : 1;
+    txt(pressure ? "Давление" : "Температура", 26, y + 19, F_S, C_TEXT, C_CARD, ML_DATUM);
+    const int16_t* values = pressure ? hist24.p : hist24.t;
+    int count = available ? periods[selected].points : 0;
+    int low = INT16_MAX, high = INT16_MIN, last = -1;
+    for (int i = 0; i < count; ++i) {
+        if (values[i] == NO_VAL) continue;
+        low = min(low, int(values[i]));
+        high = max(high, int(values[i]));
+        last = i;
     }
-    txt(cur, cx + cw - 14, cy + 4, F_M, st.color, C_CARD, TR_DATUM, 0, false);
+    char a[16], b[16], text[64];
+    bool live = pressure ? baro.present && baro.ok : indoorFresh();
+    if (live) {
+        fmtNum(a, sizeof(a), pressure ? baro.hpa * 0.750062f : indoor.t, decimals);
+        snprintf(text, sizeof(text), "%s %s", a, pressure ? "мм" : "°C");
+    } else strlcpy(text, "—", sizeof(text));
     useFont(F_M);
-    const int curW = tft.textWidth(cur);
-
-    if (n < 2) {
-        txt(hist24.err[0] ? hist24.err : "данные копятся — график появится через пару минут",
-            (x0 + x1) / 2, (y0 + y1) / 2 - 10, F_S, C_DIM, C_CARD, TC_DATUM, 0, false);
+    int right = 455 - tft.textWidth(text) - 8;
+    txt(text, 455, y + 19, F_M, color, C_CARD, MR_DATUM);
+    if (last < 0) {
+        txt(message ? message : "Нет данных за период", CX, y + 66, F_S,
+            C_TEXT2, C_CARD, MC_DATUM);
         return;
     }
+    fmtNum(a, sizeof(a), low / 10.0, decimals);
+    fmtNum(b, sizeof(b), high / 10.0, decimals);
+    snprintf(text, sizeof(text), "мин %s · макс %s", a, b);
+    useFont(F_S);
+    if (tft.textWidth(text) > right - 160)
+        snprintf(text, sizeof(text), "%s … %s", a, b);
+    txt(text, (160 + right) / 2, y + 19, F_S, C_TEXT2, C_CARD, MC_DATUM);
 
-    int span = max(hi - lo, st.minSpan);
-    int mid = (hi + lo) / 2;
-    lo = mid - span / 2 - span / 8;
-    hi = mid + span / 2 + span / 8;
-    lo = (int)floorf(lo / (float)st.roundTo) * st.roundTo;
-    hi = (int)ceilf(hi / (float)st.roundTo) * st.roundTo;
-    auto Y = [&](int val) { return y1 - (int)((long)(val - lo) * (y1 - y0) / max(1, hi - lo)); };
-
-    // Сетка: три горизонтали пунктиром и подписи шкалы справа
-    for (int k = 0; k <= 2; k++) {
-        int gy = y0 + (y1 - y0) * k / 2;
-        for (int x = x0; x < x1; x += 6) tft.drawFastHLine(x, gy, 3, C_LINE);
-        int gv = hi - (hi - lo) * k / 2;
-        fmtNum(num, sizeof(num), gv / 10.0, st.roundTo >= 10 ? 0 : 1);
-        txt(num, cx + cw - 10, gy - 11, F_S, C_TEXT2, C_CARD, TR_DATUM, 0, false);
-    }
-
-    // Вертикали каждые 6 часов и подписи времени
-    const long spanSec = (long)hist24.step * HIST_POINTS;
-    const long start = (long)hist24.end - spanSec;
-    for (long t = (start / 3600 + 1) * 3600; t < (long)hist24.end; t += 3600) {
-        time_t tt = t;
-        struct tm* lt = localtime(&tt);
-        if (lt->tm_hour % 6) continue;
-        int gx = x0 + (int)((t - start) * (x1 - x0) / spanSec);
-        for (int y = y0; y < y1; y += 6) tft.drawFastVLine(gx, y, 3, C_LINE);
-        char hl[8];
-        snprintf(hl, sizeof(hl), "%02d:00", lt->tm_hour);
-        txt(hl, gx, y1 + 4, F_S, C_TEXT2, C_CARD, TC_DATUM, 0, false);
-    }
-
-    // Полупрозрачная заливка: от линии вниз, прозрачность растёт к низу. Рисуем полосами
-    // по 4 px, у каждой полосы свой цвет — это быстрее, чем по пикселю.
-    const int BAND = 4;
-    auto X = [&](int i) { return x0 + i * (x1 - x0) / (HIST_POINTS - 1); };
-    for (int i = 0; i < HIST_POINTS - 1; i++) {
-        if (v[i] == NO_VAL || v[i + 1] == NO_VAL) continue;
-        int xa = X(i), xb = X(i + 1);
-        for (int x = xa; x < xb || (i == HIST_POINTS - 2 && x == xb); x++) {
-            int yv = Y(v[i] + (v[i + 1] - v[i]) * (x - xa) / max(1, xb - xa));
-            for (int y = yv; y < y1; ) {
-                int band = (y - y0) / BAND;
-                int yEnd = min(y1, y0 + (band + 1) * BAND);
-                int a = 120 - (y - y0) * 100 / max(1, y1 - y0);   // 120 вверху -> 20 внизу (из 256)
-                tft.drawFastVLine(x, y, yEnd - y, lerp565(C_CARD, st.color, a));
-                y = yEnd;
-            }
+    axis(y, count);
+    int span = max(high - low, pressure ? 40 : 20);
+    auto X = [count](int i) { return 26 + i * 428 / (count - 1); };
+    auto Y = [&](int v) { return y + 59 - (2 * v - high - low) * 19 / span; };
+    const uint16_t fill = lerp565(C_CARD, color, 42);
+    for (int i = 0; i < count; ++i) {
+        if (values[i] == NO_VAL) continue;
+        int x = X(i), z = Y(values[i]);
+        if (i + 1 == count || values[i + 1] == NO_VAL) {
+            if (!i || values[i - 1] == NO_VAL || i == last)
+                tft.fillSmoothCircle(x, z, i == last ? 4 : 2, color, C_CARD);
+            continue;
         }
+        int next = X(i + 1), end = Y(values[i + 1]);
+        for (int col = x; col < next; ++col) {
+            int top = z + (end - z) * (col - x) / (next - x);
+            tft.drawFastVLine(col, top, y + 81 - top, fill);
+        }
+        tft.drawWideLine(x, z, next, end, 2.5, color, C_CARD);
     }
+}
+}
 
-    // Линия: мягкое свечение + яркая середина в 2 px
-    uint16_t glow = lerp565(C_CARD, st.color, 110);
-    for (int i = 0; i < HIST_POINTS - 1; i++) {
-        if (v[i] == NO_VAL || v[i + 1] == NO_VAL) continue;
-        int xa = X(i), xb = X(i + 1), ya = Y(v[i]), yb = Y(v[i + 1]);
-        tft.drawLine(xa, ya - 2, xb, yb - 2, glow);
-        tft.drawLine(xa, ya + 1, xb, yb + 1, glow);
-        tft.drawLine(xa, ya, xb, yb, st.color);
-        tft.drawLine(xa, ya - 1, xb, yb - 1, st.color);
-    }
-    // Последняя точка — кружок
-    for (int i = HIST_POINTS - 1; i >= 0; i--) {
-        if (v[i] == NO_VAL) continue;
-        tft.fillSmoothCircle(X(i), Y(v[i]), 4, st.color, C_CARD);
-        tft.fillSmoothCircle(X(i), Y(v[i]), 2, C_CARD, st.color);
-        break;
-    }
+void open() {
+    selected = 0;
+    available = false;
+}
 
-    // Мин и макс за сутки — под заголовком
-    int mn = INT16_MAX, mx = INT16_MIN;
-    for (int i = 0; i < HIST_POINTS; i++)
-        if (v[i] != NO_VAL) { mn = min(mn, (int)v[i]); mx = max(mx, (int)v[i]); }
-    char a[16], b[16], mm[48];
-    int dec = st.minSpan >= 40 ? 0 : 1;
-    fmtNum(a, sizeof(a), mn / 10.0, dec);
-    fmtNum(b, sizeof(b), mx / 10.0, dec);
-    snprintf(mm, sizeof(mm), "мин %s · макс %s", a, b);
-    txt(mm, cx + cw - 14 - curW - 14, cy + 9, F_S, C_DIM, C_CARD, TR_DATUM, 0, false);
+bool tap(int x, int y) {
+    int key = hit(x, y);
+    if (key == 3) return false;
+    if (key >= 0 && (selected != key || hist24.err[0])) {
+        if (key != selected) available = false;
+        selected = key;
+        drawGraph(true);
+    }
+    return true;
+}
+
+void render(bool full) {
+    if (!full && millis() - attempted < HISTORY_REFRESH_MS) return;
+    if (full) {
+        drawChrome();
+        drawTitle("Дома");
+        for (int i = 0; i < 3; ++i)
+            calButton(tabX + i * pitch, 7, 106, 38, periods[i].label,
+                      selected == i ? C_ACCENT : C_BTN, selected == i ? C_BG : C_TEXT, F_S);
+        card(52, false, "Загрузка…");
+        card(168, true, "Загрузка…");
+    }
+    footer("Загрузка…", C_TEXT2);
+    const Period& period = periods[selected];
+    bool ok = requestHistory(period.hours, period.points);
+    attempted = millis();
+    available = ok || available;
+    const char* message = ok ? nullptr : "Коснитесь вкладки для повтора";
+    card(52, false, message);
+    card(168, true, message);
+    footer(ok ? period.step : available ? "Данные устарели" : hist24.err, ok ? C_TEXT2 : C_BAD);
+}
 }
 
 void drawGraph(bool full) {
-    static unsigned long lastDraw = 0;
-    static uint32_t shownHash = 0;
-    bool due = hist24.ok && millis() - hist24.fetchedAt > HISTORY_REFRESH_MS;
-    if (!full && !due) return;
-    if (full || due) fetchHistory();
-    lastDraw = millis();
-    (void)lastDraw;
-
-    // Плановое обновление: если данные и текущие показания те же — экран не трогаем,
-    // если изменились — перерисовываются только карточки, без стирания всего экрана
-    uint32_t h = hashMix(hist24.end, hist24.ok);
-    for (int i = 0; i < HIST_POINTS; i++) h = hashMix(hashMix(h, (uint16_t)hist24.t[i]), (uint16_t)hist24.p[i]);
-    h = hashMix(h, indoorFresh() ? (int32_t)lroundf(indoor.t * 10) : -9999);
-    h = hashMix(h, baro.present && baro.ok ? (int32_t)lroundf(baro.hpa * 0.750062f) : -9999);
-    if (!full && h == shownHash) return;
-    shownHash = h;
-
-    if (full) {
-        drawChrome();
-        drawScreenHeader("За сутки", "каждые 10 минут");
-    }
-
-    char live[24], num[16];
-    const ChartStyle temp = {"Температура", "дома", "°", C_OBS, 20, 10};
-    const ChartStyle pres = {"Давление", "мм рт. ст.", "", C_ACCENT, 40, 10};
-    // Текущие значения — прямо с датчиков, если они живы
-    const char* tLive = nullptr;
-    if (indoorFresh()) {
-        fmtNum(num, sizeof(num), indoor.t, 1);
-        snprintf(live, sizeof(live), "%s°", num);
-        tLive = live;
-    }
-    drawChartCard(12, 46, W - 24, 128, temp, hist24.t, tLive);
-
-    char liveP[24];
-    const char* pLive = nullptr;
-    if (baro.present && baro.ok) {
-        fmtNum(num, sizeof(num), baro.hpa * 0.750062f, 0);
-        snprintf(liveP, sizeof(liveP), "%s", num);
-        pLive = liveP;
-    }
-    drawChartCard(12, 178, W - 24, 128, pres, hist24.p, pLive);
-    drawBottomBar();
+    HomeGraph::render(full);
 }
-

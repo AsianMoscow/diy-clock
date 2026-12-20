@@ -1032,7 +1032,6 @@ Screen homeScreen();
 void drawNewYear(bool full);
 void postSensors();
 bool fetchHistory();
-void drawChartCard(int cx, int cy, int cw, int ch, const ChartStyle& st, const int16_t* v, const char* liveVal);
 void drawGraph(bool full);
 int ssRy(int rx);
 float planetLon(int i, float days);
