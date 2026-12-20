@@ -5813,7 +5813,7 @@ void drawCurrent(bool full);
 //  Окна поверх главного экрана: баланс (касание карточки баланса) и прогноз погоды
 //  (касание карточки «На улице»). Любое касание закрывает окно.
 // =====================================================================
-enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_WEATHER, POP_WEEK };
+enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_PAY, POP_WEATHER, POP_WEEK };
 PopKind pop = POP_NONE;
 
 struct ForecastHour { char h[6]; int16_t t, p; WeatherIcon i; };
@@ -5914,9 +5914,12 @@ void balanceTile(int x, const char* label, const char* value, DetailIcon icon, u
     txt(value, x + 54, f == F_S ? 89 : 80, f, color, C_CARD);
 }
 
+constexpr int PAY_BTN_X = 338, PAY_BTN_Y = 6, PAY_BTN_W = 130, PAY_BTN_H = 38;
+
 void drawBalancePopup() {
     tft.fillScreen(C_BG);
     drawTitle("Баланс");
+    calButton(PAY_BTN_X, PAY_BTN_Y, PAY_BTN_W, PAY_BTN_H, "Пополнить", C_BTN, C_ACCENT, F_S);
     const Section& source = M.balanceS;
     if (!source.has) {
         panel(12, 62, 456, 196);
@@ -6152,9 +6155,65 @@ void drawWeek(bool loading) {
     txt("Погода · Донецкая область", CX, 288, F_S, C_TEXT2, C_BG, TC_DATUM);
 }
 
+void drawPayPopup() {
+    tft.fillScreen(C_BG);
+    drawTitle("Пополнение");
+
+    constexpr int QX = 16, QY = 46, QBOX = 220;
+    const char* text = BILL_PAY_URL;
+    uint8_t ver = qrVersionFor(strlen(text));
+    if (!ver) {
+        panel(QX, QY, QBOX, QBOX);
+        txt("Ссылка слишком длинная", QX + QBOX / 2, QY + QBOX / 2, F_S, C_WARN, C_CARD, TC_DATUM);
+    } else {
+        QRCode qr;
+        static uint8_t buf[420];
+        qrcode_initText(&qr, buf, ver, ECC_MEDIUM, text);
+        const int quiet = 2;
+        int scale = QBOX / (qr.size + 2 * quiet);
+        int side = scale * (qr.size + 2 * quiet);
+        int ox = QX + (QBOX - side) / 2, oy = QY + (QBOX - side) / 2;
+        tft.fillRoundRect(QX, QY, QBOX, QBOX, 10, 0xFFFF);
+        for (int y = 0; y < qr.size; y++)
+            for (int x = 0; x < qr.size; x++)
+                if (qrcode_getModule(&qr, x, y))
+                    tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, 0x0000);
+    }
+
+    constexpr int RX = 252, RW = 212;
+    txt("Наведите камеру", RX, 48, F_S, C_TEXT2);
+    txt("телефона на код", RX, 68, F_S, C_TEXT2);
+    panel(RX, 102, RW, 112);
+    txt("Не хватает на 30 дней", RX + RW / 2, 114, F_S, C_TEXT2, C_CARD, TC_DATUM);
+    char val[32];
+    const bool has = M.balanceS.has;
+    const bool stale = has && (!M.balanceS.ok || isStale(M.balanceS, STALE_BALANCE_SEC));
+    if (!has) {
+        strlcpy(val, "—", sizeof(val));
+    } else {
+        float need = DAILY_CHARGE_RUB * 30 - M.balance;
+        if (need < 0.5f) need = 0;
+        char num[24];
+        fmtNum(num, sizeof(num), ceilf(need), 0);
+        snprintf(val, sizeof(val), "%s ₽", num);
+    }
+    useFont(F_T);
+    FontId vf = (has && tft.textWidth(val) > RW - 20) ? F_M : F_T;
+    txt(val, RX + RW / 2, vf == F_T ? 142 : 150, vf,
+        stale ? C_DIM : has ? C_TEXT : C_DIM, C_CARD, TC_DATUM);
+    const char* note = !has ? "Баланс неизвестен" : stale ? "По последнему известному" :
+                       (DAILY_CHARGE_RUB * 30 - M.balance > 0.5f ? "До оплаты 30 дней" : "Хватит на 30 дней");
+    txt(note, RX + RW / 2, 188, F_S, stale ? C_DIM : C_TEXT2, C_CARD, TC_DATUM);
+    txt("Вход в кабинет —", RX, 228, F_S, C_TEXT2);
+    txt("на смартфоне", RX, 248, F_S, C_TEXT2);
+
+    calButton(RX, 274, RW, 38, "Закрыть", C_ACCENT, C_BG, F_S);
+}
+
 void drawPopup() {
     if (pop == POP_WEEK) return drawWeek(false);
     if (pop == POP_BALANCE) drawBalancePopup();
+    else if (pop == POP_PAY) drawPayPopup();
     else if (pop == POP_WEATHER) drawWeatherPopup();
 }
 
@@ -6905,6 +6964,14 @@ void mainTap(int tx, int ty) {
     if (pop == POP_WEEK) {
         pop = POP_NONE;
         return drawCurrent(true);
+    }
+    if (pop == POP_BALANCE) {
+        if (tx >= PAY_BTN_X && tx < PAY_BTN_X + PAY_BTN_W &&
+            ty >= PAY_BTN_Y && ty < PAY_BTN_Y + PAY_BTN_H) {
+            openPopup(POP_PAY);
+            return;
+        }
+        return closePopup();
     }
     if (pop) return closePopup();
     if (calOpen) return calendarTouch(tx, ty);

@@ -63,6 +63,8 @@ constexpr float DAILY_CHARGE_RUB = 29.35f;       // списание кажды�
 constexpr uint16_t WEEK_PORT = 8098;             // отдельная служба недельных сводок
 constexpr int BALANCE_WARN_DAYS = 7;             // жёлтый, если хватит на столько дней или меньше
 constexpr int BALANCE_BAD_DAYS  = 3;             // красный
+// Страница входа в кабинет провайдера для QR-кода «Пополнить» на часах.
+constexpr char BILL_PAY_URL[] = "https://bill.annex.pro/login/?next=/";
 
 // --- Оформление ---
 // 1 — карточки с заливкой (как в Windows 11), 0 — только контур на чёрном фоне.
