@@ -14,6 +14,7 @@ _Нет._
 | ID | Задача |
 | --- | --- |
 | T-013 | [Отдельное приложение DeepStateMap.live](tasks/T-013-deepstatemap.md) |
+| T-016 | [Разделение main.cpp на модули](tasks/T-016-modules.md) |
 
 ## На паузе
 
