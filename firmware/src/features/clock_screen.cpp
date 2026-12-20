@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/clock_actions.h"
 
 void drawTime(struct tm* t, bool full) {
     static int8_t digits[6];
@@ -201,9 +202,36 @@ void drawDateLine(struct tm* t) {
 
 void drawNetButton() {
     uint16_t c = netColor(linkOk ? netSum.level : NL_UNKNOWN);
-    if (drawnAlready(NET_BTN_X, NET_BTN_Y, c)) return;      // цвет тот же — шарик не трогаем
-    drawGlobe(NET_BTN_X + NET_BTN_W / 2, NET_BTN_Y + NET_BTN_H / 2, 12,
-              netColor(linkOk ? netSum.level : NL_UNKNOWN), C_CARD);
+    int x = tmr.running ? ClockActions::globeX : NET_BTN_X;
+    int w = tmr.running ? ClockActions::globeW : NET_BTN_W;
+    if (drawnAlready(x, NET_BTN_Y, c)) return;
+    drawGlobe(x + w / 2, NET_BTN_Y + NET_BTN_H / 2, 12, c, C_CARD);
+}
+
+static void drawCountdown() {
+    using namespace ClockActions;
+    long left = tmrLeft();
+    int minutes = (left + 59) / 60;
+    int angle = tmr.setSec ? 360L * left / tmr.setSec : 0;
+    uint16_t color = left <= 60 ? C_BAD : C_ACCENT;
+    constexpr int x = timerX + 15, y = 28;
+    if (!drawnAlready(x, y, angle * 2 + (left <= 60))) {
+        tft.drawWideLine(x - 3, y - 12, x + 3, y - 12, 2.5, C_TEXT, C_CARD);
+        tft.drawWideLine(x, y - 12, x, y - 9, 2, C_TEXT, C_CARD);
+        tft.drawWideLine(x + 6, y - 6, x + 8, y - 8, 2.5, C_TEXT, C_CARD);
+        tft.fillSmoothCircle(x, y, 10, C_TEXT, C_CARD);
+        tft.fillSmoothCircle(x, y, 8, C_CARD, C_TEXT);
+        if (angle == 360) tft.fillSmoothCircle(x, y, 6, color, C_CARD);
+        else if (angle) tft.drawArc(x, y, 6, 0, 180, (180 + angle) % 360, color, C_CARD);
+        float rad = angle * DEG_TO_RAD;
+        tft.drawWideLine(x, y, x + 6 * sinf(rad), y - 6 * cosf(rad), 2, C_TEXT, C_CARD);
+        tft.fillSmoothCircle(x, y, 2, C_TEXT, C_CARD);
+    }
+    if (!drawnAlready(timerX + 30, y, minutes)) {
+        char text[8];
+        snprintf(text, sizeof(text), "%02d:%02d", minutes / 60, minutes % 60);
+        txt(text, timerX + 54, 26, F_S, color, C_CARD, MC_DATUM);
+    }
 }
 
 void drawClock(struct tm* t, bool full) {
@@ -223,7 +251,10 @@ void drawClock(struct tm* t, bool full) {
         drawChrome();
         panel(6, 8, 44, 36);
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_ACCENT, C_CARD);
-        panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
+        if (tmr.running) {
+            panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
+            panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
+        } else panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
         tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
         drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
@@ -239,6 +270,7 @@ void drawClock(struct tm* t, bool full) {
     }
 
     drawTime(t, full);
+    if (tmr.running) drawCountdown();
 
     static uint32_t baroVer = 0;
     static Forecast lastFc = FC_NOBARO;

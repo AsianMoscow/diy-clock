@@ -616,8 +616,8 @@ struct WeekDay {
 };
 
 struct TimerState {
-    long setSec = 5 * 60;          // заданное время
-    long remain = 5 * 60;          // осталось (на паузе)
+    long setSec = 0;               // заданное время
+    long remain = 0;               // осталось (на паузе)
     bool running = false, done = false;
     unsigned long endMs = 0;
     long shown = -1;               // что сейчас нарисовано
@@ -625,9 +625,9 @@ struct TimerState {
 
 constexpr long TMR_MAX = 24L * 3600;
 
-constexpr int TMR_DIG_Y = 100;
+constexpr int TMR_DIG_Y = 106;
 
-constexpr int TMR_PLUS_Y = 52, TMR_MINUS_Y = 160, TMR_PM_W = 94, TMR_PM_H = 38;
+constexpr int TMR_PLUS_Y = 66, TMR_MINUS_Y = 160, TMR_PM_W = 108, TMR_PM_H = 34;
 
 constexpr int TMR_BTN_Y = 220, TMR_BTN_H = 46;
 

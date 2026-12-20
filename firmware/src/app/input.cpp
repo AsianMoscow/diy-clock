@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/clock_actions.h"
 
 MainTouch mt;
 
@@ -49,7 +50,10 @@ void mainTap(int tx, int ty) {
         drawCurrent(true);
     } else if (current == S_CLOCK && tx < 56 && ty < 56) {
         openQuotes();
-    } else if (current == S_CLOCK && tx >= W - 56 && ty < 56) {
+    } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::timer) {
+        current = S_TIMER;
+        drawCurrent(true);
+    } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::network) {
         openNet();
     } else if (current == S_CLOCK && tx >= W - 56 && ty >= MENU_TAP_Y) {
         openSettings();
@@ -110,7 +114,8 @@ int touchKey(int x, int y) {
     if (current == S_TIMER) return timerIndex(x, y);
     if (current == S_CLOCK) {
         if (y < 56 && x < 56) return 0;
-        if (y < 56 && x >= W - 56) return 1;
+        int action = ClockActions::hit(x, y, tmr.running);
+        if (action >= 0) return action;
         if (y >= MENU_TAP_Y && x >= W - 56) return 2;
         if (y < CARD_Y) return 3;
         for (int i = 0; i < 3; i++)
