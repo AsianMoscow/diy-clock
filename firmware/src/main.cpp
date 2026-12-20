@@ -424,7 +424,7 @@ struct Theme {
 
 const Theme THEMES[] = {
     // name            light  bg               card             line             text             text2            dim              cloud            accent           good             bad              warn             holiday          obs              btn              seg (цифры часов)
-    {"Графит",         false, HEX565(0x10151E), HEX565(0x202B39), HEX565(0x364459), HEX565(0xF1F6FF), HEX565(0xB6C7DB), HEX565(0x899CB3), HEX565(0xD4E1F7), HEX565(0x62DAD4), HEX565(0x83E6AE), HEX565(0xFF9296), HEX565(0xFFD077), HEX565(0xFF9296), HEX565(0xFFB285), HEX565(0x314256), HEX565(SEG_COLOR)},
+    {"Графит",         true , HEX565(0xEDF2F7), HEX565(0xFFFFFF), HEX565(0xB6CADA), HEX565(0x182536), HEX565(0x52647A), HEX565(0x62758A), HEX565(0x57748C), HEX565(0x007F83), HEX565(0x087D55), HEX565(0xC43D49), HEX565(0xB56800), HEX565(0xC43D49), HEX565(0xA74819), HEX565(0xDCE8F1), HEX565(SEG_COLOR)},
     {"Светлая",        true,  HEX565(0xF3F3F3), HEX565(0xFFFFFF), HEX565(0xD5D5D5), HEX565(0x1A1A1A), HEX565(0x5F5F5F), HEX565(0xA0A0A0), HEX565(0x8A8A8A), HEX565(0x005FB8), HEX565(0x0F7B0F), HEX565(0xC42B1C), HEX565(0x9D5D00), HEX565(0xD13438), HEX565(0xCA5010), HEX565(0xE2E2E2), HEX565(0x005FB8)},
     {"Dracula",        false, HEX565(0x282A36), HEX565(0x343746), HEX565(0x44475A), HEX565(0xF8F8F2), HEX565(0xC0C3D4), HEX565(0x6272A4), HEX565(0xBFBFD0), HEX565(0xBD93F9), HEX565(0x50FA7B), HEX565(0xFF5555), HEX565(0xF1FA8C), HEX565(0xFF5555), HEX565(0xFFB86C), HEX565(0x44475A), HEX565(0xBD93F9)},
     {"Nord",           false, HEX565(0x2E3440), HEX565(0x3B4252), HEX565(0x434C5E), HEX565(0xECEFF4), HEX565(0xA5AEBF), HEX565(0x616E88), HEX565(0xD8DEE9), HEX565(0x88C0D0), HEX565(0xA3BE8C), HEX565(0xBF616A), HEX565(0xEBCB8B), HEX565(0xBF616A), HEX565(0xD08770), HEX565(0x4C566A), HEX565(0x88C0D0)},
@@ -1230,7 +1230,7 @@ void drawMenuItemIcon(uint8_t icon, int cx, int cy, uint16_t bg) {
 }
 
 // Порядок совпадает с detail() в tools/make_art.py.
-enum DetailIcon : uint8_t { DI_PEOPLE, DI_TANK, DI_APV, DI_GUN, DI_UAV, DI_DATE, DI_HIDDEN };
+enum DetailIcon : uint8_t { DI_PEOPLE, DI_TANK, DI_APV, DI_GUN, DI_UAV, DI_DATE, DI_HIDDEN, DI_WALLET, DI_PAID };
 void drawDetail(DetailIcon icon, int cx, int cy, uint16_t accent, uint16_t bg) {
     uint16_t palette[16];
     for (int i = 0; i < 8; ++i) {
@@ -5822,8 +5822,6 @@ void drawCurrent(bool full);
 enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_WEATHER };
 PopKind pop = POP_NONE;
 
-constexpr int PP_X = 10, PP_Y = 6, PP_W = W - 20, PP_H = H - 12;
-
 struct ForecastHour { char h[6]; int16_t t, p; WeatherIcon i; };
 struct ForecastData {
     bool ok = false;
@@ -5907,73 +5905,85 @@ void fmtTemp(char* out, size_t n, int16_t t) {
     else snprintf(out, n, "%s%d°", t > 0 ? "+" : (t < 0 ? "−" : ""), abs(t));
 }
 
-void drawPopupFrame() {
-    tft.fillScreen(C_BG);
-    panel(PP_X, PP_Y, PP_W, PP_H);
-    txt("← Назад", CX, PP_Y + PP_H - 26, F_S, C_ACCENT, C_CARD, TC_DATUM);
-}
-
-// Значок рубля в цветном кружке — как на карточке, только крупнее
-void rubleBadge(int cx, int cy, int r, uint16_t c, uint16_t bg) {
-    tft.fillSmoothCircle(cx, cy, r, c, bg);
-    FontId f = r >= 16 ? F_M : F_S;
-    useFont(f);
-    txt("₽", cx, cy - tft.fontHeight() / 2 + 1, f, C_BG, c, TC_DATUM, 0, false);
-}
-
-
 uint16_t balanceLevelColor(int days) {
     return days <= BALANCE_BAD_DAYS ? C_BAD : (days <= BALANCE_WARN_DAYS ? C_WARN : C_GOOD);
 }
 
+void balanceTile(int x, const char* label, const char* value, DetailIcon icon, uint16_t color) {
+    panel(x, 50, 224, 76);
+    drawDetail(icon, x + 28, 88, color == C_TEXT ? C_ACCENT : color, C_CARD);
+    txt(label, x + 54, 57, F_S, C_TEXT2, C_CARD);
+    useFont(F_T);
+    FontId f = tft.textWidth(value) <= 160 ? F_T : F_M;
+    useFont(f);
+    if (tft.textWidth(value) > 160) f = F_S;
+    txt(value, x + 54, f == F_S ? 89 : 80, f, color, C_CARD);
+}
+
 void drawBalancePopup() {
-    drawPopupFrame();
-    const int x = PP_X + 24;
-    const bool stale = isStale(M.balanceS, STALE_BALANCE_SEC);
-    const int days = balanceDays();
-    const uint16_t lvl = !M.balanceS.has || stale ? C_DIM : balanceLevelColor(days);
-    rubleBadge(x + 18, PP_Y + 36, 18, lvl, C_CARD);
-    txt("Баланс", x + 48, PP_Y + 16, F_T, C_TEXT, C_CARD);
-
-    char b[80], num[24];
-    if (!M.balanceS.has) {
-        txt("Данных пока нет", x, PP_Y + 80, F_M, C_DIM, C_CARD);
-    } else {
-        fmtNum(num, sizeof(num), M.balance, 2);
-        snprintf(b, sizeof(b), "%s ₽", num);
-        txt(b, x, PP_Y + 70, F_T, stale ? C_DIM : (lvl == C_GOOD ? C_TEXT : lvl), C_CARD);
-
-        int y = PP_Y + 122;
-        if (days == 0) {
-            txt("Пора пополнить!", x, y, F_M, C_BAD, C_CARD);
-        } else {
-            snprintf(b, sizeof(b), "Хватит на %d %s", days, plural(days, "день", "дня", "дней"));
-            txt(b, x, y, F_M, lvl == C_GOOD ? C_TEXT : lvl, C_CARD);
-            time_t now = time(nullptr);
-            struct tm last = *localtime(&now);
-            last.tm_mday += days;
-            last.tm_hour = 12;
-            mktime(&last);
-            snprintf(b, sizeof(b), "оплачено по %d %s, %s", last.tm_mday, monthsGen[last.tm_mon], dayNames[last.tm_wday]);
-            txt(b, x, y + 36, F_S, C_TEXT2, C_CARD);
-        }
-        fmtNum(num, sizeof(num), DAILY_CHARGE_RUB, 2);
-        char mon[24];
-        fmtNum(mon, sizeof(mon), DAILY_CHARGE_RUB * 30, 0);
-        snprintf(b, sizeof(b), "списание %s ₽ в сутки · ≈ %s ₽ в месяц", num, mon);
-        txt(b, x, y + 64, F_S, C_TEXT2, C_CARD);
-        float need = DAILY_CHARGE_RUB * 30 - M.balance;        // чтобы хватило на 30 дней вперёд
-        if (need > 0.5f) {
-            fmtNum(num, sizeof(num), ceilf(need), 0);
-            snprintf(b, sizeof(b), "на месяц вперёд не хватает %s ₽", num);
-            txt(b, x, y + 88, F_S, days <= BALANCE_WARN_DAYS ? C_WARN : C_TEXT2, C_CARD);
-        }
+    tft.fillScreen(C_BG);
+    drawTitle("Баланс");
+    const Section& source = M.balanceS;
+    if (!source.has) {
+        panel(12, 62, 456, 196);
+        drawDetail(DI_WALLET, CX, 113, C_DIM, C_CARD);
+        txt("Данных пока нет", CX, 146, F_M, C_TEXT, C_CARD, TC_DATUM);
+        txt("Коснитесь, чтобы закрыть", CX, 286, F_S, C_TEXT2, C_BG, TC_DATUM);
+        return;
     }
+    const bool stale = !source.ok || isStale(source, STALE_BALANCE_SEC);
+    const int days = balanceDays();
+    const uint16_t lvl = stale ? C_DIM : balanceLevelColor(days);
+    const char* status = !source.ok ? "Кабинет недоступен" : stale ? "Данные устарели" :
+                         days == 0 ? "Пора пополнить" : days <= BALANCE_WARN_DAYS ? "Мало средств" : "Есть запас";
+    useFont(F_S);
+    int sx = 456 - tft.textWidth(status);
+    tft.fillSmoothCircle(sx - 13, 25, 5, stale ? C_WARN : lvl, C_BG);
+    txt(status, sx, 14, F_S, stale ? C_WARN : lvl, C_BG);
+    char b[96], num[24];
+    fmtNum(num, sizeof(num), M.balance, 2);
+    snprintf(b, sizeof(b), "%s ₽", num);
+    balanceTile(12, "На счёте", b, DI_WALLET, stale ? C_DIM : C_TEXT);
+    snprintf(b, sizeof(b), "%d %s", days, plural(days, "день", "дня", "дней"));
+    balanceTile(244, "Хватит на", b, DI_PAID, lvl);
+
+    if (days && timeValid() && !stale) {
+        time_t now = time(nullptr);
+        struct tm last = *localtime(&now);
+        last.tm_mday += days;
+        last.tm_hour = 12;
+        mktime(&last);
+        snprintf(b, sizeof(b), "Оплачено по %d %s, %s", last.tm_mday, monthsGen[last.tm_mon], dayNames[last.tm_wday]);
+    } else {
+        strlcpy(b, "Запас на 30 дней", sizeof(b));
+    }
+    txt(b, 18, 132, F_S, C_TEXT2, C_BG);
+    int covered = days < 30 ? days : 30;
+    snprintf(b, sizeof(b), "%d / 30", covered);
+    txt(b, 462, 132, F_S, lvl, C_BG, TR_DATUM);
+    tft.fillRoundRect(18, 160, 444, 8, 4, C_LINE);
+    if (covered) tft.fillRoundRect(18, 160, 444 * covered / 30, 8, 4, lvl);
+
+    const float month = DAILY_CHARGE_RUB * 30;
+    for (int i = 0; i < 2; ++i) {
+        int x = 12 + i * 232;
+        panel(x, 180, 224, 65);
+        txt(i ? "За 30 дней" : "Расход в сутки", x + 112, 184, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        fmtNum(num, sizeof(num), i ? month : DAILY_CHARGE_RUB, 2);
+        snprintf(b, sizeof(b), "%s ₽", num);
+        txt(b, x + 112, 207, F_M, C_TEXT, C_CARD, TC_DATUM);
+    }
+    float need = month - M.balance;
+    if (stale) strlcpy(b, "Показан последний известный баланс", sizeof(b));
+    else if (need > 0.5f) {
+        fmtNum(num, sizeof(num), ceilf(need), 0);
+        snprintf(b, sizeof(b), "На 30 дней не хватает %s ₽", num);
+    } else strlcpy(b, days >= 30 ? "Средств хватит на 30 дней" : "Запас почти на 30 дней", sizeof(b));
+    txt(b, CX, 254, F_S, stale ? C_DIM : days <= BALANCE_WARN_DAYS ? lvl : C_TEXT, C_BG, TC_DATUM);
     char age[32];
-    fmtAge(ageNow(M.balanceS), age, sizeof(age));
-    if (!M.balanceS.ok && M.balanceS.has) snprintf(b, sizeof(b), "личный кабинет не отвечает, данные %s", age);
-    else snprintf(b, sizeof(b), "обновлено %s", age);
-    txt(b, x, PP_Y + PP_H - 58, F_S, (stale || !M.balanceS.ok) ? C_WARN : C_DIM, C_CARD);
+    fmtAge(ageNow(source), age, sizeof(age));
+    snprintf(b, sizeof(b), "Обновлено %s", age);
+    txt(b, CX, 285, F_S, C_TEXT2, C_BG, TC_DATUM);
 }
 
 // Значение справа от пиктограммы, подпись на всю ширину плитки.

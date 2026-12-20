@@ -69,7 +69,7 @@ constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 #define CARDS_FILLED 1
 
 // --- Цифры часов ---
-#define SEG_COLOR   0xF1F6FF   // цвет цифр HH:MM в тёмной теме (RGB)
+#define SEG_COLOR   0x182536   // цвет цифр HH:MM в теме «Графит» (RGB)
 #define CLOCK_ANIM  1          // 1 — плавное появление, 0 — мгновенно
 
 // --- Калибровка тача: замените строкой из env:touch_cal ---
