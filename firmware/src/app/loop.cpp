@@ -39,6 +39,7 @@ void appSetup() {
     lastFetchAttempt = millis();
     nextFetchDelay = linkOk ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
     dataVersion++;
+    if (!fetchHistory()) Serial.printf("History: %s\n", hist24.err);
 
     logoStage(3, linkOk ? "Готово" : linkErr);
     if (timeValid()) {
