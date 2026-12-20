@@ -3,7 +3,7 @@
 # Copyright (C) 2026 AsianMoscow
 #   .\deploy.ps1             — git push в текущую ветку
 #   .\deploy.ps1 -Firmware   — то же + прошивка часов по воздуху
-# Сервер на VPS обновляется вручную (см. VPS.md); push в dev запускает OTA-сборку.
+# Сервер на VPS обновляется вручную (см. ai-agents/VPS.md); push в dev запускает OTA-сборку.
 param(
     [switch]$Firmware
 )

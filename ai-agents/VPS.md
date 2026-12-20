@@ -1,5 +1,55 @@
 # Сервер часов на VPS
 
+## Правила эксплуатации для агентов
+
+- **VPS (production):** `195.181.210.161` (hostname `fix-vpn`), проект в `/opt/projects/diy-clock`.
+  Сервер работает из ветки `dev` под пользователем `opencode`.
+- **Служба:** `diy-clock-server` (исходник `deploy/diy-clock-server.service`, установленная копия
+  `/etc/systemd/system/diy-clock-server.service`), слушает `0.0.0.0:8080` напрямую.
+- **Часы** ходят на `http://195.181.210.161:8080` (прошивка умеет только HTTP, без TLS);
+  порт `8080/tcp` открыт в ufw. Caddy для часов не используется.
+- **Caddy** обслуживает только HTTPS для браузера и `/api/v1/status`:
+  `https://clock.195-181-210-161.sslip.io` (`:443`) → `127.0.0.1:8080`. Блок — `deploy/Caddyfile`,
+  установленная копия — `/etc/caddy/Caddyfile`. Порт 8080 Caddy не занимает.
+- Домен берётся из wildcard-DNS `sslip.io`: `clock.195-181-210-161.sslip.io` → `195.181.210.161`.
+  Свой домен можно подключить, добавив A-запись на VPS и поправив блок Caddy.
+- Порт 18080 больше не используется; если появится, наружу его не открывать.
+- **Не ломай чужое на VPS:** сайты Caddy `cz1.big-black.store`, `5ka.big-black.store`,
+  службу `5ka`, docker-стек `portal-dev`, контейнер `amnezia-awg2`. Caddyfile не перезаписывай
+  целиком — добавляй/меняй только свой блок.
+- **Роутерные функции на VPS отключены:** в `server.conf` нет `@awg3pl` в `NET_CHECKS`,
+  нет `REBOOT_TOKEN`, нет `OOKLA_*` (бинарника speedtest на VPS нет). NTP на VPS не поднимаем:
+  часы берут время из `pool.ntp.org` (запасной вариант в прошивке).
+- **Секреты** (`BILL_LOGIN`, `BILL_PASSWORD`) живут только в `/opt/projects/diy-clock/server/server.conf`
+  на VPS (`chmod 600`), в git и в сообщения не попадают.
+- **OTA-конвейер (T-007):** push в `dev` → GitHub webhook `https://clock.195-181-210-161.sslip.io/hooks/dev`
+  → служба `diy-clock-hook` (`deploy/hook_server.py`, `127.0.0.1:8099`, секрет
+  `/etc/diy-clock/webhook.secret`) → `deploy/build-firmware.sh` (`git pull`, `pio run -e usb`,
+  результат в `/var/lib/diy-clock/firmware/`: `firmware.bin`, `espota.py`, `version`, `sha`) →
+  RPi `voice-assistant` таймером `diy-clock-ota.timer` раз в минуту забирает сборку по токену
+  `/etc/diy-clock/ota.token` и шьёт `ESP8266-Clock-Display.lan:8266` через `espota.py`
+  (`deploy/ota-update.sh`, состояние в `/var/lib/diy-clock-ota/sha`). Пароль OTA не задан.
+  Секреты и токены не коммитить и не выводить в чат/логи.
+- **Root-команды на VPS в этом окружении** выполняются через постоянное SSH-соединение:
+  `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps` (ключ смонтирован, известный хост закреплён).
+  Не отключай проверку ключа хоста и не создавай новых ключей без нужды.
+- После изменения сервера или unit-файла: `systemctl restart diy-clock-server`.
+  После изменения `deploy/Caddyfile`: синхронизируй блок в `/etc/caddy/Caddyfile`,
+  `caddy validate --config /etc/caddy/Caddyfile`, `systemctl reload caddy`.
+- **Проверка после деплоя:**
+
+```sh
+systemctl status diy-clock-server --no-pager
+journalctl -u diy-clock-server -n 50 --no-pager
+curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status
+curl -fsS http://195.181.210.161:8080/api/v1/status
+```
+
+- Часы после переезда нужно перешить: `SERVER_HOST "195.181.210.161"` (или
+  `"clock.195-181-210-161.sslip.io"`) в `firmware/include/secrets.h`, затем
+  `cd firmware && pio run -e ota -t upload` с компьютера владельца в домашней сети.
+  Признак успеха — IP часов в `clients` в `/api/v1/status`.
+
 Шпаргалка по переносу и эксплуатации сервера часов на VPS. Полная документация — в
 [README.md](README.md).
 
@@ -339,6 +389,6 @@ systemctl restart diy-clock-server
 ```
 
 Полный откат на роутер: поднять сервер вручную по разделу «Сервер на роутере с нуля» в
-[README.md](README.md), вернуть `SERVER_HOST` в `secrets.h` на `192.168.10.10` и перепрошить часы.
+[SERVER.md](SERVER.md#сервер-на-роутере-с-нуля), вернуть `SERVER_HOST` в `secrets.h` на `192.168.10.10` и перепрошить часы.
 Блок Caddy при этом можно оставить или убрать из `/etc/caddy/Caddyfile` (с `caddy validate` и
 `systemctl reload caddy`).

@@ -1,0 +1,107 @@
+# Сервер и API
+
+- Сервер в фоне собирает данные (баланс биллинга, погода Open-Meteo, курсы ЦБ, товары, крипта,
+  потери) и отдаёт их часам из кэша: `GET /api/v1/clock`. Полный список эндпоинтов — в шапке
+  `server/server.py`.
+- Часы раз в минуту шлют показания датчиков на сервер (`POST /api/v1/sensors`), сервер хранит
+  историю для графиков в `history.json`.
+
+Локальный запуск сервера:
+
+```sh
+cd server
+./install.sh      # создаёт venv и server.conf из шаблона
+./run.sh          # читает server.conf и слушает HOST:PORT
+```
+
+## Сервер на роутере с нуля
+
+> **Сейчас production — VPS `195.181.210.161`.** Установка, обновление и проверка на VPS описаны
+> в [VPS.md](VPS.md). Раздел ниже оставлен на случай возврата на роутер или если роутер снова
+> понадобится как запасной сервер.
+
+Делается один раз (OpenWrt 24.x, роутер 192.168.10.10).
+
+1. **Пакеты:**
+
+   ```sh
+   opkg update
+   opkg install python3-light python3-venv python3-pip git git-http ca-bundle curl
+   git config --global core.pager cat
+   git config --global credential.helper store
+   ```
+
+2. **Токен для чтения репозитория.** GitHub → Settings → Developer settings → Fine-grained tokens →
+   Generate: Repository access — только `diy-clock`, Permissions → Contents — **Read-only**.
+
+3. **Только папка `server` из репозитория** (на запрос пароля — вставить токен; он запомнится):
+
+   ```sh
+   cd /root
+   git clone --filter=blob:none --sparse -b dev https://AsianMoscow@github.com/AsianMoscow/diy-clock.git
+   cd diy-clock
+   git sparse-checkout set server
+   ```
+
+4. **Настройки и окружение:**
+
+   ```sh
+   cd /root/diy-clock/server
+   cp server.conf.example server.conf && chmod 600 server.conf
+   vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.10, PORT=8080
+   ./install.sh            # venv + aiohttp
+   ./run.sh                # проверка вручную, выход — Ctrl+C
+   ```
+
+   `server.conf` и `history.json` живут только на роутере и в git не попадают.
+
+5. **Автозапуск** — System → Startup → Local Startup, строка перед `exit 0`:
+
+   ```sh
+   /root/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
+   ```
+
+6. **Обновление вручную** (автообновление `update.sh` удалено из репозитория):
+
+   ```sh
+   cd /root/diy-clock && git pull --ff-only
+   # затем перезапустить server/run.sh (см. шаг 5)
+   ```
+
+7. **Вход с компьютера без пароля** (нужен для `deploy.ps1`), в PowerShell:
+
+   ```powershell
+   ssh-keygen -t ed25519
+   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@192.168.10.10 "cat >> /etc/dropbear/authorized_keys"
+   ```
+
+8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:
+   добавить `/root/diy-clock/`.
+
+9. **NTP-сервер на роутере для часов** (часы берут время с роутера, даже без интернета):
+
+   ```sh
+   uci set system.ntp.enable_server='1' && uci commit system && /etc/init.d/sysntpd restart
+   ```
+
+`run.sh` читает `server.conf` рядом со скриптом (другой путь — переменная `CLOCK_SERVER_CONF`)
+и не уходит в фон сам, поэтому в автозапуске нужен `&`.
+
+### Эндпоинты (порт 8080)
+
+| Путь | Что отдаёт |
+|---|---|
+| `/api/v1/clock` | Все данные для часов (баланс, погода, курсы, рынки, сводка) |
+| `/api/v1/status` | Диагностика источников: возраст данных и ошибки |
+| `/api/balance` | Старый формат для прежней прошивки |
+| `/api/v1/quote` | Одна цитата: `?i=N` по номеру или `?random=1` |
+| `POST /api/v1/sensors` | Показания часов раз в минуту |
+| `/api/v1/history` | История для графиков: `?hours=24&points=144&fields=t,p` |
+| `/api/v1/net` | Internet checker: контрольные точки, аптайм и нагрузка роутера; `?force=1` — проверить сейчас |
+| `POST /api/v1/reboot` | Перезагрузить роутер (заголовок `X-Token` = `REBOOT_TOKEN`) |
+| `POST /api/v1/speed` | Запустить тест скорости; `GET` — текущая и средняя скорость, Мбит/с |
+| `POST /api/v1/ookla` | Запустить Speedtest by Ookla; `GET` — фаза, пинг, джиттер, загрузка, отдача, потери, сервер |
+| `/api/v1/forecast` | Погода целиком: сейчас, за сегодня, по часам на сутки, восход и закат |
+| `/api/v1/day` | Факты о дне из Википедии: `?m=10&d=13`, `&fmt=txt` — простым текстом для часов |
+
+Опциональные параметры в `server.conf`: `LAT`, `LON`, `LOW_BALANCE`, `HOST`, `PORT`, `NET_CHECKS`, `NET_INTERVAL`, `REBOOT_TOKEN`, `SPEED_URL`, `SPEED_MAX_SEC`, `OOKLA_SERVER`, `OOKLA_BIN`.

@@ -1,7 +1,7 @@
 # Контекст проекта
 
 Краткая выжимка для ИИ-агентов. Читай вместе с [TASKS.md](TASKS.md) и [HISTORY.md](HISTORY.md);
-подробности — в [README.md](README.md), [VPS.md](VPS.md) и [AGENTS.md](AGENTS.md).
+подробности — в [README.md](README.md), [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
 
 _Обновлено: 2026-12-20_
 
@@ -13,6 +13,10 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 Часы также шлют показания датчиков на сервер для графиков.
 
 ## Текущее состояние
+
+- **T-017, `3.9.22-test`:** документация реструктурирована. В корне остался `AGENTS.md`,
+  материалы проекта и карточки задач перенесены в `ai-agents/`. См. [оглавление](README.md)
+  и [границы модулей](ARCHITECTURE.md).
 
 - **T-012, `3.9.15-test`:** «Потери → Личный состав» открывает неделю.
   `diy-clock-week` на VPS, HTTP 8098, `server/week.py` из `test`, отдельно от `dev`.
@@ -29,15 +33,14 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   маски `sky` в `make_art.py`, образец `preview_forecast.png`. API прежний.
 
 - **Указание владельца:** до явной отмены работать и публиковать изменения только в `test`.
-  Сервер остаётся в `dev`. **T-009, `3.9.12-test`:** правила «Графита» в `AGENTS.md`,
+  Сервер остаётся в `dev`. **T-009, `3.9.12-test`:** правила «Графита» в [DESIGN.md](DESIGN.md),
   новые экраны потерь и календаря в `preview_graphite.png`. До удержания значка глаза
   3 секунды числовые данные потерь не выводятся. Раскладка календаря — сетка 34×38
   на ячейку, справа карточка выбранной даты, калькулятор и переход к фактам.
-- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный). Ветки: `dev` (рабочая,
-  в ней работают агенты), `main` (релизы, CI ставит теги `vX.Y.Z`), `feature/*`.
+- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный). Ветки: `dev` (production), `test` (работа агентов), `main` (релизы, CI ставит теги `vX.Y.Z`), `feature/*`.
 - Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
-- **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит в `dev` поднимает её
+- **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит поднимает её
   (шаг patch/minor/major выбирает агент). При сборке суффикс зависит от ветки: `dev`/`feature/*` и прочие — `-dev` (`3.7.1-dev`),
   `test` — `-test`, `fix` — `-fix`; на `main` версия чистая. Ветки `test` и `fix` — для проверки
   прошивки на железе. Теги `vX.Y.Z`
@@ -86,7 +89,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   и `hook_server.py` (webhook GitHub + выдача OTA-сборок), `build-firmware.sh` (сборка из `dev`
   в `/var/lib/diy-clock/firmware/`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
-- `VPS.md` — шпаргалка VPS; `README.md` — полная документация; `LICENSE` — GPL-3.0-only
+- `VPS.md` — шпаргалка VPS; `README.md` — оглавление документации; `LICENSE` — GPL-3.0-only
   (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
 
 ## Где что менять
@@ -103,7 +106,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 
 ## Ключевые инварианты
 
-- Коммиты — в `dev`, атомарно, с записью в `HISTORY.md`.
+- Коммиты — в `test`, атомарно, с записью в `HISTORY.md`.
 - Сначала обновляется сервер, потом прошивка; старые часы должны продолжать работать.
 - Секреты и данные не в git: `server/server.conf`, `firmware/include/secrets.h`,
   `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
