@@ -7,8 +7,9 @@
   GET /api/v1/status  — версия сервера, состояние источников, какие часы подключались
   GET /api/balance    — старый формат для прежней прошивки
   GET /api/v1/quote   — одна цитата из quotes.txt: ?i=N (по номеру) или ?random=1
-  POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
-  GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
+  POST /api/v1/sensors — часы присылают {"t": °C, "h": %, "p": гПа}
+  GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p;
+                        hours до 720 (месяц), points до 288; старые 24/144 и 24/48 прежние
   GET /api/v1/net     — Internet checker: проверка контрольных точек: ?force=1 — проверить сейчас
                         (+ аптайм и нагрузка роутера)
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
@@ -1251,7 +1252,7 @@ async def history_handler(request):
         except ValueError:
             return default
 
-    hours = arg("hours", 24, 1, 24)
+    hours = arg("hours", 24, 1, 720)                # сутки, неделя 168, месяц 720
     points = arg("points", 144, 12, 288)
     fields = [f for f in request.query.get("fields", "t,h,p").split(",") if f in ("t", "h", "p")]
     step = max(1, hours * 60 // points)             # минут в одной точке
