@@ -3,3 +3,5 @@ history.json.tmp
 facts/
 sources_cache.json
 sources_cache.json.tmp
+week.json
+week.tmp

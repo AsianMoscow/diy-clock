@@ -2770,6 +2770,7 @@ void drawLosses(bool full) {
         drawScreenHeader("Потери", nullptr);
         drawDetail(DI_PEOPLE, 46, hy + 38, C_ACCENT, C_CARD);
         txt("Личный состав", 82, hy + 6, F_S, C_TEXT2, C_CARD);
+        txt("7 дней →", 244, hy + 6, F_S, C_ACCENT, C_CARD);
         txt("За сутки", W - 30, hy + 6, F_S, C_TEXT2, C_CARD, TR_DATUM);
         for (int i = 0; i < 4; i++) {
             int x = tx[i % 2], y = ty[i / 2];
@@ -5819,7 +5820,7 @@ void drawCurrent(bool full);
 //  Окна поверх главного экрана: баланс (касание карточки баланса) и прогноз погоды
 //  (касание карточки «На улице»). Любое касание закрывает окно.
 // =====================================================================
-enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_WEATHER };
+enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_WEATHER, POP_WEEK };
 PopKind pop = POP_NONE;
 
 struct ForecastHour { char h[6]; int16_t t, p; WeatherIcon i; };
@@ -6076,13 +6077,100 @@ void drawWeatherPopup() {
     }
 }
 
+struct WeekDay {
+    int32_t count;
+    int16_t temp;
+    WeatherIcon icon;
+    char label[6];
+};
+WeekDay weekDays[7];
+bool weekReady = false;
+
+bool fetchWeek() {
+    if (WiFi.status() != WL_CONNECTED) return false;
+    WiFiClient client;
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.useHTTP10(true);
+    if (!http.begin(client, SERVER_HOST, WEEK_PORT, "/api/v1/week")) return false;
+    http.setUserAgent("DIYClock/" FW_FULL);
+    JsonDocument doc;
+    bool ok = http.GET() == HTTP_CODE_OK && !deserializeJson(doc, http.getStream());
+    http.end();
+    JsonArrayConst rows = doc["days"].as<JsonArrayConst>();
+    if (!ok || rows.size() != 7) return false;
+    int i = 0;
+    for (JsonVariantConst row : rows) {
+        WeekDay& day = weekDays[i++];
+        const char* date = row["date"] | "";
+        if (strlen(date) != 10) return false;
+        snprintf(day.label, sizeof(day.label), "%.2s.%.2s", date + 8, date + 5);
+        day.count = row["n"] | -1;
+        if (day.count < 0 || day.count > 99999) day.count = -1;
+        day.temp = jInt(row["t"]);
+        day.icon = parseIcon(row["i"] | "");
+    }
+    return true;
+}
+
+void drawWeek(bool loading) {
+    tft.fillScreen(C_BG);
+    calButton(10, 7, 42, 38, "◀", C_BTN, C_TEXT);
+    txt("Личный состав", 64, 5, F_T, C_TEXT);
+    txt("Все направления", 464, 14, F_S, C_TEXT2, C_BG, TR_DATUM);
+    if (loading || !weekReady) {
+        txt(loading ? "Загружаю…" : "Сводка недоступна", CX, 142, F_M, C_TEXT2, C_BG, TC_DATUM);
+        return;
+    }
+    int total = 0, peak = 1, known = 0;
+    for (const WeekDay& d : weekDays) {
+        if (d.count < 0) continue;
+        total += d.count;
+        if (d.count > peak) peak = d.count;
+        ++known;
+    }
+    char b[48], n[20];
+    panel(12, 52, 456, 228);
+    if (known == 7) {
+        fmtNum(n, sizeof(n), total, 0);
+        snprintf(b, sizeof(b), "За неделю  %s", n);
+        txt(b, 28, 60, F_S, C_TEXT, C_CARD);
+        fmtNum(n, sizeof(n), (total + 3) / 7, 0);
+        snprintf(b, sizeof(b), "В среднем  %s", n);
+        txt(b, 452, 60, F_S, C_TEXT, C_CARD, TR_DATUM);
+    } else {
+        snprintf(b, sizeof(b), "Данные за %d из 7 дней", known);
+        txt(b, CX, 60, F_S, C_WARN, C_CARD, TC_DATUM);
+    }
+    tft.drawFastHLine(24, 187, 432, C_LINE);
+    for (int i = 0; i < 7; ++i) {
+        const WeekDay& d = weekDays[i];
+        int x = 48 + 64 * i;
+        int h = d.count > 0 ? 2 + 72 * d.count / peak : 0;
+        if (h) tft.fillRoundRect(x - 16, 187 - h, 32, h, min(7, h / 2), C_ACCENT);
+        if (d.count < 0) strlcpy(b, "—", sizeof(b));
+        else snprintf(b, sizeof(b), "%ld", (long)d.count);
+        txt(b, x, 161 - h, F_S, C_TEXT, C_CARD, TC_DATUM);
+        txt(d.label, x, 190, F_S, C_TEXT2, C_CARD, TC_DATUM);
+        if (d.icon != W_UNKNOWN) drawWeatherIcon(x, 232, d.icon, false, C_CARD);
+        fmtTemp(b, sizeof(b), d.temp);
+        txt(b, x, 251, F_S, C_TEXT, C_CARD, TC_DATUM);
+    }
+    txt("Погода · Донецкая область", CX, 288, F_S, C_TEXT2, C_BG, TC_DATUM);
+}
+
 void drawPopup() {
+    if (pop == POP_WEEK) return drawWeek(false);
     if (pop == POP_BALANCE) drawBalancePopup();
     else if (pop == POP_WEATHER) drawWeatherPopup();
 }
 
 void openPopup(PopKind k) {
     pop = k;
+    if (k == POP_WEEK) {
+        drawWeek(true);
+        weekReady = fetchWeek();
+    }
     if (k == POP_WEATHER) {
         fcd.ok = false;
         fcd.err[0] = '\0';
@@ -6812,13 +6900,22 @@ void setup() {
 constexpr int TAP_SLOP = 18;                      // px — дрожание пальца при касании
 constexpr unsigned long TOUCH_RELEASE_MS = 90;    // столько без касания — палец убран
 
+bool weekHit(int x, int y) {
+    return current == S_LOSSES && lossUnlocked && x >= 12 && x < 468 && y >= 52 && y < 128;
+}
+
 void mainTap(int tx, int ty) {
     if (menuOpen) return menuTouch(tx, ty);
     if (qs.open) return quotesTouch(tx, ty);
     if (nw.open) return netTouch(tx, ty);
     if (st.open) return settingsTouch(tx, ty);
+    if (pop == POP_WEEK) {
+        pop = POP_NONE;
+        return drawCurrent(true);
+    }
     if (pop) return closePopup();
     if (calOpen) return calendarTouch(tx, ty);
+    if (weekHit(tx, ty)) return openPopup(POP_WEEK);
     if (current == S_TIMER && tmr.done) return timerTap(tx, ty);
     if (current != S_GRAPH && tx < MENU_CORNER && ty >= MENU_TAP_Y) {   // кнопка меню слева снизу (на всех экранах кроме графиков)
         openMenu();
@@ -6904,6 +7001,7 @@ int touchKey(int x, int y) {
         return periodIndex(x, y);
     }
     if (overlayOpen() || current == S_GRAPH || tmr.done) return -1;
+    if (weekHit(x, y)) return 80;
     if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
     if (y >= HOME_TAP_Y && current != homeScreen()) return -3;
     if (current == S_CALC) return calcIndex(x, y);

@@ -191,11 +191,35 @@ NTP: на роутере время часам раздавал роутер; н
 
 ## OTA-конвейер: GitHub → VPS → RPi → часы
 
-Для проверки интерфейса `3.9.14-test` прошивка собирается в отдельном рабочем каталоге
+Для проверки интерфейса `3.9.15-test` прошивка собирается в отдельном рабочем каталоге
 ветки `test` и передаётся на часы вручную через `espota.py` на RPi под той же блокировкой
 `/var/lib/diy-clock-ota/lock`. Артефакты `dev` на VPS и метку `sha` на RPi не меняем.
 Версию часов после перезагрузки смотрим в `clients` на `/api/v1/status`: ожидается
-`DIYClock/3.9.14-test`. Следующая новая сборка из `dev` автоматически заменит тестовую.
+`DIYClock/3.9.15-test`. Следующая новая сборка из `dev` автоматически заменит тестовую.
+
+### Недельная сводка (T-012)
+
+Отдельный публичный HTTP-сервис только для чтения. Работает из копии `test`, не обновляется
+вебхуком `dev`. Из корня `test` от root (Python 3.10+, python3-venv, tzdata):
+
+```sh
+install -d /opt/diy-clock-week
+python3 -m venv /opt/diy-clock-week/venv
+/opt/diy-clock-week/venv/bin/pip install aiohttp
+install -m 644 server/week.py /opt/diy-clock-week/
+install -m 644 deploy/diy-clock-week.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable diy-clock-week
+systemctl restart diy-clock-week
+ufw allow 8098/tcp comment diy-clock-week
+curl -fsS http://127.0.0.1:8098/api/v1/week
+```
+
+`days` — семь записей `date`, `n` (прирост), `i` (значок), `t` (°C); отсутствующие
+поля пропускаются. Кэш `/var/lib/diy-clock-week/week.json` сохраняется при перезапуске.
+Обновление при старте, каждый час и при смене даты по Киеву. При сбое источника
+используются сохранённые значения той же даты. Логи: `journalctl -u diy-clock-week`.
+При снятии службы: `systemctl disable --now diy-clock-week`, `ufw delete allow 8098/tcp`.
 
 По push в `dev`:
 
