@@ -10,7 +10,7 @@ struct Period {
     const char* step;
 };
 constexpr Period periods[] = {
-    {"День", 24, 48, "Шаг 30 мин"},
+    {"День", HISTORY_DAY_HOURS, HISTORY_DAY_POINTS, "Шаг 30 мин"},
     {"Неделя", 168, 84, "Шаг 2 ч"},
     {"Месяц", 720, 120, "Шаг 6 ч"}
 };
@@ -106,7 +106,6 @@ bool tap(int x, int y) {
     int key = hit(x, y);
     if (key == 3) return false;
     if (key >= 0 && (selected != key || hist24.err[0])) {
-        if (key != selected) available = false;
         selected = key;
         drawGraph(true);
     }
@@ -114,25 +113,35 @@ bool tap(int x, int y) {
 }
 
 void render(bool full) {
+    const Period& period = periods[selected];
     if (!full && millis() - attempted < HISTORY_REFRESH_MS) return;
+    const bool fresh = historyMatches(period.hours, period.points) && hist24.fetchedAt &&
+                       millis() - hist24.fetchedAt < HISTORY_REFRESH_MS;
     if (full) {
         drawChrome();
         drawTitle("Дома");
         for (int i = 0; i < 3; ++i)
             calButton(tabX + i * pitch, 7, 106, 38, periods[i].label,
                       selected == i ? C_ACCENT : C_BTN, selected == i ? C_BG : C_TEXT, F_S);
-        card(52, false, "Загрузка…");
-        card(168, true, "Загрузка…");
+        if (!fresh) {
+            card(52, false, "Загрузка…");
+            card(168, true, "Загрузка…");
+        }
     }
-    footer("Загрузка…", C_TEXT2);
-    const Period& period = periods[selected];
-    bool ok = requestHistory(period.hours, period.points);
-    attempted = millis();
-    available = ok || available;
-    const char* message = ok ? nullptr : "Коснитесь вкладки для повтора";
+    bool ok = fresh;
+    if (fresh) attempted = hist24.fetchedAt;
+    else {
+        footer("Загрузка…", C_TEXT2);
+        ok = requestHistory(period.hours, period.points);
+        attempted = millis();
+    }
+    const bool matches = historyMatches(period.hours, period.points);
+    available = matches;
+    const char* message = matches ? nullptr : "Коснитесь вкладки для повтора";
     card(52, false, message);
     card(168, true, message);
-    footer(ok ? period.step : available ? "Данные устарели" : hist24.err, ok ? C_TEXT2 : C_BAD);
+    footer(ok ? period.step : matches ? "Данные устарели" : hist24.err,
+           ok ? C_TEXT2 : C_BAD);
 }
 }
 

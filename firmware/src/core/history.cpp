@@ -4,7 +4,11 @@
 History hist24;
 
 bool fetchHistory() {
-    return requestHistory(24, HIST_POINTS);
+    return requestHistory(HISTORY_DAY_HOURS, HISTORY_DAY_POINTS);
+}
+
+bool historyMatches(int hours, int points) {
+    return hist24.ok && hist24.hours == hours && hist24.points == points;
 }
 
 bool requestHistory(int hours, int points) {
@@ -48,6 +52,8 @@ bool requestHistory(int hours, int points) {
     }
     hist24.end = end;
     hist24.step = step;
+    hist24.hours = hours;
+    hist24.points = points;
     for (int i = 0; i < points; i++) {
         JsonVariantConst tv = ta[i], pv = pa[i];
         hist24.t[i] = tv.isNull() ? NO_VAL : (int16_t)lroundf(tv.as<float>() * 10);

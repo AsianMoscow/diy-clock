@@ -536,6 +536,7 @@ constexpr int16_t NO_VAL = INT16_MIN;
 struct History {
     int16_t t[HIST_POINTS], p[HIST_POINTS];    // значение * 10
     uint32_t end = 0, step = 600;              // правая граница (unix) и шаг точки, с
+    int hours = 0, points = 0;                 // параметры загруженного периода
     bool ok = false;
     unsigned long fetchedAt = 0;
     char err[40] = "";
