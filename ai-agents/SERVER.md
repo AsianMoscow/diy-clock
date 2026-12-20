@@ -68,7 +68,7 @@ cd server
    # затем перезапустить server/run.sh (см. шаг 5)
    ```
 
-7. **Вход с компьютера без пароля** (нужен для `deploy.ps1`), в PowerShell:
+7. **Вход на роутер с компьютера без пароля**, в PowerShell:
 
    ```powershell
    ssh-keygen -t ed25519

@@ -1,0 +1,8 @@
+{
+  "folders": [
+    { "path": "../../firmware" },
+    { "path": "../../server" },
+    { "path": "../..", "name": "diy-clock (корень)" }
+  ],
+  "settings": { "git.openRepositoryInParentFolders": "always" }
+}

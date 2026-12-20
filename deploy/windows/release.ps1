@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 AsianMoscow
 # Запуск из корня репозитория, на ветке dev, когда всё закоммичено и проверено:
-#   .\release.ps1              — выпустить текущую версию из firmware/VERSION
-#   .\release.ps1 -DryRun      — только показать версию и что войдёт в релиз
+#   .\deploy\windows\release.ps1              — выпустить текущую версию из firmware/VERSION
+#   .\deploy\windows\release.ps1 -DryRun      — только показать версию и что войдёт в релиз
 #
 # Версия уже лежит в firmware/VERSION и поднимается каждым коммитом (шаг выбирает агент:
 # patch / minor / major). Скрипт номер не считает и не меняет.
@@ -15,7 +15,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8   # кириллица из git
-Set-Location $PSScriptRoot
+Set-Location -LiteralPath (Join-Path $PSScriptRoot '..\..')
 
 function Step($text) { Write-Host ">> $text" -ForegroundColor Cyan }
 function Fail($text) { Write-Host "!! $text" -ForegroundColor Red; exit 1 }
@@ -66,4 +66,4 @@ Run push -q
 Run push -q origin $tag
 
 Run switch -q dev
-Step "Готово: $tag. Прошивка — .\deploy.ps1 -Firmware"
+Step "Готово: $tag. Прошивка — .\deploy\windows\deploy.ps1 -Firmware"

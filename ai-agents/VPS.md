@@ -51,7 +51,7 @@ curl -fsS http://195.181.210.161:8080/api/v1/status
   Признак успеха — IP часов в `clients` в `/api/v1/status`.
 
 Шпаргалка по переносу и эксплуатации сервера часов на VPS. Полная документация — в
-[README.md](README.md).
+[README.md](../README.md).
 
 ## Что где
 

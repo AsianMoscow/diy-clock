@@ -1,7 +1,7 @@
 # Контекст проекта
 
 Краткая выжимка для ИИ-агентов. Читай вместе с [TASKS.md](TASKS.md) и [HISTORY.md](HISTORY.md);
-подробности — в [README.md](README.md), [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
+подробности — в [README.md](../README.md), [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
 
 _Обновлено: 2026-12-20_
 
@@ -14,8 +14,9 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 
 ## Текущее состояние
 
-- **T-017, `3.9.22-test`:** документация реструктурирована. В корне остался `AGENTS.md`,
-  материалы проекта и карточки задач перенесены в `ai-agents/`. См. [оглавление](README.md)
+- **T-020, `3.9.25-dev`:** новый [README](../README.md) в корне. Превью — в `assets/previews/`,
+  PowerShell — в `deploy/windows/`, рабочая область — в `tools/vscode/`.
+- **T-017, `3.9.22-test`:** руководства и карточки задач перенесены в `ai-agents/`. См. [обзор](../README.md)
   и [границы модулей](ARCHITECTURE.md).
 
 - **T-012, `3.9.15-test`:** «Потери → Личный состав» открывает неделю.
@@ -45,7 +46,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   (шаг patch/minor/major выбирает агент). При сборке суффикс зависит от ветки: `dev`/`feature/*` и прочие — `-dev` (`3.7.1-dev`),
   `test` — `-test`, `fix` — `-fix`; на `main` версия чистая. Ветки `test` и `fix` — для проверки
   прошивки на железе. Теги `vX.Y.Z`
-  ставит `release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
+  ставит `deploy/windows/release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
 - **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
 - **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
