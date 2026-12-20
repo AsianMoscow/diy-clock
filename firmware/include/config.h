@@ -24,7 +24,7 @@
 constexpr unsigned long FETCH_INTERVAL_MS  = 60UL * 1000;  // сервер отдаёт из кэша — можно часто
 constexpr unsigned long FETCH_RETRY_MS     = 15UL * 1000;
 constexpr unsigned long HTTP_TIMEOUT_MS    = 3000;
-constexpr unsigned long SCREEN_TIMEOUT_MS  = 15UL * 1000;  // возврат на главный экран без касаний
+constexpr unsigned long SCREEN_TIMEOUT_MS  = 60UL * 1000;  // возврат на главный экран без касаний
 constexpr unsigned long COUNTDOWN_MS       = 3UL * 1000;   // последние секунды — отсчёт в правом нижнем углу
 constexpr unsigned long DAY_VIEW_TIMEOUT_MS = 90UL * 1000; // карточка дня в календаре: время на чтение
 constexpr unsigned long AGE_REDRAW_MS      = 30UL * 1000;  // обновление подписей "Xm ago"
