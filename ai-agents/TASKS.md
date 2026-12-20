@@ -16,7 +16,6 @@
 | ID | Задача |
 | --- | --- |
 | T-013 | [Отдельное приложение DeepStateMap.live](tasks/T-013-deepstatemap.md) |
-| T-022 | [Сервер: история микроклимата](tasks/T-022-climate-history.md) |
 | T-023 | [Прошивка: отправка показаний раз в 30 минут](tasks/T-023-sensors-upload.md) |
 | T-024 | [Прошивка: восстановление истории](tasks/T-024-history-restore.md) |
 

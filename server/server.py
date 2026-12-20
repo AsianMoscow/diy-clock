@@ -1219,20 +1219,9 @@ async def sensors_handler(request):
     return web.json_response({"ok": True})
 
 
-async def history_handler(request):
-    def arg(name, default, lo, hi):
-        try:
-            return max(lo, min(hi, int(request.query.get(name, default))))
-        except ValueError:
-            return default
-
-    hours = arg("hours", 24, 1, 24)
-    points = arg("points", 144, 12, 288)
-    fields = [f for f in request.query.get("fields", "t,h,p").split(",") if f in ("t", "h", "p")]
-    step = max(1, hours * 60 // points)             # минут в одной точке
-    end = int(time.time() // 60) + 1                # следующая минута — правая граница
-    start = end - step * points
-
+def history_series(start, step, points, fields):
+    """Средние по интервалам в step минут. Пропуски минут допустимы: точка считается
+    по имеющимся значениям, а интервал без единого измерения даёт None (разрыв графика)."""
     out = {f: [] for f in fields}
     for i in range(points):
         sums = {f: [0.0, 0] for f in fields}
@@ -1252,6 +1241,23 @@ async def history_handler(request):
                 out[f].append(round(s_ / n * 0.750062, 1))   # гПа -> мм рт. ст.
             else:
                 out[f].append(round(s_ / n, 1))
+    return out
+
+
+async def history_handler(request):
+    def arg(name, default, lo, hi):
+        try:
+            return max(lo, min(hi, int(request.query.get(name, default))))
+        except ValueError:
+            return default
+
+    hours = arg("hours", 24, 1, 24)
+    points = arg("points", 144, 12, 288)
+    fields = [f for f in request.query.get("fields", "t,h,p").split(",") if f in ("t", "h", "p")]
+    step = max(1, hours * 60 // points)             # минут в одной точке
+    end = int(time.time() // 60) + 1                # следующая минута — правая граница
+    start = end - step * points
+    out = history_series(start, step, points, fields)
     return web.json_response({"end": end * 60, "step": step * 60, "points": points, **out})
 
 
