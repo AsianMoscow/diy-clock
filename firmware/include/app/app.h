@@ -1030,7 +1030,7 @@ void festiveDigits(const char* s, int x, int y, int w, int h, int t, int gap, bo
 void drawFestive(bool full);
 Screen homeScreen();
 void drawNewYear(bool full);
-void postSensors();
+bool postSensors();
 bool fetchHistory();
 void drawGraph(bool full);
 int ssRy(int rx);

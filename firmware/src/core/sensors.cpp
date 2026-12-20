@@ -109,8 +109,8 @@ void readIndoor() {
     indoor.version++;
 }
 
-void postSensors() {
-    if (WiFi.status() != WL_CONNECTED) return;
+bool postSensors() {
+    if (WiFi.status() != WL_CONNECTED) return false;
     char body[96], part[32];
     body[0] = '\0';
     if (indoorFresh()) {
@@ -121,18 +121,19 @@ void postSensors() {
         snprintf(part, sizeof(part), "%s\"p\":%.2f", body[0] ? "," : "", baro.hpa);
         strlcat(body, part, sizeof(body));
     }
-    if (!body[0]) return;
+    if (!body[0]) return false;
     char json[112];
     snprintf(json, sizeof(json), "{%s}", body);
 
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/sensors")) return;
+    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/sensors")) return false;
     http.setUserAgent("DIYClock/" FW_FULL);
     http.addHeader("Content-Type", "application/json");
     int code = http.POST(json);
     http.end();
     if (code != HTTP_CODE_OK) Serial.printf("sensors POST: %d\n", code);
+    return code == HTTP_CODE_OK;
 }
 

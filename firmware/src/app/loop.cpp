@@ -63,11 +63,16 @@ void appLoop() {
     // Сеть — не больше одного запроса за проход loop(), между ними успевает OTA.
     bool netDone = false;
 
-    // Показания для графиков — раз в минуту на сервер
+    // Показания для графиков — сразу после старта и далее раз в 30 минут;
+    // при ошибке или отсутствии Wi-Fi повтор без шквала запросов
     static unsigned long lastPost = 0;
-    if (timeValid() && millis() - lastPost >= SENSORS_POST_MS) {
+    static unsigned long nextPostDelay = SENSORS_POST_MS;
+    static bool postDue = true;
+    if (timeValid() && WiFi.status() == WL_CONNECTED &&
+        (postDue || millis() - lastPost >= nextPostDelay)) {
+        postDue = false;
         lastPost = millis();
-        postSensors();
+        nextPostDelay = postSensors() ? SENSORS_POST_MS : SENSORS_RETRY_MS;
         netDone = true;
     }
 
