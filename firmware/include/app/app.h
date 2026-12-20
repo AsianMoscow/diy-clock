@@ -106,9 +106,9 @@ struct Baro {
     uint32_t version = 0;
 };
 
-constexpr int HIST_N = 25;                 // 4 часа с шагом 10 минут
+constexpr int HIST_N = 144;                // сутки с шагом 10 минут
 
-constexpr uint32_t HIST_MAGIC = 0xBA20C10C;
+constexpr uint32_t HIST_MAGIC = 0xBA20C10D;
 
 constexpr uint32_t RTC_OFFSET = 32;
 
@@ -753,6 +753,7 @@ uint32_t histCrc();
 void histLoad();
 void histSave();
 void histPush(float hpa, uint32_t epoch);
+void histRestoreFromServer();
 float histAt(int back);
 bool pressureTrend(float& d3h);
 void baroBegin();

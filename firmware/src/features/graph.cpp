@@ -132,7 +132,9 @@ void render(bool full) {
     if (fresh) attempted = hist24.fetchedAt;
     else {
         footer("Загрузка…", C_TEXT2);
-        ok = requestHistory(period.hours, period.points);
+        ok = period.hours == HISTORY_DAY_HOURS && period.points == HISTORY_DAY_POINTS
+                 ? fetchHistory()
+                 : requestHistory(period.hours, period.points);
         attempted = millis();
     }
     const bool matches = historyMatches(period.hours, period.points);

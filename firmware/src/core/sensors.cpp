@@ -1,4 +1,9 @@
 #include "app/app.h"
+#include "app/history_request.h"
+
+static_assert(sizeof(PressureHistory) % 4 == 0, "RTC history size must be 4-byte aligned");
+static_assert(RTC_OFFSET * 4 + sizeof(PressureHistory) <= 512, "RTC history does not fit");
+static_assert(HIST_N * PRESSURE_SAMPLE_SEC == HISTORY_DAY_HOURS * 3600, "RTC history must cover 24h");
 
 PressureHistory hist;
 
@@ -35,6 +40,50 @@ void histPush(float hpa, uint32_t epoch) {
     hist.v[hist.head] = (uint16_t)constrain(enc, 0.0f, 65535.0f);
     if (hist.count < HIST_N) hist.count++;
     hist.lastEpoch = epoch;
+    histSave();
+}
+
+void histRestoreFromServer() {
+    if (!hist24.ok || hist24.hours != HISTORY_DAY_HOURS || hist24.points != HISTORY_DAY_POINTS ||
+        !hist24.end || !hist24.step) return;
+    int valid = 0;
+    for (int i = 0; i < hist24.points; i++)
+        if (hist24.p[i] != NO_VAL) valid++;
+    if (valid < 2) return;
+
+    PressureHistory fresh;
+    memset(&fresh, 0, sizeof(fresh));
+    fresh.magic = HIST_MAGIC;
+    fresh.count = HIST_N;
+    fresh.head = HIST_N - 1;
+    const int points = hist24.points;
+    const uint32_t end = hist24.end, pstep = hist24.step, slot = PRESSURE_SAMPLE_SEC;
+    for (int j = 0; j < HIST_N; j++) {
+        // Центр j-го 10-минутного слота совпадает с сеткой сервера.
+        const uint32_t t = end - (uint32_t)(HIST_N - j) * slot + slot / 2;
+        int prev = -1, next = -1;
+        for (int i = 0; i < points; i++) {
+            if (hist24.p[i] == NO_VAL) continue;
+            const uint32_t c = end - (uint32_t)(points - i) * pstep + pstep / 2;
+            if (c <= t) prev = i;
+            else if (next < 0) next = i;
+        }
+        float mm;
+        if (prev >= 0 && next >= 0) {
+            const uint32_t tp = end - (uint32_t)(points - prev) * pstep + pstep / 2;
+            const uint32_t tn = end - (uint32_t)(points - next) * pstep + pstep / 2;
+            const float vp = hist24.p[prev] / 10.0f, vn = hist24.p[next] / 10.0f;
+            mm = tn == tp ? vp : vp + (vn - vp) * (float)(t - tp) / (float)(tn - tp);
+        } else if (prev >= 0) {
+            mm = hist24.p[prev] / 10.0f;
+        } else {
+            mm = hist24.p[next] / 10.0f;   // next — первая валидная точка
+        }
+        const float hpa = mm / 0.750062f;
+        fresh.v[j] = (uint16_t)constrain((hpa - 800.0f) * 50.0f, 0.0f, 65535.0f);
+    }
+    fresh.lastEpoch = end - slot / 2;      // центр последнего слота
+    hist = fresh;
     histSave();
 }
 

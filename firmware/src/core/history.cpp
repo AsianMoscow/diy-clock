@@ -4,7 +4,9 @@
 History hist24;
 
 bool fetchHistory() {
-    return requestHistory(HISTORY_DAY_HOURS, HISTORY_DAY_POINTS);
+    const bool ok = requestHistory(HISTORY_DAY_HOURS, HISTORY_DAY_POINTS);
+    if (ok) histRestoreFromServer();
+    return ok;
 }
 
 bool historyMatches(int hours, int points) {
