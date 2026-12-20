@@ -32,12 +32,13 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 - **T-010, `3.9.13-test`:** прогноз на сутки в стиле «Графит», карточка «На улице»,
   маски `sky` в `make_art.py`, образец `preview_forecast.png`. API прежний.
 
-- **Указание владельца:** до явной отмены работать и публиковать изменения только в `test`.
-  Сервер остаётся в `dev`. **T-009, `3.9.12-test`:** правила «Графита» в [DESIGN.md](DESIGN.md),
+- **T-018, `3.9.23-dev`:** рабочая ветка и production — `dev`. Код `test` перенесён,
+  история `main` и обеих `feature/*` сохранена без возврата старого кода.
+- **T-009, `3.9.12-test`:** правила «Графита» в [DESIGN.md](DESIGN.md),
   новые экраны потерь и календаря в `preview_graphite.png`. До удержания значка глаза
   3 секунды числовые данные потерь не выводятся. Раскладка календаря — сетка 34×38
   на ячейку, справа карточка выбранной даты, калькулятор и переход к фактам.
-- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный). Ветки: `dev` (production), `test` (работа агентов), `main` (релизы, CI ставит теги `vX.Y.Z`), `feature/*`.
+- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный).
 - Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
 - **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит поднимает её
@@ -106,7 +107,7 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 
 ## Ключевые инварианты
 
-- Коммиты — в `test`, атомарно, с записью в `HISTORY.md`.
+- Коммиты — в `dev`, атомарно, с записью в `HISTORY.md`.
 - Сначала обновляется сервер, потом прошивка; старые часы должны продолжать работать.
 - Секреты и данные не в git: `server/server.conf`, `firmware/include/secrets.h`,
   `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
