@@ -48,7 +48,10 @@ def file_version():
 
 
 def branch():
-    """Текущая ветка git; пустая строка, если git недоступен или HEAD отделён."""
+    """Ветка сборки: FW_BRANCH (для изолированной сборки) или текущая ветка git."""
+    forced = os.environ.get("FW_BRANCH", "").strip()
+    if forced:
+        return forced
     b = git("rev-parse", "--abbrev-ref", "HEAD") or ""
     return "" if b == "HEAD" else b
 

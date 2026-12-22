@@ -48,14 +48,15 @@ def file_version(default):
         return default
     if not re.match(r"^\d+\.\d+\.\d+$", base):
         return default
-    branch = ""
-    try:
-        r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=here,
-                           capture_output=True, text=True, timeout=5)
-        if r.returncode == 0:
-            branch = r.stdout.strip()
-    except Exception:
-        pass
+    branch = os.environ.get("CLOCK_BRANCH", "").strip()
+    if not branch:
+        try:
+            r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=here,
+                               capture_output=True, text=True, timeout=5)
+            if r.returncode == 0:
+                branch = r.stdout.strip()
+        except Exception:
+            pass
     if not branch or branch in ("main", "HEAD"):
         return base
     if branch in ("test", "fix"):
