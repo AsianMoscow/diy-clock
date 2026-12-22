@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/clock_actions.h"
+#include "features/notifications_screen.h"
 
 void drawTime(struct tm* t, bool full) {
     static int8_t digits[6];
@@ -152,14 +153,13 @@ void drawOutdoorCard() {
 
 void drawStatusBar() {
     char buf[96] = "";
-    if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
-    else if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
+    if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
 #if HOLIDAY_DEBUG
     // отладка: справа от кнопки DEBUG — номер и что сейчас показано
     char d[96];
     if (holidayDbg == 0) snprintf(d, sizeof(d), "0/%d: %s", HDBG_COUNT - 1, decorName(0));
     else snprintf(d, sizeof(d), "%d/%d: %s", holidayDbg, HDBG_COUNT - 1, buf[0] ? buf : decorName(holidayDbg));
-    if (linkOk) strlcpy(buf, d, sizeof(buf));
+    strlcpy(buf, d, sizeof(buf));
     const int x0 = DBG_BTN_X + DBG_BTN_W + 8, wMax = SET_BTN_X - 6 - x0;
     useFont(F_S);
     while (buf[0] && tft.textWidth(buf) > wMax) {          // длинное — обрезать, не заезжая на шестерёнку
@@ -255,6 +255,8 @@ void drawClock(struct tm* t, bool full) {
             panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
             panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
         } else panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
+        panel(tmr.running ? ClockActions::bellRunX : ClockActions::bellX, NET_BTN_Y,
+              ClockActions::bellW, NET_BTN_H);
         tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
         drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
@@ -299,6 +301,7 @@ void drawClock(struct tm* t, bool full) {
             drawOutdoorCard();
         }
     }
+    drawBellButton();
     if (decorToday()) decorDraw(decorToday(), full);
 #if HOLIDAY_DEBUG
     if (full) drawDebugButton();                // поверх украшений в углу

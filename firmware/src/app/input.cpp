@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/home_graph.h"
 #include "app/clock_actions.h"
+#include "features/notifications_screen.h"
 
 MainTouch mt;
 
@@ -10,6 +11,7 @@ bool weekHit(int x, int y) {
 
 void mainTap(int tx, int ty) {
     if (menuOpen) return menuTouch(tx, ty);
+    if (notificationsOpen()) return notificationsTouch(tx, ty);
     if (qs.open) return quotesTouch(tx, ty);
     if (nw.open) return netTouch(tx, ty);
     if (st.open) return settingsTouch(tx, ty);
@@ -56,6 +58,8 @@ void mainTap(int tx, int ty) {
     } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::timer) {
         current = S_TIMER;
         drawCurrent(true);
+    } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::bell) {
+        openNotifications();
     } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::network) {
         openNet();
     } else if (current == S_CLOCK && tx >= W - 56 && ty >= MENU_TAP_Y) {
@@ -78,7 +82,7 @@ void mainTap(int tx, int ty) {
 }
 
 bool overlayOpen() {
-    return menuOpen || qs.open || nw.open || st.open || pop || calOpen;
+    return menuOpen || qs.open || nw.open || st.open || pop || calOpen || notificationsOpen();
 }
 
 int touchKey(int x, int y) {

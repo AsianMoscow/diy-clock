@@ -2,6 +2,7 @@
 // Copyright (C) 2026 AsianMoscow
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/notifications.h"
 
 static HeapDiag hd = {0, 0xFFFFFFFFu, 0, 0xFFFFFFFFu, 0, 0, "старт"};
 
@@ -31,5 +32,7 @@ void diagSample(const char* op) {
 const HeapDiag& diagNow() { return hd; }
 
 bool memAvailable(size_t bytes) {
-    return ESP.getMaxFreeBlockSize() > bytes && ESP.getFreeHeap() > bytes + 2048;
+    if (ESP.getMaxFreeBlockSize() > bytes && ESP.getFreeHeap() > bytes + 2048) return true;
+    notifyAdd(NT_MEMORY);
+    return false;
 }

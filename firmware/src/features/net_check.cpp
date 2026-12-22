@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/notifications.h"
 
 NetWin nw;
 
@@ -18,6 +19,7 @@ bool fetchNet(bool force) {
     http.useHTTP10(true);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, force ? "/api/v1/net?force=1" : "/api/v1/net")) {
         strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
+        notifyAdd(NT_NETCHECK);
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
@@ -27,6 +29,7 @@ bool fetchNet(bool force) {
         else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
         else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
         http.end();
+        notifyAdd(NT_NETCHECK);
         return false;
     }
     JsonDocument filter;
@@ -40,6 +43,7 @@ bool fetchNet(bool force) {
     http.end();
     if (e) {
         strlcpy(nw.err, "Ошибка ответа сервера", sizeof(nw.err));
+        notifyAdd(NT_NETCHECK);
         return false;
     }
     nw.level = parseNetLevel(doc["state"] | "");

@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/notifications.h"
 
 QuoteState qs;
 
@@ -21,6 +22,7 @@ bool fetchQuote(bool rnd, int idx) {
     else snprintf(path, sizeof(path), "/api/v1/quote?i=%d", idx);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
         strlcpy(qs.err, "Неверный адрес", sizeof(qs.err));
+        notifyAdd(NT_QUOTES);
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
@@ -29,6 +31,7 @@ bool fetchQuote(bool rnd, int idx) {
         if (code < 0) strlcpy(qs.err, "Сервер недоступен", sizeof(qs.err));
         else snprintf(qs.err, sizeof(qs.err), "Ошибка сервера: HTTP %d", code);
         http.end();
+        notifyAdd(NT_QUOTES);
         return false;
     }
     JsonDocument filter;
@@ -42,6 +45,7 @@ bool fetchQuote(bool rnd, int idx) {
     http.end();
     if (e) {
         strlcpy(qs.err, "Ошибка ответа сервера", sizeof(qs.err));
+        notifyAdd(NT_QUOTES);
         return false;
     }
     qs.count = doc["count"] | 0;

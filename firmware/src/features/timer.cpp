@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "features/notifications_screen.h"
 
 TimerState tmr;
 
@@ -86,6 +87,7 @@ void tmrTick() {
     if (dv.open) freeDayView();                        // закрыть окна — показать, что время вышло
     pop = POP_NONE;
     qs.open = nw.open = st.open = calOpen = false;
+    notificationsForceClose();
     menuOpen = false;
     current = S_TIMER;
     drawCurrent(true);

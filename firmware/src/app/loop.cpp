@@ -1,6 +1,8 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
 #include "core/link_health.h"
+#include "core/notifications.h"
+#include "features/notifications_screen.h"
 
 void appSetup() {
     Serial.begin(74880);
@@ -16,6 +18,7 @@ void appSetup() {
     loadTheme();          // тема из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
     diagBegin();
+    notifyBegin();
     logoBegin();
     baroBegin();
 
@@ -99,6 +102,8 @@ void appLoop() {
         nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
         dataVersion++;
     }
+    LinkEvent lev;
+    while (linkHealthPollEvent(lev)) notifyLinkEvent(lev);
 
     // Датчик в комнате
     if (millis() - lastDht >= DHT_INTERVAL_MS) {
@@ -144,7 +149,7 @@ void appLoop() {
     bool away = overlayOpen() || current != homeScreen();
     if (away && (sp.running || ookla.running || nw.busy || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
     unsigned long idleFor = millis() - lastInteraction;
-    const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
+    const unsigned long idleLimit = (dv.open || notificationsOpen()) ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
     if (away && idleFor <= idleLimit && idleFor + COUNTDOWN_MS > idleLimit) {
         static unsigned long lastCd = 0;
         if (!countdownShown || millis() - lastCd >= 100) {
@@ -156,6 +161,7 @@ void appLoop() {
     if (away && idleFor > idleLimit) {
         countdownShown = false;
         if (pop) closePopup();
+        else if (notificationsOpen()) closeNotifications();
         else if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
         else if (st.open) closeSettings();

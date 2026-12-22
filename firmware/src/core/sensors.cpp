@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/history_request.h"
+#include "core/notifications.h"
 
 static_assert(sizeof(PressureHistory) % 4 == 0, "RTC history size must be 4-byte aligned");
 static_assert(RTC_OFFSET * 4 + sizeof(PressureHistory) <= 512, "RTC history does not fit");
@@ -113,6 +114,7 @@ void baroBegin() {
                         Adafruit_BMP280::STANDBY_MS_500);
     }
     Serial.printf("BMP280: %s\n", baro.present ? "найден" : "не найден");
+    if (!baro.present) notifyAdd(NT_BMP);
     histLoad();
 }
 
@@ -120,6 +122,9 @@ void readBaro() {
     if (!baro.present) return;
     float pa = bmp.readPressure();
     bool ok = !isnan(pa) && pa > 30000 && pa < 120000;
+    static bool wasOk = true;
+    if (!ok && wasOk) notifyAdd(NT_BMP);
+    wasOk = ok;
     if (ok) baro.hpa = pa / 100;
     baro.ok = ok;
     baro.version++;
@@ -146,6 +151,9 @@ Forecast pressureForecast() {
 void readIndoor() {
     TempAndHumidity th = dht.getTempAndHumidity();
     bool ok = dht.getStatus() == DHTesp::ERROR_NONE && !isnan(th.temperature) && !isnan(th.humidity);
+    static bool wasOk = true;
+    if (!ok && wasOk) notifyAdd(NT_DHT);
+    wasOk = ok;
     if (ok) {
         indoor.t = th.temperature + INDOOR_TEMP_OFFSET;
         indoor.h = th.humidity;

@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/notifications.h"
 
 uint8_t speedTab = 0;             // 0 — «Быстрый», 1 — «Speedtest»
 
@@ -70,6 +71,7 @@ bool speedRequest(bool start) {
         if (!start && ++fails < SPEED_MAX_FAILS) return false;
         fails = 0;
         strlcpy(sp.err, err, sizeof(sp.err));
+        notifyAdd(NT_SPEED);
         sp.running = false;
         sp.done = true;
         return false;
@@ -93,6 +95,7 @@ bool ooklaRequest(bool start) {
         if (!start && ++fails < SPEED_MAX_FAILS) return false;
         fails = 0;
         strlcpy(ookla.err, err, sizeof(ookla.err));
+        notifyAdd(NT_SPEED);
         ookla.running = false;
         ookla.done = true;
         return false;

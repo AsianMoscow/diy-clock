@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/notifications.h"
 
 bool weekReady = false;
 
@@ -29,6 +30,7 @@ bool fetchForecast() {
     http.useHTTP10(true);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/forecast")) {
         strlcpy(fcd.err, "Неверный адрес", sizeof(fcd.err));
+        notifyAdd(NT_FORECAST);
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
@@ -38,6 +40,7 @@ bool fetchForecast() {
         else if (code < 0) strlcpy(fcd.err, "Сервер недоступен", sizeof(fcd.err));
         else snprintf(fcd.err, sizeof(fcd.err), "Ошибка сервера: HTTP %d", code);
         http.end();
+        notifyAdd(NT_FORECAST);
         return false;
     }
     JsonDocument filter;
@@ -54,6 +57,7 @@ bool fetchForecast() {
     JsonVariantConst d = doc["data"];
     if (e || d.isNull()) {
         strlcpy(fcd.err, e ? "Ошибка ответа сервера" : "Прогноза пока нет", sizeof(fcd.err));
+        notifyAdd(NT_FORECAST);
         return false;
     }
     fcd.temp = jInt(d["temp"]);
@@ -270,7 +274,10 @@ bool fetchWeek() {
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, WEEK_PORT, "/api/v1/week")) return false;
+    if (!http.begin(client, SERVER_HOST, WEEK_PORT, "/api/v1/week")) {
+        notifyAdd(NT_WEEK);
+        return false;
+    }
     http.setUserAgent("DIYClock/" FW_FULL);
     JsonDocument filter;
     for (const char* k : {"date", "n", "t", "i"}) filter["days"][0][k] = true;
@@ -279,7 +286,10 @@ bool fetchWeek() {
               !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
     JsonArrayConst rows = doc["days"].as<JsonArrayConst>();
-    if (!ok || rows.size() != 7) return false;
+    if (!ok || rows.size() != 7) {
+        notifyAdd(NT_WEEK);
+        return false;
+    }
     int i = 0;
     for (JsonVariantConst row : rows) {
         WeekDay& day = weekDays[i++];

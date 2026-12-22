@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "features/notifications_screen.h"
 
 uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
 
@@ -18,6 +19,10 @@ void drawCurrent(bool full) {
     if (current != S_LOSSES) lossUnlocked = false;
     time_t now = time(nullptr);
     struct tm* t = localtime(&now);
+    if (notificationsOpen()) {
+        drawNotifications(full);
+        return;
+    }
     if (qs.open) {
         if (full) drawQuotes();
         return;
