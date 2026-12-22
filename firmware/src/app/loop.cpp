@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/link_health.h"
 
 void appSetup() {
     Serial.begin(74880);
@@ -36,10 +37,12 @@ void appSetup() {
     logoStage(2, "Загружаю данные…");
     readIndoor();
     readBaro();
-    linkOk = fetchData();
-    if (linkOk) lastSuccess = millis();
+    linkHealthBegin();
+    bool ok = fetchData();
+    linkOk = linkHealthOk();
+    if (ok) lastSuccess = millis();
     lastFetchAttempt = millis();
-    nextFetchDelay = linkOk ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
+    nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
     dataVersion++;
     if (!fetchHistory()) Serial.printf("History: %s\n", hist24.err);
 
@@ -62,6 +65,7 @@ void appLoop() {
     }
     service();
     if (otaActive) return;
+    linkHealthTick();
 
     // Диагностика памяти: минимум и фрагментация без лишнего шума в Serial.
     static unsigned long lastDiag = 0;
@@ -89,9 +93,10 @@ void appLoop() {
     // Опрос сервера
     if (!netDone && millis() - lastFetchAttempt >= nextFetchDelay) {
         lastFetchAttempt = millis();
-        linkOk = fetchData();
-        if (linkOk) lastSuccess = millis();
-        nextFetchDelay = linkOk ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
+        bool ok = fetchData();
+        linkOk = linkHealthOk();
+        if (ok) lastSuccess = millis();
+        nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
         dataVersion++;
     }
 

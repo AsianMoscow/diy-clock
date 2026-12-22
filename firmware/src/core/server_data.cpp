@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/link_health.h"
 
 NetLevel parseNetLevel(const char* s) {
     if (!s) return NL_UNKNOWN;
@@ -50,11 +51,13 @@ bool fetchData() {
     diagSample("сеть: старт");
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(linkErr, "Нет Wi-Fi", sizeof(linkErr));
+        linkHealthReport(false, LF_WIFI);
         return false;
     }
     if (!memAvailable(6144)) {
         strlcpy(linkErr, "Мало памяти", sizeof(linkErr));
         diagSample("сеть: память");
+        linkHealthReport(false, LF_MEMORY);
         return false;
     }
 
@@ -65,6 +68,7 @@ bool fetchData() {
 
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, API_PATH)) {
         strlcpy(linkErr, "Неверный адрес", sizeof(linkErr));
+        linkHealthReport(false, LF_SERVER);
         return false;
     }
 
@@ -75,6 +79,7 @@ bool fetchData() {
         else snprintf(linkErr, sizeof(linkErr), "HTTP %d", code);
         http.end();
         diagSample("сеть: ошибка");
+        linkHealthReport(false, code < 0 ? LF_SERVER : LF_HTTP);
         return false;
     }
 
@@ -123,6 +128,7 @@ bool fetchData() {
     if (err) {
         snprintf(linkErr, sizeof(linkErr), "Ошибка JSON: %s", err.c_str());
         diagSample("сеть: JSON");
+        linkHealthReport(false, LF_JSON);
         return false;
     }
 
@@ -184,6 +190,7 @@ bool fetchData() {
 
     linkErr[0] = '\0';
     diagSample("сеть: готово");
+    linkHealthReport(true, LF_NONE);
     return true;
 }
 
