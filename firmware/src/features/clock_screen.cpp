@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "features/balance.h"
 #include "app/clock_actions.h"
 #include "features/notifications_screen.h"
 
@@ -32,28 +33,9 @@ void drawTime(struct tm* t, bool full) {
     }
 }
 
-int balanceDays() { return M.balance > 0 ? (int)floorf(M.balance / DAILY_CHARGE_RUB + 1e-4f) : 0; }
-
 void drawBalanceCard() {
     const int x0 = CARD_X[0], x = x0 + CARD_PAD;
-    const bool stale = isStale(M.balanceS, STALE_BALANCE_SEC);
-    char v[24] = "—";
-    uint16_t cc = C_DIM, vc = C_DIM;
-    if (M.balanceS.has) {
-        fmtNum(v, sizeof(v), roundf(M.balance), 0);
-        uint16_t lvl = M.balance > 0 ? (balanceDays() <= BALANCE_BAD_DAYS ? C_BAD
-                       : (balanceDays() <= BALANCE_WARN_DAYS ? C_WARN : C_GOOD)) : C_BAD;
-        cc = stale ? C_DIM : lvl;
-        vc = stale ? C_DIM : (lvl == C_GOOD ? C_TEXT : lvl);
-    }
-    if (!drawnAlready(x0 + 1, CARD_Y + 1, cc)) {
-        tft.fillSmoothCircle(x + 12, CARD_Y + 26, 13, cc, C_CARD);
-        useFont(F_S);
-        txt("₽", x + 12, CARD_Y + 26 - tft.fontHeight() / 2 + 1, F_S, C_BG, cc, TC_DATUM, 0, false);
-    }
-    txt(v, x + 32, CARD_Y + 10, F_M, vc, C_CARD, TL_DATUM, CARD_IN - 32);
-    tft.drawFastHLine(x, CARD_Y + 50, CARD_IN, C_LINE);
-
+    Balance::drawSummary();
     const bool ws = isStale(M.weatherS, STALE_WEATHER_SEC) || !M.rise[0];
     if (!drawnAlready(x0 + 2, CARD_Y + 2, ws)) {
         drawSunEvent(x, CARD_Y + 60, true, ws ? C_DIM : C_WARN, C_CARD);

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "features/balance.h"
 #include "features/notifications_screen.h"
 #include "features/planets.h"
 
@@ -35,6 +36,11 @@ void drawCurrent(bool full) {
     }
     if (st.open) {
         drawSettings(full);
+        return;
+    }
+    if (pop == POP_BALANCE || pop == POP_PAY) {
+        if (full) Balance::draw(pop == POP_PAY);
+        else if (pop == POP_BALANCE) Balance::tick();
         return;
     }
     if (pop) {

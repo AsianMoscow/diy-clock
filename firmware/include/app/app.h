@@ -567,7 +567,6 @@ struct ForecastData {
     int nh = 0;
 };
 
-constexpr int PAY_BTN_X = 338, PAY_BTN_Y = 6, PAY_BTN_W = 130, PAY_BTN_H = 38;
 
 struct WeekDay {
     int32_t count;
@@ -753,7 +752,6 @@ void drawWeatherIcon(int cx, int cy, uint8_t ic, bool dim, uint16_t bg);
 void drawDigit(int x, int y, int d, bool big, uint16_t fg);
 void drawTime(struct tm* t, bool full);
 const char* plural(int n, const char* one, const char* few, const char* many);
-int balanceDays();
 void drawSunEvent(int x, int y, bool up, uint16_t c, uint16_t bg);
 void drawBalanceCard();
 void drawIndoorCard();
@@ -998,14 +996,10 @@ int16_t jInt(JsonVariantConst v);
 float jFloat(JsonVariantConst v);
 bool fetchForecast();
 void fmtTemp(char* out, size_t n, int16_t t);
-uint16_t balanceLevelColor(int days);
-void balanceTile(int x, const char* label, const char* value, DetailIcon icon, uint16_t color);
-void drawBalancePopup();
 void weatherMetric(int x, int y, uint8_t icon, const char* value, const char* note);
 void drawWeatherPopup();
 bool fetchWeek();
 void drawWeek(bool loading);
-void drawPayPopup();
 void drawPopup();
 void openPopup(PopKind k);
 void closePopup();

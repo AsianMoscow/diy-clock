@@ -96,88 +96,6 @@ void fmtTemp(char* out, size_t n, int16_t t) {
     else snprintf(out, n, "%s%d°", t > 0 ? "+" : (t < 0 ? "−" : ""), abs(t));
 }
 
-uint16_t balanceLevelColor(int days) {
-    return days <= BALANCE_BAD_DAYS ? C_BAD : (days <= BALANCE_WARN_DAYS ? C_WARN : C_GOOD);
-}
-
-void balanceTile(int x, const char* label, const char* value, DetailIcon icon, uint16_t color) {
-    panel(x, 50, 224, 76);
-    drawDetail(icon, x + 28, 88, color == C_TEXT ? C_ACCENT : color, C_CARD);
-    txt(label, x + 54, 57, F_S, C_TEXT2, C_CARD);
-    useFont(F_T);
-    FontId f = tft.textWidth(value) <= 160 ? F_T : F_M;
-    useFont(f);
-    if (tft.textWidth(value) > 160) f = F_S;
-    txt(value, x + 54, f == F_S ? 89 : 80, f, color, C_CARD);
-}
-
-void drawBalancePopup() {
-    tft.fillScreen(C_BG);
-    drawTitle("Баланс");
-    calButton(PAY_BTN_X, PAY_BTN_Y, PAY_BTN_W, PAY_BTN_H, "Пополнить", C_BTN, C_ACCENT, F_S);
-    const Section& source = M.balanceS;
-    if (!source.has) {
-        panel(12, 62, 456, 196);
-        drawDetail(DI_WALLET, CX, 113, C_DIM, C_CARD);
-        txt("Данных пока нет", CX, 146, F_M, C_TEXT, C_CARD, TC_DATUM);
-        txt("Коснитесь, чтобы закрыть", CX, 286, F_S, C_TEXT2, C_BG, TC_DATUM);
-        return;
-    }
-    const bool stale = !source.ok || isStale(source, STALE_BALANCE_SEC);
-    const int days = balanceDays();
-    const uint16_t lvl = stale ? C_DIM : balanceLevelColor(days);
-    const char* status = !source.ok ? "Кабинет недоступен" : stale ? "Данные устарели" :
-                         days == 0 ? "Пора пополнить" : days <= BALANCE_WARN_DAYS ? "Мало средств" : "Есть запас";
-    useFont(F_S);
-    int sx = 456 - tft.textWidth(status);
-    tft.fillSmoothCircle(sx - 13, 25, 5, stale ? C_WARN : lvl, C_BG);
-    txt(status, sx, 14, F_S, stale ? C_WARN : lvl, C_BG);
-    char b[96], num[24];
-    fmtNum(num, sizeof(num), M.balance, 2);
-    snprintf(b, sizeof(b), "%s ₽", num);
-    balanceTile(12, "На счёте", b, DI_WALLET, stale ? C_DIM : C_TEXT);
-    snprintf(b, sizeof(b), "%d %s", days, plural(days, "день", "дня", "дней"));
-    balanceTile(244, "Хватит на", b, DI_PAID, lvl);
-
-    if (days && timeValid() && !stale) {
-        time_t now = time(nullptr);
-        struct tm last = *localtime(&now);
-        last.tm_mday += days;
-        last.tm_hour = 12;
-        mktime(&last);
-        snprintf(b, sizeof(b), "Оплачено по %d %s, %s", last.tm_mday, monthsGen[last.tm_mon], dayNames[last.tm_wday]);
-    } else {
-        strlcpy(b, "Запас на 30 дней", sizeof(b));
-    }
-    txt(b, 18, 132, F_S, C_TEXT2, C_BG);
-    int covered = days < 30 ? days : 30;
-    snprintf(b, sizeof(b), "%d / 30", covered);
-    txt(b, 462, 132, F_S, lvl, C_BG, TR_DATUM);
-    tft.fillRoundRect(18, 160, 444, 8, 4, C_LINE);
-    if (covered) tft.fillRoundRect(18, 160, 444 * covered / 30, 8, 4, lvl);
-
-    const float month = DAILY_CHARGE_RUB * 30;
-    for (int i = 0; i < 2; ++i) {
-        int x = 12 + i * 232;
-        panel(x, 180, 224, 65);
-        txt(i ? "За 30 дней" : "Расход в сутки", x + 112, 184, F_S, C_TEXT2, C_CARD, TC_DATUM);
-        fmtNum(num, sizeof(num), i ? month : DAILY_CHARGE_RUB, 2);
-        snprintf(b, sizeof(b), "%s ₽", num);
-        txt(b, x + 112, 207, F_M, C_TEXT, C_CARD, TC_DATUM);
-    }
-    float need = month - M.balance;
-    if (stale) strlcpy(b, "Показан последний известный баланс", sizeof(b));
-    else if (need > 0.5f) {
-        fmtNum(num, sizeof(num), ceilf(need), 0);
-        snprintf(b, sizeof(b), "На 30 дней не хватает %s ₽", num);
-    } else strlcpy(b, days >= 30 ? "Средств хватит на 30 дней" : "Запас почти на 30 дней", sizeof(b));
-    txt(b, CX, 254, F_S, stale ? C_DIM : days <= BALANCE_WARN_DAYS ? lvl : C_TEXT, C_BG, TC_DATUM);
-    char age[32];
-    fmtAge(ageNow(source), age, sizeof(age));
-    snprintf(b, sizeof(b), "Обновлено %s", age);
-    txt(b, CX, 285, F_S, C_TEXT2, C_BG, TC_DATUM);
-}
-
 void weatherMetric(int x, int y, uint8_t icon, const char* value, const char* note) {
     panel(x, y, 126, 72);
     drawWeatherIcon(x + 24, y + 25, icon, false, C_CARD);
@@ -350,65 +268,8 @@ void drawWeek(bool loading) {
     txt("Погода · Донецкая область", CX, 288, F_S, C_TEXT2, C_BG, TC_DATUM);
 }
 
-void drawPayPopup() {
-    tft.fillScreen(C_BG);
-    drawTitle("Пополнение");
-
-    constexpr int QX = 16, QY = 46, QBOX = 220;
-    const char* text = BILL_PAY_URL;
-    uint8_t ver = qrVersionFor(strlen(text));
-    if (!ver) {
-        panel(QX, QY, QBOX, QBOX);
-        txt("Ссылка слишком длинная", QX + QBOX / 2, QY + QBOX / 2, F_S, C_WARN, C_CARD, TC_DATUM);
-    } else {
-        QRCode qr;
-        static uint8_t buf[420];
-        qrcode_initText(&qr, buf, ver, ECC_MEDIUM, text);
-        const int quiet = 2;
-        int scale = QBOX / (qr.size + 2 * quiet);
-        int side = scale * (qr.size + 2 * quiet);
-        int ox = QX + (QBOX - side) / 2, oy = QY + (QBOX - side) / 2;
-        tft.fillRoundRect(QX, QY, QBOX, QBOX, 10, 0xFFFF);
-        for (int y = 0; y < qr.size; y++)
-            for (int x = 0; x < qr.size; x++)
-                if (qrcode_getModule(&qr, x, y))
-                    tft.fillRect(ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale, 0x0000);
-    }
-
-    constexpr int RX = 252, RW = 212;
-    txt("Наведите камеру", RX, 48, F_S, C_TEXT2);
-    txt("телефона на код", RX, 68, F_S, C_TEXT2);
-    panel(RX, 102, RW, 112);
-    txt("Не хватает на 30 дней", RX + RW / 2, 114, F_S, C_TEXT2, C_CARD, TC_DATUM);
-    char val[32];
-    const bool has = M.balanceS.has;
-    const bool stale = has && (!M.balanceS.ok || isStale(M.balanceS, STALE_BALANCE_SEC));
-    if (!has) {
-        strlcpy(val, "—", sizeof(val));
-    } else {
-        float need = DAILY_CHARGE_RUB * 30 - M.balance;
-        if (need < 0.5f) need = 0;
-        char num[24];
-        fmtNum(num, sizeof(num), ceilf(need), 0);
-        snprintf(val, sizeof(val), "%s ₽", num);
-    }
-    useFont(F_T);
-    FontId vf = (has && tft.textWidth(val) > RW - 20) ? F_M : F_T;
-    txt(val, RX + RW / 2, vf == F_T ? 142 : 150, vf,
-        stale ? C_DIM : has ? C_TEXT : C_DIM, C_CARD, TC_DATUM);
-    const char* note = !has ? "Баланс неизвестен" : stale ? "По последнему известному" :
-                       (DAILY_CHARGE_RUB * 30 - M.balance > 0.5f ? "До оплаты 30 дней" : "Хватит на 30 дней");
-    txt(note, RX + RW / 2, 188, F_S, stale ? C_DIM : C_TEXT2, C_CARD, TC_DATUM);
-    txt("Вход в кабинет —", RX, 228, F_S, C_TEXT2);
-    txt("на смартфоне", RX, 248, F_S, C_TEXT2);
-
-    calButton(RX, 274, RW, 38, "Закрыть", C_ACCENT, C_BG, F_S);
-}
-
 void drawPopup() {
     if (pop == POP_WEEK) return drawWeek(false);
-    if (pop == POP_BALANCE) drawBalancePopup();
-    else if (pop == POP_PAY) drawPayPopup();
     else if (pop == POP_WEATHER) drawWeatherPopup();
 }
 

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "features/balance.h"
 #include "app/home_graph.h"
 #include "app/clock_actions.h"
 #include "features/notifications_screen.h"
@@ -20,12 +21,8 @@ void mainTap(int tx, int ty) {
         pop = POP_NONE;
         return drawCurrent(true);
     }
-    if (pop == POP_BALANCE) {
-        if (tx >= PAY_BTN_X && tx < PAY_BTN_X + PAY_BTN_W &&
-            ty >= PAY_BTN_Y && ty < PAY_BTN_Y + PAY_BTN_H) {
-            openPopup(POP_PAY);
-            return;
-        }
+    if (pop == POP_BALANCE || pop == POP_PAY) {
+        if (Balance::actionHit(tx, ty)) return openPopup(pop == POP_PAY ? POP_BALANCE : POP_PAY);
         return closePopup();
     }
     if (pop) return closePopup();
@@ -90,6 +87,7 @@ bool overlayOpen() {
 
 int touchKey(int x, int y) {
     if (menuOpen) return menuIndex(x, y);
+    if (pop == POP_BALANCE || pop == POP_PAY) return Balance::actionHit(x, y);
     if (st.open || nw.open) {
         if (st.open ? st.confirm : nw.confirm) return dialogOkHit(x, y);
         if (st.open && y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6)
