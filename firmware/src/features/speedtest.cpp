@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 uint8_t speedTab = 0;             // 0 — «Быстрый», 1 — «Speedtest»
 
@@ -10,9 +11,14 @@ GaugeAnim ga;
 
 GaugeGeo geo = GEO_FAST;
 
-bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc) {
+bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc,
+               bool ookla) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(err, "Нет Wi-Fi", errN);
+        return false;
+    }
+    if (!memAvailable(3072)) {
+        strlcpy(err, "Мало памяти", errN);
         return false;
     }
     WiFiClient client;
@@ -41,7 +47,17 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
         http.end();
         return false;
     }
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    JsonDocument filter;
+    if (ookla) {
+        for (const char* k : {"running", "done", "phase", "ping", "jitter", "dl", "ul",
+                              "loss", "server", "isp", "err"})
+            filter[k] = true;
+    } else {
+        for (const char* k : {"running", "done", "cur", "avg", "mb", "sec", "err"})
+            filter[k] = true;
+    }
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     return !e;
 }
@@ -50,7 +66,7 @@ bool speedRequest(bool start) {
     static int fails = 0;
     JsonDocument doc;
     char err[80];
-    if (!speedHttp("/api/v1/speed", start, err, sizeof(err), doc)) {
+    if (!speedHttp("/api/v1/speed", start, err, sizeof(err), doc, false)) {
         if (!start && ++fails < SPEED_MAX_FAILS) return false;
         fails = 0;
         strlcpy(sp.err, err, sizeof(sp.err));
@@ -73,7 +89,7 @@ bool ooklaRequest(bool start) {
     static int fails = 0;
     JsonDocument doc;
     char err[80];
-    if (!speedHttp("/api/v1/ookla", start, err, sizeof(err), doc)) {
+    if (!speedHttp("/api/v1/ookla", start, err, sizeof(err), doc, true)) {
         if (!start && ++fails < SPEED_MAX_FAILS) return false;
         fails = 0;
         strlcpy(ookla.err, err, sizeof(ookla.err));

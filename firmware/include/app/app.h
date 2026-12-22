@@ -278,9 +278,9 @@ constexpr int PNL_FACTS_Y = PNL_BTN_Y - PNL_BTN_H - 6;   // кнопка «Фа�
 
 struct HolidayEntry { const Holiday* h; uint8_t countries; };
 
-struct PLine { char t[96]; uint16_t c; uint8_t h; FontId f; };
+struct PLine { char t[72]; uint16_t c; uint8_t h; FontId f; };
 
-constexpr int PL_MAX = 40;
+constexpr int PL_MAX = 32;
 
 constexpr int PL_TEXT_W = PNL_IN - 18;   // справа место под стрелки и полосу прокрутки
 
@@ -342,7 +342,7 @@ constexpr unsigned long EYE_HOLD_MS = 3000;
 struct QuoteState {
     bool open = false;
     int i = 0, count = 0;
-    char text[1000] = "";
+    char text[912] = "";           // сервер ограничивает цитату 900 байтами + '\0'
     char author[80] = "";
     char err[48] = "";
 };
@@ -517,7 +517,7 @@ struct Gift { int16_t x, w, h; uint16_t box, ribbon; };
 
 extern const Gift GIFTS[];
 
-constexpr int FW_SPARKS = 96, FW_ROCKETS = 3;
+constexpr int FW_SPARKS = 72, FW_ROCKETS = 3;
 
 struct Spark { float x, y, vx, vy; int16_t px, py; uint8_t life, max, sz; uint16_t col; bool on; };
 
@@ -525,7 +525,7 @@ struct Rocket { float x, y, vy; int16_t px, py; int16_t burstY; uint16_t col; bo
 
 extern const uint16_t FW_COLORS[];
 
-constexpr int SNOW_N = 46;
+constexpr int SNOW_N = 36;
 
 struct Snow { float x, y, vy, drift; int16_t px, py; uint8_t s; };
 

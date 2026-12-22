@@ -1,10 +1,15 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 QuoteState qs;
 
 bool fetchQuote(bool rnd, int idx) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(qs.err, "Нет Wi-Fi", sizeof(qs.err));
+        return false;
+    }
+    if (!memAvailable(3072)) {
+        strlcpy(qs.err, "Мало памяти", sizeof(qs.err));
         return false;
     }
     WiFiClient client;
@@ -26,8 +31,14 @@ bool fetchQuote(bool rnd, int idx) {
         http.end();
         return false;
     }
+    JsonDocument filter;
+    filter["count"] = true;
+    filter["i"] = true;
+    filter["text"] = true;
+    filter["author"] = true;
     JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     if (e) {
         strlcpy(qs.err, "Ошибка ответа сервера", sizeof(qs.err));

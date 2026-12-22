@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/history_request.h"
+#include "core/diagnostics.h"
 
 History hist24;
 
@@ -20,6 +21,10 @@ bool requestHistory(int hours, int points) {
         strlcpy(hist24.err, "Нет Wi-Fi", sizeof(hist24.err));
         return false;
     }
+    if (!memAvailable(3072)) {
+        strlcpy(hist24.err, "Мало памяти", sizeof(hist24.err));
+        return false;
+    }
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS + 2000);
@@ -35,8 +40,14 @@ bool requestHistory(int hours, int points) {
         http.end();
         return false;
     }
+    JsonDocument filter;
+    filter["t"][0] = true;
+    filter["p"][0] = true;
+    filter["end"] = true;
+    filter["step"] = true;
     JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     if (e) {
         strlcpy(hist24.err, "Ошибка ответа сервера", sizeof(hist24.err));

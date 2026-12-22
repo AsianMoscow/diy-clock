@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 bool weekReady = false;
 
@@ -18,6 +19,10 @@ bool fetchForecast() {
         strlcpy(fcd.err, "Нет Wi-Fi", sizeof(fcd.err));
         return false;
     }
+    if (!memAvailable(4096)) {
+        strlcpy(fcd.err, "Мало памяти", sizeof(fcd.err));
+        return false;
+    }
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
@@ -35,8 +40,16 @@ bool fetchForecast() {
         http.end();
         return false;
     }
+    JsonDocument filter;
+    for (const char* k : {"temp", "feels", "hum", "tmax", "tmin", "pop", "press",
+                          "wind", "gust", "uv", "psum", "daylen", "icon", "desc",
+                          "wdir", "rise", "set"})
+        filter["data"][k] = true;
+    for (const char* k : {"h", "t", "p", "i"})
+        filter["data"]["hours"][0][k] = true;
     JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     JsonVariantConst d = doc["data"];
     if (e || d.isNull()) {
@@ -252,14 +265,18 @@ void drawWeatherPopup() {
 
 bool fetchWeek() {
     if (WiFi.status() != WL_CONNECTED) return false;
+    if (!memAvailable(4096)) return false;
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.useHTTP10(true);
     if (!http.begin(client, SERVER_HOST, WEEK_PORT, "/api/v1/week")) return false;
     http.setUserAgent("DIYClock/" FW_FULL);
+    JsonDocument filter;
+    for (const char* k : {"date", "n", "t", "i"}) filter["days"][0][k] = true;
     JsonDocument doc;
-    bool ok = http.GET() == HTTP_CODE_OK && !deserializeJson(doc, http.getStream());
+    bool ok = http.GET() == HTTP_CODE_OK &&
+              !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
     JsonArrayConst rows = doc["days"].as<JsonArrayConst>();
     if (!ok || rows.size() != 7) return false;

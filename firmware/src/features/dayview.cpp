@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 DvSwipe dsw;
 
@@ -281,14 +282,12 @@ void dvLoad(bool first ) {
 
 void openDayView() {
     if (!cal.sel) return;
-    if (!dv.buf) dv.buf = (char*)malloc(DV_BUF);
-    if (!dv.lines) dv.lines = (DvLine*)malloc(sizeof(DvLine) * DV_LINES);
-    if (!dv.buf || !dv.lines) {       // памяти не хватило — остаёмся в календаре
-        free(dv.buf);
-        free(dv.lines);
-        dv.buf = nullptr;
-        dv.lines = nullptr;
-        return;
+    if (!dv.buf) {                    // один блок: меньше риск фрагментации heap
+        const size_t need = DV_BUF + sizeof(DvLine) * DV_LINES;
+        if (!memAvailable(need)) return;
+        dv.buf = (char*)malloc(need);
+        if (!dv.buf) return;          // памяти не хватило — остаёмся в календаре
+        dv.lines = (DvLine*)(dv.buf + DV_BUF);
     }
     dv.open = true;
     dsw = DvSwipe();
@@ -297,8 +296,7 @@ void openDayView() {
 
 void freeDayView() {
     dv.open = false;
-    free(dv.buf);
-    free(dv.lines);
+    free(dv.buf);                     // lines указывает внутрь того же блока
     dv.buf = nullptr;
     dv.lines = nullptr;
     dv.count = dv.used = 0;

@@ -1,10 +1,15 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 NetWin nw;
 
 bool fetchNet(bool force) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
+        return false;
+    }
+    if (!memAvailable(4096)) {
+        strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
         return false;
     }
     WiFiClient client;
@@ -24,8 +29,14 @@ bool fetchNet(bool force) {
         http.end();
         return false;
     }
+    JsonDocument filter;
+    for (const char* k : {"state", "ok", "age"}) filter[k] = true;
+    filter["host"]["uptime"] = true;
+    filter["host"]["load"] = true;
+    for (const char* k : {"name", "ok", "ms", "err"}) filter["checks"][0][k] = true;
     JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     if (e) {
         strlcpy(nw.err, "Ошибка ответа сервера", sizeof(nw.err));
@@ -185,6 +196,10 @@ bool postReboot() {
     }
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
+        return false;
+    }
+    if (!memAvailable(1024)) {
+        strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
         return false;
     }
     WiFiClient client;
