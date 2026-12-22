@@ -54,7 +54,7 @@ bool fetchData() {
         linkHealthReport(false, LF_WIFI);
         return false;
     }
-    if (!memAvailable(6144)) {
+    if (!memAvailable(2560)) {
         strlcpy(linkErr, "Мало памяти", sizeof(linkErr));
         diagSample("сеть: память");
         linkHealthReport(false, LF_MEMORY);
@@ -83,47 +83,10 @@ bool fetchData() {
         return false;
     }
 
-    // Разбираем только нужные часы поля: остальной ответ сервера не попадает в heap.
-    JsonDocument filter;
-    const char* sections[] = {"balance", "weather", "rates", "commodities", "crypto", "losses"};
-    for (const char* s : sections) {
-        filter[s]["ok"] = true;
-        filter[s]["age"] = true;
-    }
-    filter["balance"]["data"]["val"] = true;
-    filter["balance"]["data"]["low"] = true;
-    filter["weather"]["data"]["temp"] = true;
-    filter["weather"]["data"]["icon"] = true;
-    filter["weather"]["data"]["desc"] = true;
-    filter["weather"]["data"]["rise"] = true;
-    filter["weather"]["data"]["set"] = true;
-    const char* secKeys[] = {"rates", "commodities", "crypto"};
-    const char* quoteKeys[][5] = {
-        {"usd", "eur", "cny", "eur_usd", "usd_cny"},
-        {"brent", "wti", "gas", "heating", nullptr},
-        {"btc", "eth", "sol", "ton", nullptr},
-    };
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; quoteKeys[i][j] && j < 5; j++) {
-            JsonObject q = filter[secKeys[i]]["data"][quoteKeys[i][j]];
-            q["val"] = true;
-            q["chg"] = true;
-            q["pct"] = true;
-        }
-    }
-    filter["losses"]["data"]["day"] = true;
-    const char* lossKeys[] = {"personnel", "tanks", "apv", "artillery", "uav"};
-    for (const char* k : lossKeys) {
-        filter["losses"]["data"][k]["total"] = true;
-        filter["losses"]["data"][k]["inc"] = true;
-    }
-    filter["net"]["state"] = true;
-    filter["net"]["ok"] = true;
-    filter["net"]["total"] = true;
-
+    // Ответ /clock компактный (~1,4 КБ); разбираем его целиком без отдельного фильтра,
+    // чтобы не тратить heap на дерево фильтра и не фрагментировать его.
     JsonDocument doc;
-    DeserializationError err = deserializeJson(doc, http.getStream(),
-                                               DeserializationOption::Filter(filter));
+    DeserializationError err = deserializeJson(doc, http.getStream());
     http.end();
     if (err) {
         snprintf(linkErr, sizeof(linkErr), "Ошибка JSON: %s", err.c_str());
