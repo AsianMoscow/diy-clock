@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 NetLevel parseNetLevel(const char* s) {
     if (!s) return NL_UNKNOWN;
@@ -46,6 +47,7 @@ WeatherIcon parseIcon(const char* s) {
 }
 
 bool fetchData() {
+    diagSample("сеть: старт");
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(linkErr, "Нет Wi-Fi", sizeof(linkErr));
         return false;
@@ -67,6 +69,7 @@ bool fetchData() {
         if (code < 0) strlcpy(linkErr, "Сервер недоступен", sizeof(linkErr));
         else snprintf(linkErr, sizeof(linkErr), "HTTP %d", code);
         http.end();
+        diagSample("сеть: ошибка");
         return false;
     }
 
@@ -75,6 +78,7 @@ bool fetchData() {
     http.end();
     if (err) {
         snprintf(linkErr, sizeof(linkErr), "Ошибка JSON: %s", err.c_str());
+        diagSample("сеть: JSON");
         return false;
     }
 
@@ -135,6 +139,7 @@ bool fetchData() {
     netSum.total = n["total"] | 0;
 
     linkErr[0] = '\0';
+    diagSample("сеть: готово");
     return true;
 }
 

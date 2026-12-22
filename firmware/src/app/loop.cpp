@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 
 void appSetup() {
     Serial.begin(74880);
@@ -13,6 +14,7 @@ void appSetup() {
     tft.setTouch(touchCal);
     loadTheme();          // тема из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
+    diagBegin();
     logoBegin();
     baroBegin();
 
@@ -60,6 +62,13 @@ void appLoop() {
     }
     service();
     if (otaActive) return;
+
+    // Диагностика памяти: минимум и фрагментация без лишнего шума в Serial.
+    static unsigned long lastDiag = 0;
+    if (millis() - lastDiag >= 10000UL) {
+        lastDiag = millis();
+        diagSample("цикл");
+    }
 
     // Сеть — не больше одного запроса за проход loop(), между ними успевает OTA.
     bool netDone = false;
