@@ -551,46 +551,6 @@ struct ChartStyle {
     int roundTo;           // шкала округляется до (в десятых)
 };
 
-extern const uint16_t SPACE;   // тёмно-синий «космос»
-
-struct PlanetDef {
-    const char* name;
-    float l0, n;              // средняя долгота на J2000, градусы; скорость, градусы в сутки
-    uint8_t rx;               // полуось орбиты на экране (по горизонтали)
-    uint8_t r;                // радиус кружка
-    uint16_t c;
-};
-
-extern const PlanetDef PLANETS[];
-
-constexpr int PLN = 8;
-
-constexpr int SS_CX = 240, SS_CY = 176;
-
-constexpr float SS_TILT = 0.48f;              // сплющенность эллипсов — «взгляд сбоку сверху»
-
-constexpr int SS_SUN_R = 12;
-
-constexpr int SS_STARS = 48;
-
-constexpr unsigned long SS_INTRO_MS = 2800;
-
-constexpr float SS_INTRO_DAYS = 120;
-
-struct SolarState {
-    int16_t px[PLN], py[PLN];                  // где нарисованы планеты
-    bool drawn = false;
-    int16_t sx[SS_STARS], sy[SS_STARS];
-    uint8_t sb[SS_STARS];                     // яркость звезды
-    unsigned long t0 = 0, lastFrame = 0, lastTwinkle = 0, lastSun = 0;
-    bool intro = false;
-    float moonA = 0;
-    int16_t mx = -100, my = -100;
-    uint8_t sunPhase = 0;
-};
-
-constexpr int MOON_RX = 12, MOON_RY = 9;
-
 enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_PAY, POP_WEATHER, POP_WEEK };
 
 struct ForecastHour { char h[6]; int16_t t, p; WeatherIcon i; };
@@ -725,7 +685,6 @@ extern Rocket rockets[FW_ROCKETS];
 extern Snow snow[SNOW_N];
 extern SegDigit fsDigs[6];
 extern History hist24;
-extern SolarState ss;
 extern PopKind pop;
 extern ForecastData fcd;
 extern WeekDay weekDays[7];
@@ -1035,22 +994,6 @@ void drawNewYear(bool full);
 bool postSensors();
 bool fetchHistory();
 void drawGraph(bool full);
-int ssRy(int rx);
-float planetLon(int i, float days);
-void planetXY(int i, float days, int& x, int& y);
-float daysJ2000();
-uint16_t starColor(uint8_t b);
-void drawOrbit(int i);
-void drawSunCore();
-void drawCorona();
-void drawSun();
-void drawPlanet(int i, int x, int y);
-void ssRestore(int x, int y, int r, int skip = -1);
-void drawMoon();
-void drawSolarStatic();
-bool ssBoxFree(int x0, int y0, int w, int h);
-void drawSolarLabels();
-void drawPlanets(bool full);
 int16_t jInt(JsonVariantConst v);
 float jFloat(JsonVariantConst v);
 bool fetchForecast();

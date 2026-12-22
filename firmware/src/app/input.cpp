@@ -2,6 +2,7 @@
 #include "app/home_graph.h"
 #include "app/clock_actions.h"
 #include "features/notifications_screen.h"
+#include "features/planets.h"
 
 MainTouch mt;
 
@@ -40,7 +41,9 @@ void mainTap(int tx, int ty) {
         drawCurrent(true);
         return;
     }
-    if (current == S_TIMER) {
+    if (current == S_PLANETS) {
+        Planets::tap(tx, ty);
+    } else if (current == S_TIMER) {
         timerTap(tx, ty);
     } else if (current == S_CALC) {
         calcTap(tx, ty);
@@ -118,6 +121,7 @@ int touchKey(int x, int y) {
     if (weekHit(x, y)) return 80;
     if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
     if (y >= HOME_TAP_Y && current != homeScreen()) return -3;
+    if (current == S_PLANETS) return Planets::hit(x, y);
     if (current == S_CALC) return calcIndex(x, y);
     if (current == S_TIMER) return timerIndex(x, y);
     if (current == S_CLOCK) {
