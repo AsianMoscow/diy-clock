@@ -137,7 +137,7 @@ enum FontId : uint8_t { F_NONE, F_S, F_M, F_T };
 
 struct DrawCacheEntry { int16_t x, y; uint32_t h; };
 
-constexpr int DRAW_CACHE_N = 48;
+constexpr int DRAW_CACHE_N = 32;
 
 enum Screen : uint8_t { S_CLOCK, S_TIMER, S_NEWYEAR, S_PLANETS, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_CALC, S_COUNT };
 
@@ -280,7 +280,7 @@ struct HolidayEntry { const Holiday* h; uint8_t countries; };
 
 struct PLine { char t[72]; uint16_t c; uint8_t h; FontId f; };
 
-constexpr int PL_MAX = 32;
+constexpr int PL_MAX = 24;
 
 constexpr int PL_TEXT_W = PNL_IN - 18;   // справа место под стрелки и полосу прокрутки
 
@@ -294,7 +294,7 @@ struct DvLine { uint16_t off; uint8_t len; uint8_t kind; };
 
 constexpr int DV_BUF = 6144;          // текст дня (сервер отдаёт до ~4,6 КБ) + наши праздники
 
-constexpr int DV_LINES = 260;
+constexpr int DV_LINES = 200;
 
 constexpr int DV_X = 16, DV_Y0 = 58, DV_Y1 = 266, DV_RIGHT = W - 6;
 
@@ -360,10 +360,10 @@ constexpr int NET_MAX = 8;
 constexpr unsigned long NET_FORCE_TIMEOUT_MS = 20000;   // ручная проверка идёт несколько секунд
 
 struct NetCheck {
-    char name[64];
+    char name[40];
     bool ok;
     int ms;          // -1 — нет замера
-    char err[48];
+    char err[32];
 };
 
 struct NetWin {
@@ -379,7 +379,7 @@ struct NetWin {
     int okCnt = 0;
     long age = -1;                 // возраст результатов на сервере в момент запроса, сек
     unsigned long fetchedAt = 0;
-    char err[120] = "";
+    char err[88] = "";
     bool info = false;             // err — не ошибка, а сообщение (перезагрузка пошла)
     NetCheck checks[NET_MAX];
 };
@@ -517,7 +517,7 @@ struct Gift { int16_t x, w, h; uint16_t box, ribbon; };
 
 extern const Gift GIFTS[];
 
-constexpr int FW_SPARKS = 72, FW_ROCKETS = 3;
+constexpr int FW_SPARKS = 48, FW_ROCKETS = 3;
 
 struct Spark { float x, y, vx, vy; int16_t px, py; uint8_t life, max, sz; uint16_t col; bool on; };
 
@@ -525,7 +525,7 @@ struct Rocket { float x, y, vy; int16_t px, py; int16_t burstY; uint16_t col; bo
 
 extern const uint16_t FW_COLORS[];
 
-constexpr int SNOW_N = 36;
+constexpr int SNOW_N = 28;
 
 struct Snow { float x, y, vy, drift; int16_t px, py; uint8_t s; };
 
@@ -571,7 +571,7 @@ constexpr float SS_TILT = 0.48f;              // сплющенность элл
 
 constexpr int SS_SUN_R = 12;
 
-constexpr int SS_STARS = 70;
+constexpr int SS_STARS = 48;
 
 constexpr unsigned long SS_INTRO_MS = 2800;
 
@@ -824,7 +824,7 @@ long dayIndex(int y, int m, int d);
 int weekdayOf(int y, int m, int d);
 int firstCol(int y, int m);
 void calendarToday();
-int wrapText(const char* s, int maxW, char out[][128], int maxLines, FontId f = F_S);
+int wrapText(const char* s, int maxW, char out[][96], int maxLines, FontId f = F_S);
 int holidayEntries(int y, int m, int d, HolidayEntry* out, int max);
 const char* countryName(uint8_t c);
 void plAdd(const char* t, uint16_t c, uint8_t h = 22, FontId f = F_S);
@@ -913,7 +913,7 @@ void drawNetButtons();
 size_t qrEscape(char* out, size_t n, const char* s);
 void buildWifiQrText(char* out, size_t n);
 uint8_t qrVersionFor(size_t len);
-int wrapChars(const char* s, int maxW, char out[][128], int maxLines, FontId f);
+int wrapChars(const char* s, int maxW, char out[][96], int maxLines, FontId f);
 void drawWifiQr();
 bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc);
 bool speedRequest(bool start);

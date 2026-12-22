@@ -32,8 +32,9 @@ void drawSettingsInfo() {
     infoCell(0, 1, "Макс. блок", b);
     snprintf(b, sizeof(b), "%u %%", (unsigned)ESP.getHeapFragmentation());
     infoCell(0, 2, "Фрагментация", b);
-    snprintf(b, sizeof(b), "%u КБ", (unsigned)(diagNow().minFree / 1024));
-    infoCell(0, 3, "Мин. RAM", b);
+    snprintf(b, sizeof(b), "%u КБ/%u", (unsigned)(diagNow().minFree / 1024),
+             (unsigned)(diagNow().minStack > 9999 ? 9999 : diagNow().minStack));
+    infoCell(0, 3, "RAM/стек", b);
     snprintf(b, sizeof(b), "%u МГц", (unsigned)ESP.getCpuFreqMHz());
     infoCell(0, 4, "Процессор", b);
 

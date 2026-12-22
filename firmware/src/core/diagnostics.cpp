@@ -4,11 +4,14 @@
 #include "core/diagnostics.h"
 #include "core/notifications.h"
 
-static HeapDiag hd = {0, 0xFFFFFFFFu, 0, 0xFFFFFFFFu, 0, 0, "старт"};
+static HeapDiag hd = {0, 0xFFFFFFFFu, 0, 0xFFFFFFFFu, 0, 0, 0xFFFFFFFFu, 0, 0, "старт"};
 
 void diagBegin() {
     hd.minFree = 0xFFFFFFFFu;
     hd.minBlock = 0xFFFFFFFFu;
+    hd.minStack = 0xFFFFFFFFu;
+    hd.oomBlocked = 0;
+    hd.resetReason = ESP.getResetInfoPtr()->reason;
     hd.samples = 0;
     diagSample("старт");
 }
@@ -27,12 +30,18 @@ void diagSample(const char* op) {
                       (unsigned)f, (unsigned)b, (unsigned)hd.frag, op);
     }
     if (b < hd.minBlock) hd.minBlock = b;
+    uint32_t st = ESP.getFreeContStack();
+    if (st < hd.minStack) {
+        hd.minStack = st;
+        if (st < 768) Serial.printf("Стек: мало свободно %u байт — %s\n", (unsigned)st, op);
+    }
 }
 
 const HeapDiag& diagNow() { return hd; }
 
 bool memAvailable(size_t bytes) {
     if (ESP.getMaxFreeBlockSize() > bytes && ESP.getFreeHeap() > bytes + 2048) return true;
+    hd.oomBlocked++;
     notifyAdd(NT_MEMORY);
     return false;
 }

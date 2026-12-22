@@ -76,7 +76,7 @@ static void drawList() {
         int ry = NTC_LIST_Y + r * NTC_ROW_H;
         tft.fillSmoothCircle(NTC_LIST_X + 8, ry + 23, 6, noticeColor(n.type), C_CARD);
         char title[48];
-        strlcpy(title, noticeTitle(n.type), sizeof(title));
+        noticeTitle(n.type, title, sizeof(title));
         trimTo(title, F_S, NTC_TEXT_W);
         txt(title, NTC_TEXT_X, ry + 1, F_S, C_TEXT, C_CARD, TL_DATUM);
         char meta[96];

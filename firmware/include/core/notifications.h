@@ -45,6 +45,6 @@ const Notice& notifyAt(uint8_t i);
 bool notifyUnread();
 uint8_t notifyUnreadCount();
 uint32_t notifyVersion();
-const char* noticeTitle(uint8_t type);
+void noticeTitle(uint8_t type, char* out, size_t n);
 uint16_t noticeColor(uint8_t type);
 void notifyLinkEvent(const LinkEvent& ev);

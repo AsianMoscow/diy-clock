@@ -12,6 +12,9 @@ struct HeapDiag {
     uint32_t minBlock;
     uint32_t frag;
     uint32_t samples;
+    uint32_t minStack;
+    uint32_t oomBlocked;
+    uint8_t resetReason;
     const char* lastOp;
 };
 

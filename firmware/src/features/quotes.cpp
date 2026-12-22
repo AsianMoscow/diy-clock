@@ -62,7 +62,7 @@ void buildQuoteLines(FontId f, uint8_t lh) {
     while (*p) {
         const char* nl = strchr(p, '\n');
         int len = nl ? (int)(nl - p) : (int)strlen(p);
-        char para[400];
+        char para[160];
         snprintf(para, sizeof(para), "%.*s", len, p);
         if (para[0]) plWrap(para, C_TEXT, f, Q_TEXT_W, lh);
         else plAdd("", C_TEXT, lh / 2, f);

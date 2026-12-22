@@ -85,7 +85,7 @@ void appLoop() {
     static unsigned long lastPost = 0;
     static unsigned long nextPostDelay = SENSORS_POST_MS;
     static bool postDue = true;
-    if (timeValid() && WiFi.status() == WL_CONNECTED &&
+    if (!dv.open && timeValid() && WiFi.status() == WL_CONNECTED &&
         (postDue || millis() - lastPost >= nextPostDelay)) {
         postDue = false;
         lastPost = millis();
@@ -94,7 +94,7 @@ void appLoop() {
     }
 
     // Опрос сервера
-    if (!netDone && millis() - lastFetchAttempt >= nextFetchDelay) {
+    if (!netDone && !dv.open && millis() - lastFetchAttempt >= nextFetchDelay) {
         lastFetchAttempt = millis();
         bool ok = fetchData();
         linkOk = linkHealthOk();

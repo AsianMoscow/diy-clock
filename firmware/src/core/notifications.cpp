@@ -61,24 +61,45 @@ uint8_t notifyUnreadCount() {
 
 uint32_t notifyVersion() { return version; }
 
-const char* noticeTitle(uint8_t type) {
+void noticeTitle(uint8_t type, char* out, size_t n) {
+    static const char t_wifi[] PROGMEM = "Нет Wi-Fi";
+    static const char t_server[] PROGMEM = "Сервер недоступен";
+    static const char t_http[] PROGMEM = "Ошибка HTTP";
+    static const char t_json[] PROGMEM = "Ошибка данных";
+    static const char t_mem[] PROGMEM = "Мало свободной памяти";
+    static const char t_dht[] PROGMEM = "Датчик DHT22 не отвечает";
+    static const char t_bmp[] PROGMEM = "Датчик BMP280 не отвечает";
+    static const char t_up[] PROGMEM = "Связь восстановлена";
+    static const char t_history[] PROGMEM = "История давления";
+    static const char t_quotes[] PROGMEM = "Цитаты недоступны";
+    static const char t_forecast[] PROGMEM = "Прогноз недоступен";
+    static const char t_week[] PROGMEM = "Календарь природы";
+    static const char t_net[] PROGMEM = "Проверка сети";
+    static const char t_speed[] PROGMEM = "Тест скорости";
+    static const char t_data[] PROGMEM = "Ошибка источника";
+    static const char t_event[] PROGMEM = "Событие";
+    const char* p = t_event;
     switch (type) {
-        case NT_WIFI:     return "Нет Wi-Fi";
-        case NT_SERVER:   return "Сервер недоступен";
-        case NT_HTTP:     return "Ошибка HTTP";
-        case NT_JSON:     return "Ошибка данных";
-        case NT_MEMORY:   return "Мало свободной памяти";
-        case NT_DHT:      return "Датчик DHT22 не отвечает";
-        case NT_BMP:      return "Датчик BMP280 не отвечает";
-        case NT_LINK_UP:  return "Связь восстановлена";
-        case NT_HISTORY:  return "История давления";
-        case NT_QUOTES:   return "Цитаты недоступны";
-        case NT_FORECAST: return "Прогноз недоступен";
-        case NT_WEEK:     return "Календарь природы";
-        case NT_NETCHECK: return "Проверка сети";
-        case NT_SPEED:    return "Тест скорости";
-        case NT_DATA:     return "Ошибка источника";
-        default:          return "Событие";
+        case NT_WIFI: p = t_wifi; break;
+        case NT_SERVER: p = t_server; break;
+        case NT_HTTP: p = t_http; break;
+        case NT_JSON: p = t_json; break;
+        case NT_MEMORY: p = t_mem; break;
+        case NT_DHT: p = t_dht; break;
+        case NT_BMP: p = t_bmp; break;
+        case NT_LINK_UP: p = t_up; break;
+        case NT_HISTORY: p = t_history; break;
+        case NT_QUOTES: p = t_quotes; break;
+        case NT_FORECAST: p = t_forecast; break;
+        case NT_WEEK: p = t_week; break;
+        case NT_NETCHECK: p = t_net; break;
+        case NT_SPEED: p = t_speed; break;
+        case NT_DATA: p = t_data; break;
+        default: break;
+    }
+    if (n) {
+        strncpy_P(out, p, n - 1);
+        out[n - 1] = '\0';
     }
 }
 
