@@ -63,8 +63,9 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
 - **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
   `https://clock.195-181-210-161.sslip.io/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
-  служба `diy-clock-hook` (:8099), сборка из `dev` в `/var/lib/diy-clock/firmware/`, RPi-таймер
-  `diy-clock-ota.timer` шьёт часы с токеном `/etc/diy-clock/ota.token`. Пароль OTA не задан.
+  служба `diy-clock-hook` (:8099). С T-034 push в `dev` только собирает прошивку, push в `main`
+  собирает и публикует `/var/lib/diy-clock/firmware/` для RPi-таймера `diy-clock-ota.timer`
+  (токен `/etc/diy-clock/ota.token`); результаты сборок — в `BUILD.md`. Пароль OTA не задан.
 - **T-008 (2026-12-20, `3.9.11-test`):** тема «Графит», округлые цифры, двухцветные иконки,
   меню 4×2 или 3×3 в праздник, подсветка кнопок и выбор при отпускании. Рисунки генерирует
   `firmware/tools/make_art.py`, превью — `preview.png`. Сборка из отдельной ветки `test`;
@@ -100,8 +101,8 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   секреты — `firmware/include/secrets.h` (не в git).
 - `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
   (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
-  и `hook_server.py` (webhook GitHub + выдача OTA-сборок), `build-firmware.sh` (сборка из `dev`
-  в `/var/lib/diy-clock/firmware/`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
+  и `hook_server.py` (webhook GitHub для `dev`/`main` + выдача OTA-сборок), `build-firmware.sh`
+  (отдельная сборка веток, OTA только из `main`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
 - `VPS.md` — шпаргалка VPS; `README.md` — оглавление документации; `LICENSE` — GPL-3.0-only
   (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
