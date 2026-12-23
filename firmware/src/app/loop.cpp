@@ -1,7 +1,9 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
+#include "core/inet_state.h"
 #include "core/link_health.h"
 #include "core/notifications.h"
+#include "features/net_check.h"
 #include "features/notifications_screen.h"
 
 void appSetup() {
@@ -19,6 +21,7 @@ void appSetup() {
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
     diagBegin();
     notifyBegin();
+    inetStateBegin();
     logoBegin();
     baroBegin();
 
@@ -92,6 +95,9 @@ void appLoop() {
         nextPostDelay = postSensors() ? SENSORS_POST_MS : SENSORS_RETRY_MS;
         netDone = true;
     }
+
+    // Автоматическая проверка Internet checker раз в 5 минут (force=1)
+    netAutoCheckTick(netDone);
 
     // Опрос сервера
     if (!netDone && !dv.open && millis() - lastFetchAttempt >= nextFetchDelay) {

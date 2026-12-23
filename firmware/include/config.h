@@ -28,6 +28,9 @@ constexpr unsigned long SCREEN_TIMEOUT_MS  = 60UL * 1000;  // возврат н�
 constexpr unsigned long COUNTDOWN_MS       = 3UL * 1000;   // последние секунды — отсчёт в правом нижнем углу
 constexpr unsigned long DAY_VIEW_TIMEOUT_MS = 90UL * 1000; // карточка дня в календаре: время на чтение
 constexpr unsigned long AGE_REDRAW_MS      = 30UL * 1000;  // обновление подписей "Xm ago"
+constexpr unsigned long NET_AUTO_FIRST_MS   = 20UL * 1000;  // первая фоновая проверка сети после старта
+constexpr unsigned long NET_AUTO_CHECK_MS   = 5UL * 60 * 1000;  // автоматическая проверка Internet checker
+constexpr unsigned long NET_AUTO_TIMEOUT_MS = 12UL * 1000;  // таймаут фоновой проверки force=1
 
 // --- Когда данные считаются устаревшими, сек ---
 constexpr long STALE_BALANCE_SEC = 3L * 3600;

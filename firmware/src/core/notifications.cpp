@@ -77,6 +77,9 @@ void noticeTitle(uint8_t type, char* out, size_t n) {
     static const char t_net[] PROGMEM = "Проверка сети";
     static const char t_speed[] PROGMEM = "Тест скорости";
     static const char t_data[] PROGMEM = "Ошибка источника";
+    static const char t_inet_down[] PROGMEM = "Интернет недоступен";
+    static const char t_inet_part[] PROGMEM = "Интернет с перебоями";
+    static const char t_inet_up[] PROGMEM = "Интернет восстановлен";
     static const char t_event[] PROGMEM = "Событие";
     const char* p = t_event;
     switch (type) {
@@ -95,6 +98,9 @@ void noticeTitle(uint8_t type, char* out, size_t n) {
         case NT_NETCHECK: p = t_net; break;
         case NT_SPEED: p = t_speed; break;
         case NT_DATA: p = t_data; break;
+        case NT_INET_DOWN: p = t_inet_down; break;
+        case NT_INET_PARTIAL: p = t_inet_part; break;
+        case NT_INET_UP: p = t_inet_up; break;
         default: break;
     }
     if (n) {
@@ -104,9 +110,9 @@ void noticeTitle(uint8_t type, char* out, size_t n) {
 }
 
 uint16_t noticeColor(uint8_t type) {
-    if (type == NT_LINK_UP) return C_GOOD;
-    if (type == NT_HTTP || type == NT_WIFI || type == NT_SERVER) return C_BAD;
-    if (type == NT_MEMORY || type == NT_DHT || type == NT_BMP) return C_WARN;
+    if (type == NT_LINK_UP || type == NT_INET_UP) return C_GOOD;
+    if (type == NT_HTTP || type == NT_WIFI || type == NT_SERVER || type == NT_INET_DOWN) return C_BAD;
+    if (type == NT_MEMORY || type == NT_DHT || type == NT_BMP || type == NT_INET_PARTIAL) return C_WARN;
     return C_ACCENT;
 }
 

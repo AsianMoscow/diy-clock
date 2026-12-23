@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/clock_actions.h"
+#include "core/inet_state.h"
 #include "core/notifications.h"
 #include "features/notifications_screen.h"
 
@@ -7,6 +8,7 @@ namespace {
 bool open = false;
 int scroll = 0;
 uint32_t lastVer = 0xFFFFFFFFu;
+NetLevel lastLevel = NL_UNKNOWN;
 
 constexpr int NTC_CARD_X = 16, NTC_CARD_Y = 52, NTC_CARD_W = W - 32, NTC_CARD_H = 196;
 constexpr int NTC_ROW_H = 46, NTC_VISIBLE = 4;
@@ -50,7 +52,19 @@ static void drawHeaderCount() {
     char b[40];
     uint8_t n = notifyCount();
     snprintf(b, sizeof(b), "%u %s", n, plural(n, "событие", "события", "событий"));
-    txt(b, W - 16, 15, F_S, C_TEXT2, C_BG, TR_DATUM, 180);
+    txt(b, W - 16, 25, F_S, C_TEXT2, C_BG, TR_DATUM, 180);
+}
+
+static void drawHeaderState() {
+    NetLevel lv = inetStateNow().level;
+    const char* s = "нет данных";
+    uint16_t c = C_DIM;
+    if (lv == NL_OK) { s = "есть"; c = C_GOOD; }
+    else if (lv == NL_PARTIAL) { s = "с перебоями"; c = C_WARN; }
+    else if (lv == NL_DOWN) { s = "нет"; c = C_BAD; }
+    char b[48];
+    snprintf(b, sizeof(b), "Интернет: %s", s);
+    txt(b, W - 16, 1, F_S, c, C_BG, TR_DATUM, 210);
 }
 
 static void drawButtons() {
@@ -117,15 +131,23 @@ void drawNotifications(bool full) {
         tft.fillScreen(C_BG);
         drawTitle("Уведомления");
         drawHeaderCount();
+        drawHeaderState();
         drawButtons();
         lastVer = 0xFFFFFFFFu;
+        lastLevel = NL_UNKNOWN;
     }
     uint32_t v = notifyVersion();
+    NetLevel lv = inetStateNow().level;
+    bool hdr = full || v != lastVer || lv != lastLevel;
     if (full || v != lastVer) {
         lastVer = v;
-        drawHeaderCount();
         drawButtons();
         drawList();
+    }
+    if (hdr) {
+        lastLevel = lv;
+        drawHeaderCount();
+        drawHeaderState();
     }
 }
 

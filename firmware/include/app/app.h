@@ -862,7 +862,7 @@ void drawQuotes();
 void openQuotes();
 void closeQuotes();
 void quotesTouch(int x, int y);
-bool fetchNet(bool force);
+bool fetchNet(bool force, bool reportErrors = true);
 void fmtUptime(long s, char* out, size_t n);
 void drawNetHeader();
 void drawNetBody();

@@ -20,6 +20,9 @@ enum NoticeType : uint8_t {
     NT_NETCHECK,
     NT_SPEED,
     NT_DATA,
+    NT_INET_DOWN,
+    NT_INET_PARTIAL,
+    NT_INET_UP,
 };
 
 constexpr uint8_t NOTICE_MAX = 20;
