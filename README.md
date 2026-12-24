@@ -1,6 +1,6 @@
-# DIY Clock on ESP8266
-
 **English** · [Русский](README.ru.md) · [Español](README.es.md)
+
+# DIY Clock on ESP8266
 
 A desktop clock with a 480×320 touchscreen. The main screen shows the time,
 weather and indoor sensor readings. Tap a card to open details: for example,

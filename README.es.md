@@ -1,6 +1,6 @@
-# Reloj DIY con ESP8266
-
 [English](README.md) · [Русский](README.ru.md) · **Español**
+
+# Reloj DIY con ESP8266
 
 Reloj de escritorio con pantalla táctil de 480×320. En la pantalla principal se
 ven la hora, el tiempo y las lecturas de los sensores de interior. Al tocar una
