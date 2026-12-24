@@ -7,8 +7,9 @@
   GET /api/v1/status  — версия сервера, состояние источников, какие часы подключались
   GET /api/balance    — старый формат для прежней прошивки
   GET /api/v1/quote   — одна цитата из quotes.txt: ?i=N (по номеру) или ?random=1
-  POST /api/v1/sensors — часы раз в минуту присылают {"t": °C, "h": %, "p": гПа}
-  GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p
+  POST /api/v1/sensors — часы присылают {"t": °C, "h": %, "p": гПа}
+  GET /api/v1/history — история для графиков: ?hours=24&points=144&fields=t,p;
+                        hours до 720 (месяц), points до 288; старые 24/144 и 24/48 прежние
   GET /api/v1/net     — Internet checker: проверка контрольных точек: ?force=1 — проверить сейчас
                         (+ аптайм и нагрузка роутера)
   POST /api/v1/reboot — перезагрузить роутер (заголовок X-Token = REBOOT_TOKEN)
@@ -47,14 +48,15 @@ def file_version(default):
         return default
     if not re.match(r"^\d+\.\d+\.\d+$", base):
         return default
-    branch = ""
-    try:
-        r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=here,
-                           capture_output=True, text=True, timeout=5)
-        if r.returncode == 0:
-            branch = r.stdout.strip()
-    except Exception:
-        pass
+    branch = os.environ.get("CLOCK_BRANCH", "").strip()
+    if not branch:
+        try:
+            r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=here,
+                               capture_output=True, text=True, timeout=5)
+            if r.returncode == 0:
+                branch = r.stdout.strip()
+        except Exception:
+            pass
     if not branch or branch in ("main", "HEAD"):
         return base
     if branch in ("test", "fix"):
@@ -1116,32 +1118,78 @@ async def quote_handler(request):
 
 
 # ---------- История датчиков (графики) ----------
-# Минутные показания часов: {минута_unix: {"t": °C, "h": %, "p": гПа}}. Храним 25 часов,
+# Минутные показания часов: {минута_unix: {"t": °C, "h": %, "p": гПа}}. Храним 35 суток,
 # раз в 10 минут и при остановке сохраняем в файл (не в /tmp — там оперативная память).
+# Формат v2: {"version": 2, "samples": {...}}. Старый плоский словарь минут читается и
+# переписывается в v2 при загрузке.
 HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json"))
-HISTORY_KEEP_MIN = 25 * 60
+HISTORY_VERSION = 2
+HISTORY_KEEP_MIN = 35 * 24 * 60
 HISTORY_SAVE_SEC = 600
 SENSORS = {}
+
+
+def _num(v, lo, hi):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if lo <= v <= hi else None
+
+
+def _sensor_record(data):
+    if not isinstance(data, dict):
+        return {}
+    return {k: x for k, x in (("t", _num(data.get("t"), -40, 80)),
+                              ("h", _num(data.get("h"), 0, 100)),
+                              ("p", _num(data.get("p"), 300, 1200))) if x is not None}
+
+
+def history_parse(raw):
+    """Разбирает v2 и старый формат; возвращает (минуты, признак_старого_формата)."""
+    if not isinstance(raw, dict):
+        raise ValueError("ожидался объект")
+    if "version" in raw or "samples" in raw:
+        if raw.get("version") != HISTORY_VERSION or not isinstance(raw.get("samples"), dict):
+            raise ValueError("неизвестный формат истории")
+        samples, legacy = raw["samples"], False
+    else:
+        samples, legacy = raw, True
+    out = {}
+    for k, v in samples.items():
+        try:
+            minute = int(k)
+        except (TypeError, ValueError):
+            continue
+        rec = _sensor_record(v)
+        if rec:
+            out[minute] = rec
+    return out, legacy
 
 
 def history_load():
     try:
         with open(HISTORY_FILE, encoding="utf-8") as f:
-            raw = json.load(f)
-        SENSORS.update({int(k): v for k, v in raw.items()})
-        history_prune()
-        log.info("история: загружено %d минут из %s", len(SENSORS), HISTORY_FILE)
+            samples, legacy = history_parse(json.load(f))
     except FileNotFoundError:
-        pass
+        return
     except Exception as e:
         log.warning("история: не удалось прочитать %s: %s", HISTORY_FILE, e)
+        return
+    SENSORS.clear()
+    SENSORS.update(samples)
+    history_prune()
+    log.info("история: загружено %d минут из %s", len(SENSORS), HISTORY_FILE)
+    if legacy:
+        log.info("история: старый формат перенесён в v%d", HISTORY_VERSION)
+        history_save()
 
 
 def history_save():
     tmp = HISTORY_FILE + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(SENSORS, f, separators=(",", ":"))
+            json.dump({"version": HISTORY_VERSION, "samples": SENSORS}, f, separators=(",", ":"))
         os.replace(tmp, HISTORY_FILE)   # атомарно: файл не испортится при сбое питания
     except Exception as e:
         log.warning("история: не удалось сохранить: %s", e)
@@ -1160,43 +1208,22 @@ async def history_saver():
         history_save()
 
 
-def _num(v, lo, hi):
-    try:
-        v = float(v)
-    except (TypeError, ValueError):
-        return None
-    return v if lo <= v <= hi else None
-
-
 async def sensors_handler(request):
     note_client(request)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "bad json"}, status=400)
-    rec = {k: x for k, x in (("t", _num(data.get("t"), -40, 80)),
-                             ("h", _num(data.get("h"), 0, 100)),
-                             ("p", _num(data.get("p"), 300, 1200))) if x is not None}
+    rec = _sensor_record(data)
     if not rec:
         return web.json_response({"ok": False, "error": "no values"}, status=400)
     SENSORS[int(time.time() // 60)] = rec
     return web.json_response({"ok": True})
 
 
-async def history_handler(request):
-    def arg(name, default, lo, hi):
-        try:
-            return max(lo, min(hi, int(request.query.get(name, default))))
-        except ValueError:
-            return default
-
-    hours = arg("hours", 24, 1, 24)
-    points = arg("points", 144, 12, 288)
-    fields = [f for f in request.query.get("fields", "t,h,p").split(",") if f in ("t", "h", "p")]
-    step = max(1, hours * 60 // points)             # минут в одной точке
-    end = int(time.time() // 60) + 1                # следующая минута — правая граница
-    start = end - step * points
-
+def history_series(start, step, points, fields):
+    """Средние по интервалам в step минут. Пропуски минут допустимы: точка считается
+    по имеющимся значениям, а интервал без единого измерения даёт None (разрыв графика)."""
     out = {f: [] for f in fields}
     for i in range(points):
         sums = {f: [0.0, 0] for f in fields}
@@ -1216,6 +1243,23 @@ async def history_handler(request):
                 out[f].append(round(s_ / n * 0.750062, 1))   # гПа -> мм рт. ст.
             else:
                 out[f].append(round(s_ / n, 1))
+    return out
+
+
+async def history_handler(request):
+    def arg(name, default, lo, hi):
+        try:
+            return max(lo, min(hi, int(request.query.get(name, default))))
+        except ValueError:
+            return default
+
+    hours = arg("hours", 24, 1, 720)                # сутки, неделя 168, месяц 720
+    points = arg("points", 144, 12, 288)
+    fields = [f for f in request.query.get("fields", "t,h,p").split(",") if f in ("t", "h", "p")]
+    step = max(1, hours * 60 // points)             # минут в одной точке
+    end = int(time.time() // 60) + 1                # следующая минута — правая граница
+    start = end - step * points
+    out = history_series(start, step, points, fields)
     return web.json_response({"end": end * 60, "step": step * 60, "points": points, **out})
 
 
@@ -1246,6 +1290,23 @@ async def clock_handler(request):
         "losses": section("losses"),
         "net": net_summary(),
     })
+
+
+async def clock_v2_handler(request):
+    """Компактный ответ для часов: та же схема, что v1, без пробелов JSON."""
+    note_client(request)
+    payload = {
+        "ts": int(time.time()),
+        "balance": section("balance", lambda b: {"val": b, "low": b < LOW_BALANCE}),
+        "weather": section("weather", lambda w: {k: w[k] for k in CLOCK_WEATHER_KEYS if k in w}),
+        "rates": section("rates"),
+        "commodities": section("commodities"),
+        "crypto": section("crypto"),
+        "losses": section("losses"),
+        "net": net_summary(),
+    }
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return web.Response(text=body, content_type="application/json")
 
 
 def host_info():
@@ -1352,6 +1413,7 @@ async def on_cleanup(app):
 
 app = web.Application()
 app.router.add_get("/api/v1/clock", clock_handler)
+app.router.add_get("/api/v2/clock", clock_v2_handler)
 app.router.add_get("/api/v1/status", status_handler)
 app.router.add_get("/api/balance", legacy_handler)
 app.router.add_get("/api/v1/quote", quote_handler)

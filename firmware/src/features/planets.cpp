@@ -1,224 +1,246 @@
 #include "app/app.h"
+#include "features/planets.h"
+#include "features/planet_art.h"
 
-SolarState ss;
+namespace Planets {
+namespace {
+constexpr uint16_t space = RGB(6,12,28), panelColor = RGB(17,30,54);
+constexpr uint16_t white = RGB(237,246,255), dim = RGB(154,183,214), ice = RGB(99,228,238);
+constexpr int top = 48, skyH = 180, strip = top + skyH, pw = 192, ph = 144;
+constexpr int back = 8, count = 8;
+static_assert(sizeof(atlas) == (480 * skyH + count * pw * ph) / 2, "atlas size");
 
-int ssRy(int rx) { return (int)(rx * SS_TILT + 0.5f); }
+struct Orbit { float initial, rate; int rx, radius; };
+// Средние долготы J2000 и угловая скорость в градусах за сутки.
+constexpr Orbit orbits[] = {
+    {252.25f,4.09233f,56,5}, {181.98f,1.60213f,76,7},
+    {100.46f,.98561f,97,8}, {355.45f,.52403f,118,6},
+    {34.40f,.08309f,144,13}, {49.94f,.03346f,172,11},
+    {313.23f,.01173f,198,9}, {304.88f,.00598f,222,9}
+};
+// Имя, диаметр, средняя дистанция, вращение, год, температура, спутники, факт.
+const char cards[][224] PROGMEM = {
+    "Меркурий|4 879 км|57,9 млн км|58,6 сут|88 сут|167 °C|0|За два года здесь проходят одни солнечные сутки.",
+    "Венера|12 104 км|108 млн км|243 сут|225 сут|464 °C|0|Оборот вокруг оси длится дольше года.",
+    "Земля|12 742 км|150 млн км|23 ч 56 мин|365,26 сут|15 °C|1|Океаны покрывают 71 % поверхности Земли.",
+    "Марс|6 779 км|228 млн км|24 ч 37 мин|687 сут|−65 °C|2|Вулкан Олимп поднимается на 22 км.",
+    "Юпитер|139 820 км|779 млн км|9 ч 56 мин|11,86 года|−110 °C|115|Большое красное пятно — гигантский вихрь.",
+    "Сатурн|116 460 км|1,43 млрд км|10 ч 42 мин|29,46 года|−140 °C|293|Кольца состоят в основном из частиц льда.",
+    "Уран|50 724 км|2,87 млрд км|17 ч 14 мин|84 года|−195 °C|29|Ось Урана наклонена на 98° — он лежит на боку.",
+    "Нептун|49 244 км|4,50 млрд км|16 ч 6 мин|165 лет|−200 °C|16|Скорость ветра достигает 2 000 км/ч."
+};
+const char labels[][28] PROGMEM = {"Диаметр","От Солнца","Вращение","Год","Температура","Спутники"};
 
-float planetLon(int i, float days) {           // градусы
-    float l = PLANETS[i].l0 + PLANETS[i].n * days;
-    l = fmodf(l, 360.0f);
-    return l < 0 ? l + 360 : l;
+struct Point { int16_t x, y; };
+Point pos[count], moon, star;
+int selected = -1, day;
+uint32_t started, lastFrame;
+uint8_t pulse;
+bool intro;
+
+uint16_t pixel(int image, int x, int y) {
+    int offset = image ? W*skyH + (image-1)*pw*ph + y*pw : y*W;
+    uint8_t pair = pgm_read_byte(atlas + (offset+x)/2);
+    int index = x & 1 ? pair & 15 : pair >> 4;
+    return pgm_read_word(&palettes[image][index]);
 }
 
-void planetXY(int i, float days, int& x, int& y) {
-    float a = planetLon(i, days) * DEG_TO_RAD;
-    x = SS_CX + (int)lroundf(PLANETS[i].rx * cosf(a));
-    y = SS_CY - (int)lroundf(ssRy(PLANETS[i].rx) * sinf(a));
-}
-
-float daysJ2000() { return (time(nullptr) - 946728000L) / 86400.0f; }
-
-uint16_t starColor(uint8_t b) { return RGB(b, b, min(255, b + 30)); }
-
-void drawOrbit(int i) {
-    tft.drawEllipse(SS_CX, SS_CY, PLANETS[i].rx, ssRy(PLANETS[i].rx), i == 2 ? RGB(36, 102, 122) : RGB(35, 44, 69));
-}
-
-void drawSunCore() {
-    tft.fillSmoothCircle(SS_CX, SS_CY, SS_SUN_R, RGB(255, 200, 60), SPACE);
-    tft.fillSmoothCircle(SS_CX - 3, SS_CY - 3, 5, RGB(255, 235, 150), RGB(255, 200, 60));
-}
-
-void drawCorona() {
-    static const uint8_t PULSE[] = {0, 12, 24, 36, 44, 36, 24, 12};
-    int p = PULSE[ss.sunPhase % 8];
-    for (int k = 1; k <= 3; k++) {                       // до радиуса 19 — Меркурий не задевает
-        int r = SS_SUN_R + 2 * k + 1;
-        uint16_t c = lerp565(SPACE, RGB(255, 150, 30), (60 + p) * (4 - k) / 3);
-        tft.drawSmoothArc(SS_CX, SS_CY, r, r - 2, 0, 360, c, SPACE, false);
+// Одна и та же текстура для портрета, миниатюры и тела на орбите.
+void sphere(uint16_t* row, int x, int y, int width, int i, int cx, int cy, int r) {
+    int scale = i == 5 ? 43 : 67;
+    int sy = 72 + (y-cy)*scale/r;
+    if (sy < 0 || sy >= ph) return;
+    int half = 96*r/scale;
+    for (int p = max(x,cx-half); p < min(x+width,cx+half+1); ++p) {
+        int sx = 96 + (p-cx)*scale/r;
+        if (sx < 0 || sx >= pw) continue;
+        uint16_t c = pixel(i+1,sx,sy);
+        if (c) row[p-x] = c;
     }
 }
 
-void drawSun() {
-    drawCorona();
-    drawSunCore();
-}
-
-void drawPlanet(int i, int x, int y) {
-    const PlanetDef& p = PLANETS[i];
-    if (i == 5) tft.drawEllipse(x, y, p.r + 6, 3, RGB(200, 180, 120));          // кольца Сатурна
-    tft.fillSmoothCircle(x, y, p.r, p.c, SPACE);
-    tft.fillSmoothCircle(x - p.r / 3, y - p.r / 3, max(1, int(p.r / 3)), lerp565(p.c, 0xFFFF, 98), p.c);
-    if (i == 4) {                                                                 // полосы Юпитера
-        tft.drawFastHLine(x - 8, y - 3, 17, RGB(180, 120, 80));
-        tft.drawFastHLine(x - 9, y + 2, 19, RGB(190, 130, 90));
-        tft.fillCircle(x + 3, y + 4, 2, RGB(200, 90, 60));                        // Большое красное пятно
+void sun(uint16_t* row, int x, int y, int w) {
+    int dy = y-138;
+    if (abs(dy) > 18) return;
+    for (int p = max(x,222); p < min(x+w,259); ++p) {
+        int dx = p-240, d = dx*dx + dy*dy;
+        if (d < 144) row[p-x] = lerp565(RGB(255,255,186), RGB(255,149,20), d*7/4);
+        else if (d < 324) row[p-x] = lerp565(row[p-x],RGB(255,133,26),(324-d)*(170+pulse)/180);
     }
-    if (i == 2) tft.drawPixel(x - 1, y - 2, RGB(120, 220, 120));                  // материк :)
-    if (i == 5) tft.drawFastHLine(x - p.r - 6, y, 2 * p.r + 13, RGB(200, 180, 120));
 }
 
-void ssRestore(int x, int y, int r, int skip ) {
-    const int x0 = x - r - 1, y0 = y - r - 1, n = 2 * r + 3;
-    tft.setViewport(x0, y0, n, n, false);
-    tft.fillRect(x0, y0, n, n, SPACE);
-    for (int i = 0; i < SS_STARS; i++)
-        if (ss.sx[i] >= x0 && ss.sx[i] < x0 + n && ss.sy[i] >= y0 && ss.sy[i] < y0 + n)
-            tft.drawPixel(ss.sx[i], ss.sy[i], starColor(ss.sb[i]));
-    for (int i = 0; i < PLN; i++) drawOrbit(i);
-    if (abs(x - SS_CX) < r + 24 && abs(y - SS_CY) < r + 24) drawSun();
-    for (int i = 0; i < PLN; i++)
-        if (i != skip) drawPlanet(i, ss.px[i], ss.py[i]);
-    tft.resetViewport();
+// Собираем только затронутый прямоугольник, включая пересечения орбит и планет.
+void region(int left, int first, int width, int height, int zoom = 67) {
+    uint16_t row[96] = {};
+    int right = min(W,left+width), bottom = min(strip,first+height);
+    for (int x = max(0,left); x < right; x += 96) {
+        int w = min(96,right-x);
+        int y0 = max(top,first);
+        if (bottom <= y0) return;
+        tft.startWrite();
+        tft.setAddrWindow(x,y0,w,bottom-y0);
+        for (int y = y0; y < bottom; ++y) {
+            if (selected < 0) {
+                for (int j = 0; j < w; ++j) row[j] = pixel(0,x+j,y-top);
+                sun(row,x,y,w);
+                for (int i = 0; i < count; ++i)
+                    sphere(row,x,y,w,i,pos[i].x,pos[i].y,orbits[i].radius);
+                if (!intro && abs(y-moon.y) <= 2)
+                    for (int j = max(x,moon.x-2); j <= min(x+w-1,moon.x+2); ++j)
+                        if (sq(j-moon.x)+sq(y-moon.y) <= 4) row[j-x] = white;
+            } else {
+                for (int j = 0; j < w; ++j) row[j] = space;
+                sphere(row,x,y,w,selected,108,122,selected == 5 ? zoom*43/67 : zoom);
+            }
+            tft.pushColors(row,w,true);
+        }
+        tft.endWrite();
+        yield();
+    }
 }
 
-void drawMoon() {
-    if (!ss.drawn) return;
-    const int ex = ss.px[2], ey = ss.py[2];
-    int x = ex + (int)lroundf(MOON_RX * cosf(ss.moonA)), y = ey - (int)lroundf(MOON_RY * sinf(ss.moonA));
-    if (x == ss.mx && y == ss.my) return;
-    if (ss.mx > -100) ssRestore(ss.mx, ss.my, 2);
-    tft.fillSmoothCircle(x, y, 2, RGB(215, 215, 215), SPACE);
-    ss.mx = x;
-    ss.my = y;
+void navigation() {
+    tft.fillRect(0,strip,W,56,space);
+    for (int i = 0; i < count; ++i) {
+        int x = 30 + 60*i;
+        uint16_t bg = i == selected ? RGB(32,73,100) : panelColor;
+        tft.fillRoundRect(x-26,233,52,46,12,bg);
+        uint16_t row[50];
+        for (int y = 239; y <= 273; ++y) {
+            for (auto& c : row) c = bg;
+            sphere(row,x-25,y,50,i,x,256,i == 5 ? 11 : 16);
+            tft.setAddrWindow(x-25,y,50,1);
+            tft.pushColors(row,50,true);
+        }
+        if (selected == i) tft.fillRoundRect(x-12,275,24,3,1,ice);
+    }
 }
 
-void drawSolarStatic() {
-    tft.fillScreen(SPACE);
-    for (int i = 0; i < SS_STARS; i++) tft.drawPixel(ss.sx[i], ss.sy[i], starColor(ss.sb[i]));
-    txt("Солнечная система", 20, 8, F_T, RGB(235, 240, 255), SPACE);
+void footer() {
+    tft.fillRoundRect(6,286,40,28,10,panelColor);
+    for (int x : {18,28}) for (int y : {292,302}) tft.fillRoundRect(x,y,6,6,2,ice);
+    txt("К часам",240,287,F_S,dim,space,TC_DATUM);
+}
+
+void card(int index) {
+    selected = index;
+    tft.fillRect(0,0,W,strip,space);
+    tft.fillRoundRect(8,5,111,38,12,panelColor);
+    tft.drawWideLine(22,24,30,16,3,ice,panelColor);
+    tft.drawWideLine(22,24,30,32,3,ice,panelColor);
+    char data[sizeof(cards[0])], label[28];
+    strcpy_P(data,cards[index]);
+    char* cursor = data;
+    txt(strsep(&cursor,"|"),240,4,F_T,white,space,TC_DATUM);
+    txt("Орбиты",40,12,F_S,ice,panelColor);
+    snprintf(label,sizeof(label),"0%d / 08",index+1);
+    txt(label,462,13,F_S,ice,space,TR_DATUM);
+    for (int j = 0; j < 6; ++j) {
+        strcpy_P(label,labels[j]);
+        txt(label,214,50+j*24,F_S,dim,space);
+        txt(strsep(&cursor,"|"),464,50+j*24,F_S,white,space,TR_DATUM);
+    }
+    txt(cursor,240,201,F_S,ice,space,TC_DATUM);
+    navigation();
+    region(12,50,192,144,34);
+    started = millis();
+    intro = true;
+}
+
+void map(bool full) {
     time_t now = time(nullptr);
-    struct tm* t = localtime(&now);
-    char d[40];
-    snprintf(d, sizeof(d), "%d %s %d", t->tm_mday, monthsGen[t->tm_mon], t->tm_year + 1900);
-    txt(d, W - 20, 18, F_S, RGB(150, 160, 190), SPACE, TR_DATUM);
-    drawBottomBar();
-}
-
-bool ssBoxFree(int x0, int y0, int w, int h) {             // прямоугольник подписи никого не задевает
-    if (x0 < 16 || x0 + w > W - 16 || y0 < 46 || y0 + h > 280) return false;
-    if (x0 < SS_CX + 22 && x0 + w > SS_CX - 22 && y0 < SS_CY + 22 && y0 + h > SS_CY - 22) return false;
-    for (int i = 0; i < PLN; i++) {
-        int r = PLANETS[i].r + (i == 5 ? 7 : 2);
-        if (x0 < ss.px[i] + r && x0 + w > ss.px[i] - r && y0 < ss.py[i] + r && y0 + h > ss.py[i] - r) return false;
+    tm date = *localtime(&now);
+    uint32_t elapsed = millis()-started;
+    float k = intro ? min(1.f,elapsed/2400.f) : 1.f;
+    float days = (now-946728000L)/86400.f - 120*(1-k)*(1-k)*(1-k);
+    Point old[count];
+    for (int i = 0; i < count; ++i) {
+        old[i] = pos[i];
+        const Orbit& o = orbits[i];
+        float a = fmodf(o.initial + days*o.rate,360.f)*DEG_TO_RAD;
+        pos[i].x = 240 + lroundf(o.rx*cosf(a));
+        pos[i].y = 138 - lroundf(lroundf(o.rx*.35f)*sinf(a));
     }
-    return true;
-}
-
-void drawSolarLabels() {
-    // подписи — только после перемотки; у Земли — «мы здесь», место выбираем свободное
-    const char* lab = "мы здесь";
-    useFont(F_S);
-    const int w = tft.textWidth(lab), h = 23, ex = ss.px[2], ey = ss.py[2];
-    const int cand[][2] = {{ex + 12, ey - 36}, {ex - 12 - w, ey - 36}, {ex + 12, ey + 14},
-                           {ex - 12 - w, ey + 14}, {ex - w / 2, ey - 40}, {ex - w / 2, ey + 16}};
-    int k = 0;
-    for (int i = 0; i < 6; i++)
-        if (ssBoxFree(cand[i][0], cand[i][1], w, h)) { k = i; break; }
-    txt(lab, cand[k][0], cand[k][1], F_S, RGB(120, 180, 255), SPACE, TL_DATUM, 0, false);
-    txt("не в масштабе · вид с севера", CX, FOOTER_Y, F_S, RGB(150, 160, 190), SPACE, TC_DATUM, 0, false);
-}
-
-void drawPlanets(bool full) {
-    unsigned long now = millis();
-    if (full) {
-        randomSeed(12345);                        // звёзды на тех же местах при каждом открытии
-        for (int i = 0; i < SS_STARS; i++) {
-            ss.sx[i] = random(4, W - 4);
-            ss.sy[i] = random(44, 300);
-            ss.sb[i] = random(60, 230);
-        }
-        randomSeed(micros());
-        drawSolarStatic();
-        ss.t0 = now;
-        ss.intro = true;
-        ss.drawn = false;
-        ss.mx = ss.my = -100;
-        ss.lastFrame = 0;
-    }
-    const float today = daysJ2000();
-
-    if (ss.intro) {                               // перемотка: планеты догоняют сегодняшний день
-        if (now - ss.lastFrame < 40) return;
-        ss.lastFrame = now;
-        float k = min(1.0f, (now - ss.t0) / (float)SS_INTRO_MS);
-        float e = 1 - (1 - k) * (1 - k) * (1 - k);          // плавное торможение в конце
-        float days = today - SS_INTRO_DAYS * (1 - e);
-        if (!ss.drawn) {                              // первый кадр — вся сцена
-            for (int i = 0; i < PLN; i++) {
-                int x, y;
-                planetXY(i, days, x, y);
-                ss.px[i] = x;
-                ss.py[i] = y;
-            }
-            for (int i = 0; i < PLN; i++) drawOrbit(i);
-            drawSun();
-            for (int i = 0; i < PLN; i++) drawPlanet(i, ss.px[i], ss.py[i]);
-            ss.drawn = true;
-        } else {
-            for (int i = 0; i < PLN; i++) {
-                int x, y;
-                planetXY(i, days, x, y);
-                if (x == ss.px[i] && y == ss.py[i]) continue;          // стоит на месте — не трогаем
-                int ox = ss.px[i], oy = ss.py[i];
-                ss.px[i] = x;
-                ss.py[i] = y;
-                ssRestore(ox, oy, PLANETS[i].r + (i == 5 ? 6 : 0), i); // старое место — только фон
-                drawPlanet(i, x, y);
-            }
-        }
-        if (k >= 1) {
-            ss.intro = false;
-            drawSolarLabels();
-        }
+    Point prev = moon;
+    moon.x = pos[2].x + lroundf(14*cosf((elapsed%6000)*.0010472f));
+    moon.y = pos[2].y + lroundf(11*sinf((elapsed%6000)*.0010472f));
+    intro = k < 1;
+    pulse = 40 + 39*sinf((elapsed%3000)*.0020944f);
+    if (full || day != date.tm_yday) {
+        day = date.tm_yday;
+        tft.fillRect(0,0,W,top,space);
+        tft.fillRoundRect(14,14,4,22,2,ice);
+        txt("Солнечная система",29,4,F_T,white,space);
+        char d[16];
+        strftime(d,sizeof(d),"%d.%m.%Y",&date);
+        txt(d,463,14,F_S,dim,space,TR_DATUM);
+        region(0,top,W,skyH);
         return;
     }
+    for (int i = 0; i < count; ++i) {
+        if (old[i].x == pos[i].x && old[i].y == pos[i].y) continue;
+        int r = i == 5 ? 25 : orbits[i].radius + 2;
+        for (Point p : {old[i],pos[i]}) region(p.x-r,p.y-r,2*r+1,2*r+1);
+    }
+    region(222,120,37,37);
+    if (!intro) {
+        for (Point p : {prev,moon}) region(p.x-2,p.y-2,5,5);
+        if (star.y) region(star.x,star.y,1,1);
+        int n = elapsed/320 % 8;
+        star.x = 12 + (n*137)%456;
+        star.y = 57 + (n*71)%158;
+        if (elapsed%320 < 160 && hit(star.x,star.y) < 0 && abs(star.x-240)>20)
+            tft.drawPixel(star.x,star.y,white);
+    }
+}
+} // namespace
 
-    if (now - ss.lastFrame >= 60) {               // Луна
-        ss.lastFrame = now;
-        ss.moonA += 0.09f;
-        if (ss.moonA > 2 * PI) ss.moonA -= 2 * PI;
-        drawMoon();
+void leave() {
+    selected = -1;
+}
+
+void draw(bool full) {
+    if (full) {
+        tft.fillScreen(space);
+        footer();
+        if (selected >= 0) return card(selected);
+        navigation();
+        started = millis();
+        intro = true;
+        map(true);
+        return;
     }
-    if (now - ss.lastSun >= 140) {                // корона Солнца
-        ss.lastSun = now;
-        ss.sunPhase++;
-        drawCorona();
-    }
-    if (now - ss.lastTwinkle >= 90) {             // звёзды
-        ss.lastTwinkle = now;
-        int i = random(SS_STARS);
-        int x = ss.sx[i], y = ss.sy[i];
-        bool nearBody = abs(x - SS_CX) < 24 && abs(y - SS_CY) < 24;
-        for (int p = 0; p < PLN && !nearBody; p++)
-            nearBody = abs(x - ss.px[p]) <= PLANETS[p].r + 7 && abs(y - ss.py[p]) <= PLANETS[p].r + 3;
-        if (!nearBody && y > 40 && y < 282) {
-            ss.sb[i] = ss.sb[i] > 150 ? random(40, 110) : random(170, 255);
-            tft.drawPixel(x, y, starColor(ss.sb[i]));
-        }
-    }
-    // полночь — позиции чуть сдвинулись: перерисовать целиком
-    static int lastDay = -1;
-    time_t t = time(nullptr);
-    int dom = localtime(&t)->tm_mday;
-    if (lastDay != dom) {
-        if (lastDay != -1) drawPlanets(true);
-        lastDay = dom;
+    uint32_t now = millis();
+    if (now-lastFrame < (intro ? 40u : 80u)) return;
+    lastFrame = now;
+    if (selected < 0) map(false);
+    else if (intro) {
+        float k = min(1.f,(now-started)/280.f);
+        region(12,50,192,144,67-lroundf(33*(1-k)*(1-k)));
+        intro = k < 1;
     }
 }
 
+int hit(int x, int y) {
+    if (x < 0 || x >= W) return -1;
+    if (y >= strip && y < 284) return x/60;
+    if (selected >= 0) return y < top && x < 128 ? back : -1;
+    if (y < top || y >= strip) return -1;
+    int best = -1, distance = 24*24;
+    for (int i = 0; i < count; ++i) {
+        int d = sq(x-pos[i].x)+sq(y-pos[i].y);
+        if (d <= distance) { best = i; distance = d; }
+    }
+    return best;
+}
 
-
-const uint16_t SPACE = RGB(3, 5, 18);
-
-
-const PlanetDef PLANETS[] = {
-    {"Меркурий", 252.25f, 4.09233f, 48, 3, RGB(180, 170, 160)},
-    {"Венера",   181.98f, 1.60213f, 69, 5, RGB(240, 200, 120)},
-    {"Земля",    100.46f, 0.98561f, 91, 5, RGB(70, 150, 255)},
-    {"Марс",     355.45f, 0.52403f, 114, 4, RGB(230, 90, 50)},
-    {"Юпитер",    34.40f, 0.08309f, 140, 10, RGB(220, 170, 120)},
-    {"Сатурн",    49.94f, 0.03346f, 168, 8, RGB(230, 205, 140)},
-    {"Уран",     313.23f, 0.01173f, 194, 6, RGB(140, 220, 230)},
-    {"Нептун",   304.88f, 0.00598f, 218, 6, RGB(80, 110, 240)},
-};
+void tap(int x, int y) {
+    int key = hit(x,y);
+    if (key == back) {
+        selected = -1;
+        intro = false;
+        map(true);
+        navigation();
+    } else if (key >= 0 && key != selected) card(key);
+}
+} // namespace Planets

@@ -1,4 +1,7 @@
 #include "app/app.h"
+#include "features/balance.h"
+#include "app/clock_actions.h"
+#include "features/notifications_screen.h"
 
 void drawTime(struct tm* t, bool full) {
     static int8_t digits[6];
@@ -30,28 +33,9 @@ void drawTime(struct tm* t, bool full) {
     }
 }
 
-int balanceDays() { return M.balance > 0 ? (int)floorf(M.balance / DAILY_CHARGE_RUB + 1e-4f) : 0; }
-
 void drawBalanceCard() {
     const int x0 = CARD_X[0], x = x0 + CARD_PAD;
-    const bool stale = isStale(M.balanceS, STALE_BALANCE_SEC);
-    char v[24] = "—";
-    uint16_t cc = C_DIM, vc = C_DIM;
-    if (M.balanceS.has) {
-        fmtNum(v, sizeof(v), roundf(M.balance), 0);
-        uint16_t lvl = M.balance > 0 ? (balanceDays() <= BALANCE_BAD_DAYS ? C_BAD
-                       : (balanceDays() <= BALANCE_WARN_DAYS ? C_WARN : C_GOOD)) : C_BAD;
-        cc = stale ? C_DIM : lvl;
-        vc = stale ? C_DIM : (lvl == C_GOOD ? C_TEXT : lvl);
-    }
-    if (!drawnAlready(x0 + 1, CARD_Y + 1, cc)) {
-        tft.fillSmoothCircle(x + 12, CARD_Y + 26, 13, cc, C_CARD);
-        useFont(F_S);
-        txt("₽", x + 12, CARD_Y + 26 - tft.fontHeight() / 2 + 1, F_S, C_BG, cc, TC_DATUM, 0, false);
-    }
-    txt(v, x + 32, CARD_Y + 10, F_M, vc, C_CARD, TL_DATUM, CARD_IN - 32);
-    tft.drawFastHLine(x, CARD_Y + 50, CARD_IN, C_LINE);
-
+    Balance::drawSummary();
     const bool ws = isStale(M.weatherS, STALE_WEATHER_SEC) || !M.rise[0];
     if (!drawnAlready(x0 + 2, CARD_Y + 2, ws)) {
         drawSunEvent(x, CARD_Y + 60, true, ws ? C_DIM : C_WARN, C_CARD);
@@ -151,14 +135,13 @@ void drawOutdoorCard() {
 
 void drawStatusBar() {
     char buf[96] = "";
-    if (!linkOk) snprintf(buf, sizeof(buf), "Нет связи с сервером: %s", linkErr);
-    else if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
+    if (decorToday()) snprintf(buf, sizeof(buf), "%s", decorGreeting(decorToday()));
 #if HOLIDAY_DEBUG
     // отладка: справа от кнопки DEBUG — номер и что сейчас показано
     char d[96];
     if (holidayDbg == 0) snprintf(d, sizeof(d), "0/%d: %s", HDBG_COUNT - 1, decorName(0));
     else snprintf(d, sizeof(d), "%d/%d: %s", holidayDbg, HDBG_COUNT - 1, buf[0] ? buf : decorName(holidayDbg));
-    if (linkOk) strlcpy(buf, d, sizeof(buf));
+    strlcpy(buf, d, sizeof(buf));
     const int x0 = DBG_BTN_X + DBG_BTN_W + 8, wMax = SET_BTN_X - 6 - x0;
     useFont(F_S);
     while (buf[0] && tft.textWidth(buf) > wMax) {          // длинное — обрезать, не заезжая на шестерёнку
@@ -201,9 +184,36 @@ void drawDateLine(struct tm* t) {
 
 void drawNetButton() {
     uint16_t c = netColor(linkOk ? netSum.level : NL_UNKNOWN);
-    if (drawnAlready(NET_BTN_X, NET_BTN_Y, c)) return;      // цвет тот же — шарик не трогаем
-    drawGlobe(NET_BTN_X + NET_BTN_W / 2, NET_BTN_Y + NET_BTN_H / 2, 12,
-              netColor(linkOk ? netSum.level : NL_UNKNOWN), C_CARD);
+    int x = tmr.running ? ClockActions::globeX : NET_BTN_X;
+    int w = tmr.running ? ClockActions::globeW : NET_BTN_W;
+    if (drawnAlready(x, NET_BTN_Y, c)) return;
+    drawGlobe(x + w / 2, NET_BTN_Y + NET_BTN_H / 2, 12, c, C_CARD);
+}
+
+static void drawCountdown() {
+    using namespace ClockActions;
+    long left = tmrLeft();
+    int minutes = (left + 59) / 60;
+    int angle = tmr.setSec ? 360L * left / tmr.setSec : 0;
+    uint16_t color = left <= 60 ? C_BAD : C_ACCENT;
+    constexpr int x = timerX + 15, y = 28;
+    if (!drawnAlready(x, y, angle * 2 + (left <= 60))) {
+        tft.drawWideLine(x - 3, y - 12, x + 3, y - 12, 2.5, C_TEXT, C_CARD);
+        tft.drawWideLine(x, y - 12, x, y - 9, 2, C_TEXT, C_CARD);
+        tft.drawWideLine(x + 6, y - 6, x + 8, y - 8, 2.5, C_TEXT, C_CARD);
+        tft.fillSmoothCircle(x, y, 10, C_TEXT, C_CARD);
+        tft.fillSmoothCircle(x, y, 8, C_CARD, C_TEXT);
+        if (angle == 360) tft.fillSmoothCircle(x, y, 6, color, C_CARD);
+        else if (angle) tft.drawArc(x, y, 6, 0, 180, (180 + angle) % 360, color, C_CARD);
+        float rad = angle * DEG_TO_RAD;
+        tft.drawWideLine(x, y, x + 6 * sinf(rad), y - 6 * cosf(rad), 2, C_TEXT, C_CARD);
+        tft.fillSmoothCircle(x, y, 2, C_TEXT, C_CARD);
+    }
+    if (!drawnAlready(timerX + 30, y, minutes)) {
+        char text[8];
+        snprintf(text, sizeof(text), "%02d:%02d", minutes / 60, minutes % 60);
+        txt(text, timerX + 54, 26, F_S, color, C_CARD, MC_DATUM);
+    }
 }
 
 void drawClock(struct tm* t, bool full) {
@@ -223,7 +233,12 @@ void drawClock(struct tm* t, bool full) {
         drawChrome();
         panel(6, 8, 44, 36);
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_ACCENT, C_CARD);
-        panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
+        if (tmr.running) {
+            panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
+            panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
+        } else panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
+        panel(tmr.running ? ClockActions::bellRunX : ClockActions::bellX, NET_BTN_Y,
+              ClockActions::bellW, NET_BTN_H);
         tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
         drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
@@ -239,6 +254,7 @@ void drawClock(struct tm* t, bool full) {
     }
 
     drawTime(t, full);
+    if (tmr.running) drawCountdown();
 
     static uint32_t baroVer = 0;
     static Forecast lastFc = FC_NOBARO;
@@ -267,6 +283,7 @@ void drawClock(struct tm* t, bool full) {
             drawOutdoorCard();
         }
     }
+    drawBellButton();
     if (decorToday()) decorDraw(decorToday(), full);
 #if HOLIDAY_DEBUG
     if (full) drawDebugButton();                // поверх украшений в углу

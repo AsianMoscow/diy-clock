@@ -1,4 +1,7 @@
 #include "app/app.h"
+#include "features/balance.h"
+#include "features/notifications_screen.h"
+#include "features/planets.h"
 
 uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
 
@@ -8,6 +11,7 @@ bool calOpen = false;   // окно календаря открыто повер
 
 void drawCurrent(bool full) {
     if (full) {
+        if (current != S_PLANETS) Planets::leave();
         drawCacheReset();         // экран будет нарисован заново — кэш элементов недействителен
         fullDraws++;
     }
@@ -18,6 +22,10 @@ void drawCurrent(bool full) {
     if (current != S_LOSSES) lossUnlocked = false;
     time_t now = time(nullptr);
     struct tm* t = localtime(&now);
+    if (notificationsOpen()) {
+        drawNotifications(full);
+        return;
+    }
     if (qs.open) {
         if (full) drawQuotes();
         return;
@@ -28,6 +36,11 @@ void drawCurrent(bool full) {
     }
     if (st.open) {
         drawSettings(full);
+        return;
+    }
+    if (pop == POP_BALANCE || pop == POP_PAY) {
+        if (full) Balance::draw(pop == POP_PAY);
+        else if (pop == POP_BALANCE) Balance::tick();
         return;
     }
     if (pop) {
@@ -45,7 +58,7 @@ void drawCurrent(bool full) {
     switch (current) {
         case S_CLOCK:    drawClock(t, full); break;
         case S_NEWYEAR:  drawNewYear(full); break;
-        case S_PLANETS:  drawPlanets(full); break;
+        case S_PLANETS:  Planets::draw(full); break;
         case S_TIMER:    drawTimer(full); break;
         case S_CALC:     drawCalc(full); break;
         case S_GRAPH:    drawGraph(full); break;

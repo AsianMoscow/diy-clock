@@ -1,10 +1,16 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
+#include "core/notifications.h"
 
 QuoteState qs;
 
 bool fetchQuote(bool rnd, int idx) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(qs.err, "Нет Wi-Fi", sizeof(qs.err));
+        return false;
+    }
+    if (!memAvailable(3072)) {
+        strlcpy(qs.err, "Мало памяти", sizeof(qs.err));
         return false;
     }
     WiFiClient client;
@@ -16,6 +22,7 @@ bool fetchQuote(bool rnd, int idx) {
     else snprintf(path, sizeof(path), "/api/v1/quote?i=%d", idx);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
         strlcpy(qs.err, "Неверный адрес", sizeof(qs.err));
+        notifyAdd(NT_QUOTES);
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
@@ -24,13 +31,21 @@ bool fetchQuote(bool rnd, int idx) {
         if (code < 0) strlcpy(qs.err, "Сервер недоступен", sizeof(qs.err));
         else snprintf(qs.err, sizeof(qs.err), "Ошибка сервера: HTTP %d", code);
         http.end();
+        notifyAdd(NT_QUOTES);
         return false;
     }
+    JsonDocument filter;
+    filter["count"] = true;
+    filter["i"] = true;
+    filter["text"] = true;
+    filter["author"] = true;
     JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     if (e) {
         strlcpy(qs.err, "Ошибка ответа сервера", sizeof(qs.err));
+        notifyAdd(NT_QUOTES);
         return false;
     }
     qs.count = doc["count"] | 0;
@@ -47,7 +62,7 @@ void buildQuoteLines(FontId f, uint8_t lh) {
     while (*p) {
         const char* nl = strchr(p, '\n');
         int len = nl ? (int)(nl - p) : (int)strlen(p);
-        char para[400];
+        char para[160];
         snprintf(para, sizeof(para), "%.*s", len, p);
         if (para[0]) plWrap(para, C_TEXT, f, Q_TEXT_W, lh);
         else plAdd("", C_TEXT, lh / 2, f);

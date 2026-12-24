@@ -3,8 +3,9 @@
 - Сервер в фоне собирает данные (баланс биллинга, погода Open-Meteo, курсы ЦБ, товары, крипта,
   потери) и отдаёт их часам из кэша: `GET /api/v1/clock`. Полный список эндпоинтов — в шапке
   `server/server.py`.
-- Часы раз в минуту шлют показания датчиков на сервер (`POST /api/v1/sensors`), сервер хранит
-  историю для графиков в `history.json`.
+- Часы шлют показания датчиков на сервер (`POST /api/v1/sensors`), сервер хранит историю для
+  графиков до 35 суток в `history.json` (формат v2; старый плоский файл переносится при загрузке).
+  Пропуски минут допустимы: интервал усредняется по имеющимся измерениям, пустой даёт `null`.
 
 Локальный запуск сервера:
 
@@ -16,7 +17,7 @@ cd server
 
 ## Сервер на роутере с нуля
 
-> **Сейчас production — VPS `195.181.210.161`.** Установка, обновление и проверка на VPS описаны
+> **Сейчас production — VPS `203.0.113.10`.** Установка, обновление и проверка на VPS описаны
 > в [VPS.md](VPS.md). Раздел ниже оставлен на случай возврата на роутер или если роутер снова
 > понадобится как запасной сервер.
 
@@ -46,7 +47,7 @@ cd server
 4. **Настройки и окружение:**
 
    ```sh
-   cd /root/diy-clock/server
+   cd /opt/diy-clock/server
    cp server.conf.example server.conf && chmod 600 server.conf
    vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.10, PORT=8080
    ./install.sh            # venv + aiohttp
@@ -58,13 +59,13 @@ cd server
 5. **Автозапуск** — System → Startup → Local Startup, строка перед `exit 0`:
 
    ```sh
-   /root/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
+   /opt/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
    ```
 
 6. **Обновление вручную** (автообновление `update.sh` удалено из репозитория):
 
    ```sh
-   cd /root/diy-clock && git pull --ff-only
+   cd /opt/diy-clock && git pull --ff-only
    # затем перезапустить server/run.sh (см. шаг 5)
    ```
 
@@ -76,7 +77,7 @@ cd server
    ```
 
 8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:
-   добавить `/root/diy-clock/`.
+   добавить `/opt/diy-clock/`.
 
 9. **NTP-сервер на роутере для часов** (часы берут время с роутера, даже без интернета):
 
@@ -95,8 +96,8 @@ cd server
 | `/api/v1/status` | Диагностика источников: возраст данных и ошибки |
 | `/api/balance` | Старый формат для прежней прошивки |
 | `/api/v1/quote` | Одна цитата: `?i=N` по номеру или `?random=1` |
-| `POST /api/v1/sensors` | Показания часов раз в минуту |
-| `/api/v1/history` | История для графиков: `?hours=24&points=144&fields=t,p` |
+| `POST /api/v1/sensors` | Показания часов раз в 30 минут |
+| `/api/v1/history` | История для графиков: `?hours=24&points=144&fields=t,p`; `hours` до 720 (неделя 168/84, месяц 720/120) |
 | `/api/v1/net` | Internet checker: контрольные точки, аптайм и нагрузка роутера; `?force=1` — проверить сейчас |
 | `POST /api/v1/reboot` | Перезагрузить роутер (заголовок `X-Token` = `REBOOT_TOKEN`) |
 | `POST /api/v1/speed` | Запустить тест скорости; `GET` — текущая и средняя скорость, Мбит/с |

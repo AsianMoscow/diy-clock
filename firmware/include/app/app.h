@@ -106,9 +106,9 @@ struct Baro {
     uint32_t version = 0;
 };
 
-constexpr int HIST_N = 25;                 // 4 часа с шагом 10 минут
+constexpr int HIST_N = 144;                // сутки с шагом 10 минут
 
-constexpr uint32_t HIST_MAGIC = 0xBA20C10C;
+constexpr uint32_t HIST_MAGIC = 0xBA20C10D;
 
 constexpr uint32_t RTC_OFFSET = 32;
 
@@ -137,7 +137,7 @@ enum FontId : uint8_t { F_NONE, F_S, F_M, F_T };
 
 struct DrawCacheEntry { int16_t x, y; uint32_t h; };
 
-constexpr int DRAW_CACHE_N = 48;
+constexpr int DRAW_CACHE_N = 32;
 
 enum Screen : uint8_t { S_CLOCK, S_TIMER, S_NEWYEAR, S_PLANETS, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_CALC, S_COUNT };
 
@@ -278,9 +278,9 @@ constexpr int PNL_FACTS_Y = PNL_BTN_Y - PNL_BTN_H - 6;   // кнопка «Фа�
 
 struct HolidayEntry { const Holiday* h; uint8_t countries; };
 
-struct PLine { char t[96]; uint16_t c; uint8_t h; FontId f; };
+struct PLine { char t[72]; uint16_t c; uint8_t h; FontId f; };
 
-constexpr int PL_MAX = 40;
+constexpr int PL_MAX = 24;
 
 constexpr int PL_TEXT_W = PNL_IN - 18;   // справа место под стрелки и полосу прокрутки
 
@@ -294,7 +294,7 @@ struct DvLine { uint16_t off; uint8_t len; uint8_t kind; };
 
 constexpr int DV_BUF = 6144;          // текст дня (сервер отдаёт до ~4,6 КБ) + наши праздники
 
-constexpr int DV_LINES = 260;
+constexpr int DV_LINES = 200;
 
 constexpr int DV_X = 16, DV_Y0 = 58, DV_Y1 = 266, DV_RIGHT = W - 6;
 
@@ -342,7 +342,7 @@ constexpr unsigned long EYE_HOLD_MS = 3000;
 struct QuoteState {
     bool open = false;
     int i = 0, count = 0;
-    char text[1000] = "";
+    char text[912] = "";           // сервер ограничивает цитату 900 байтами + '\0'
     char author[80] = "";
     char err[48] = "";
 };
@@ -360,10 +360,10 @@ constexpr int NET_MAX = 8;
 constexpr unsigned long NET_FORCE_TIMEOUT_MS = 20000;   // ручная проверка идёт несколько секунд
 
 struct NetCheck {
-    char name[64];
+    char name[40];
     bool ok;
     int ms;          // -1 — нет замера
-    char err[48];
+    char err[32];
 };
 
 struct NetWin {
@@ -379,7 +379,7 @@ struct NetWin {
     int okCnt = 0;
     long age = -1;                 // возраст результатов на сервере в момент запроса, сек
     unsigned long fetchedAt = 0;
-    char err[120] = "";
+    char err[88] = "";
     bool info = false;             // err — не ошибка, а сообщение (перезагрузка пошла)
     NetCheck checks[NET_MAX];
 };
@@ -517,7 +517,7 @@ struct Gift { int16_t x, w, h; uint16_t box, ribbon; };
 
 extern const Gift GIFTS[];
 
-constexpr int FW_SPARKS = 96, FW_ROCKETS = 3;
+constexpr int FW_SPARKS = 48, FW_ROCKETS = 3;
 
 struct Spark { float x, y, vx, vy; int16_t px, py; uint8_t life, max, sz; uint16_t col; bool on; };
 
@@ -525,7 +525,7 @@ struct Rocket { float x, y, vy; int16_t px, py; int16_t burstY; uint16_t col; bo
 
 extern const uint16_t FW_COLORS[];
 
-constexpr int SNOW_N = 46;
+constexpr int SNOW_N = 28;
 
 struct Snow { float x, y, vy, drift; int16_t px, py; uint8_t s; };
 
@@ -536,6 +536,7 @@ constexpr int16_t NO_VAL = INT16_MIN;
 struct History {
     int16_t t[HIST_POINTS], p[HIST_POINTS];    // значение * 10
     uint32_t end = 0, step = 600;              // правая граница (unix) и шаг точки, с
+    int hours = 0, points = 0;                 // параметры загруженного периода
     bool ok = false;
     unsigned long fetchedAt = 0;
     char err[40] = "";
@@ -549,46 +550,6 @@ struct ChartStyle {
     int minSpan;           // минимальный размах шкалы, в десятых
     int roundTo;           // шкала округляется до (в десятых)
 };
-
-extern const uint16_t SPACE;   // тёмно-синий «космос»
-
-struct PlanetDef {
-    const char* name;
-    float l0, n;              // средняя долгота на J2000, градусы; скорость, градусы в сутки
-    uint8_t rx;               // полуось орбиты на экране (по горизонтали)
-    uint8_t r;                // радиус кружка
-    uint16_t c;
-};
-
-extern const PlanetDef PLANETS[];
-
-constexpr int PLN = 8;
-
-constexpr int SS_CX = 240, SS_CY = 176;
-
-constexpr float SS_TILT = 0.48f;              // сплющенность эллипсов — «взгляд сбоку сверху»
-
-constexpr int SS_SUN_R = 12;
-
-constexpr int SS_STARS = 70;
-
-constexpr unsigned long SS_INTRO_MS = 2800;
-
-constexpr float SS_INTRO_DAYS = 120;
-
-struct SolarState {
-    int16_t px[PLN], py[PLN];                  // где нарисованы планеты
-    bool drawn = false;
-    int16_t sx[SS_STARS], sy[SS_STARS];
-    uint8_t sb[SS_STARS];                     // яркость звезды
-    unsigned long t0 = 0, lastFrame = 0, lastTwinkle = 0, lastSun = 0;
-    bool intro = false;
-    float moonA = 0;
-    int16_t mx = -100, my = -100;
-    uint8_t sunPhase = 0;
-};
-
-constexpr int MOON_RX = 12, MOON_RY = 9;
 
 enum PopKind : uint8_t { POP_NONE, POP_BALANCE, POP_PAY, POP_WEATHER, POP_WEEK };
 
@@ -606,7 +567,6 @@ struct ForecastData {
     int nh = 0;
 };
 
-constexpr int PAY_BTN_X = 338, PAY_BTN_Y = 6, PAY_BTN_W = 130, PAY_BTN_H = 38;
 
 struct WeekDay {
     int32_t count;
@@ -616,8 +576,8 @@ struct WeekDay {
 };
 
 struct TimerState {
-    long setSec = 5 * 60;          // заданное время
-    long remain = 5 * 60;          // осталось (на паузе)
+    long setSec = 0;               // заданное время
+    long remain = 0;               // осталось (на паузе)
     bool running = false, done = false;
     unsigned long endMs = 0;
     long shown = -1;               // что сейчас нарисовано
@@ -625,9 +585,9 @@ struct TimerState {
 
 constexpr long TMR_MAX = 24L * 3600;
 
-constexpr int TMR_DIG_Y = 100;
+constexpr int TMR_DIG_Y = 106;
 
-constexpr int TMR_PLUS_Y = 52, TMR_MINUS_Y = 160, TMR_PM_W = 94, TMR_PM_H = 38;
+constexpr int TMR_PLUS_Y = 66, TMR_MINUS_Y = 160, TMR_PM_W = 108, TMR_PM_H = 34;
 
 constexpr int TMR_BTN_Y = 220, TMR_BTN_H = 46;
 
@@ -724,7 +684,6 @@ extern Rocket rockets[FW_ROCKETS];
 extern Snow snow[SNOW_N];
 extern SegDigit fsDigs[6];
 extern History hist24;
-extern SolarState ss;
 extern PopKind pop;
 extern ForecastData fcd;
 extern WeekDay weekDays[7];
@@ -752,6 +711,7 @@ uint32_t histCrc();
 void histLoad();
 void histSave();
 void histPush(float hpa, uint32_t epoch);
+void histRestoreFromServer();
 float histAt(int back);
 bool pressureTrend(float& d3h);
 void baroBegin();
@@ -792,7 +752,6 @@ void drawWeatherIcon(int cx, int cy, uint8_t ic, bool dim, uint16_t bg);
 void drawDigit(int x, int y, int d, bool big, uint16_t fg);
 void drawTime(struct tm* t, bool full);
 const char* plural(int n, const char* one, const char* few, const char* many);
-int balanceDays();
 void drawSunEvent(int x, int y, bool up, uint16_t c, uint16_t bg);
 void drawBalanceCard();
 void drawIndoorCard();
@@ -822,7 +781,7 @@ long dayIndex(int y, int m, int d);
 int weekdayOf(int y, int m, int d);
 int firstCol(int y, int m);
 void calendarToday();
-int wrapText(const char* s, int maxW, char out[][128], int maxLines, FontId f = F_S);
+int wrapText(const char* s, int maxW, char out[][96], int maxLines, FontId f = F_S);
 int holidayEntries(int y, int m, int d, HolidayEntry* out, int max);
 const char* countryName(uint8_t c);
 void plAdd(const char* t, uint16_t c, uint8_t h = 22, FontId f = F_S);
@@ -903,7 +862,7 @@ void drawQuotes();
 void openQuotes();
 void closeQuotes();
 void quotesTouch(int x, int y);
-bool fetchNet(bool force);
+bool fetchNet(bool force, bool reportErrors = true);
 void fmtUptime(long s, char* out, size_t n);
 void drawNetHeader();
 void drawNetBody();
@@ -911,7 +870,7 @@ void drawNetButtons();
 size_t qrEscape(char* out, size_t n, const char* s);
 void buildWifiQrText(char* out, size_t n);
 uint8_t qrVersionFor(size_t len);
-int wrapChars(const char* s, int maxW, char out[][128], int maxLines, FontId f);
+int wrapChars(const char* s, int maxW, char out[][96], int maxLines, FontId f);
 void drawWifiQr();
 bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc);
 bool speedRequest(bool start);
@@ -1030,38 +989,17 @@ void festiveDigits(const char* s, int x, int y, int w, int h, int t, int gap, bo
 void drawFestive(bool full);
 Screen homeScreen();
 void drawNewYear(bool full);
-void postSensors();
+bool postSensors();
 bool fetchHistory();
-void drawChartCard(int cx, int cy, int cw, int ch, const ChartStyle& st, const int16_t* v, const char* liveVal);
 void drawGraph(bool full);
-int ssRy(int rx);
-float planetLon(int i, float days);
-void planetXY(int i, float days, int& x, int& y);
-float daysJ2000();
-uint16_t starColor(uint8_t b);
-void drawOrbit(int i);
-void drawSunCore();
-void drawCorona();
-void drawSun();
-void drawPlanet(int i, int x, int y);
-void ssRestore(int x, int y, int r, int skip = -1);
-void drawMoon();
-void drawSolarStatic();
-bool ssBoxFree(int x0, int y0, int w, int h);
-void drawSolarLabels();
-void drawPlanets(bool full);
 int16_t jInt(JsonVariantConst v);
 float jFloat(JsonVariantConst v);
 bool fetchForecast();
 void fmtTemp(char* out, size_t n, int16_t t);
-uint16_t balanceLevelColor(int days);
-void balanceTile(int x, const char* label, const char* value, DetailIcon icon, uint16_t color);
-void drawBalancePopup();
 void weatherMetric(int x, int y, uint8_t icon, const char* value, const char* note);
 void drawWeatherPopup();
 bool fetchWeek();
 void drawWeek(bool loading);
-void drawPayPopup();
 void drawPopup();
 void openPopup(PopKind k);
 void closePopup();

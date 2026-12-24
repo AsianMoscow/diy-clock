@@ -1,9 +1,10 @@
 # Контекст проекта
 
 Краткая выжимка для ИИ-агентов. Читай вместе с [TASKS.md](TASKS.md) и [HISTORY.md](HISTORY.md);
-подробности — в [README.md](../README.md), [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
+подробности — в [README.md](../README.md) (EN), [README.ru.md](../README.ru.md) (RU),
+[VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
 
-_Обновлено: 2026-12-20_
+_Обновлено: 2026-12-24_
 
 ## Что это
 
@@ -12,8 +13,33 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 который в фоне собирает баланс биллинга, погоду, курсы, товары, крипту и потери и отдаёт их из кэша.
 Часы также шлют показания датчиков на сервер для графиков.
 
+T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддерживает три периода (день, неделя,
+месяц) на данных истории T-022; T-023 перевёл отправку показаний на 30 минут, T-024
+добавил загрузку суточной истории после старта и восстановление прогноза давления.
+
 ## Текущее состояние
 
+- **T-046, `4.6.2-dev`:** проект подготовлен к публикации: текущие файлы обезличены,
+  `README.md` — подробный английский обзор с компонентами и схемой, `README.ru.md` —
+  русская версия; схема генерируется `tools/make_device_diagram.py` в
+  `assets/diagrams/device-schematic-{en,ru}.png`. Репозиторий переведён в публичный.
+- **T-045, `4.6.0-dev`:** [Уведомления](SCREENS.md#уведомления) показывают текущее состояние
+  интернета и события его смены (`ok/partial/down`); часы сами запрашивают
+  `/api/v1/net?force=1` раз в 5 минут (первая проверка через 20 с после старта).
+- **T-044, `4.5.0-dev`:** [Баланс](SCREENS.md#баланс-погода-прогноз) — модуль
+  `features/balance`, шкала на главном экране, кольцо на 30 дней и QR кабинета.
+
+- **T-043, `dev`, `4.4.1-dev`:** [интерактивная карта и карточки планет](SCREENS.md#солнечная-система).
+  Генератор текстур описан в [FIRMWARE.md](FIRMWARE.md).
+
+- **T-026–T-030, `4.3.1-dev`:** диагностика heap, фильтры JSON и сокращение буферов
+  (RAM 84,3 %), стабилизация связи с подтверждением сбоя после 3 ошибок и переподключением
+  Wi-Fi, центр уведомлений с колокольчиком и экраном «Уведомления» (20 событий, 240 байт).
+- **T-022–T-024, `4.2.12-dev`:** сервер хранит историю датчиков 35 суток и отдаёт до
+  720 часов (неделя/месяц); часы отправляют показания раз в 30 минут, после старта
+  загружают суточную историю, показывают её в «Доме» и восстанавливают прогноз давления.
+- **T-021, `4.1.0-dev`:** [таймер](SCREENS.md#таймер-и-калькулятор) начинает с нуля;
+  при отсчёте справа от глобуса появляется кнопка с оставшимся временем.
 - **T-020, `3.9.25-dev`:** новый [README](../README.md) в корне. Превью — в `assets/previews/`,
   PowerShell — в `deploy/windows/`, рабочая область — в `tools/vscode/`.
 - **T-017, `3.9.22-test`:** руководства и карточки задач перенесены в `ai-agents/`. См. [обзор](../README.md)
@@ -39,7 +65,8 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   новые экраны потерь и календаря в `preview_graphite.png`. До удержания значка глаза
   3 секунды числовые данные потерь не выводятся. Раскладка календаря — сетка 34×38
   на ячейку, справа карточка выбранной даты, калькулятор и переход к фактам.
-- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный).
+- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (публичный; текущие файлы
+  обезличены, старые коммиты не переписывались).
 - Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
 - **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит поднимает её
@@ -50,9 +77,10 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 - **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
 - **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
-  `https://clock.195-181-210-161.sslip.io/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
-  служба `diy-clock-hook` (:8099), сборка из `dev` в `/var/lib/diy-clock/firmware/`, RPi-таймер
-  `diy-clock-ota.timer` шьёт часы с токеном `/etc/diy-clock/ota.token`. Пароль OTA не задан.
+  `https://clock.example.com/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
+  служба `diy-clock-hook` (:8099). С T-034 push в `dev` только собирает прошивку, push в `main`
+  собирает и публикует `/var/lib/diy-clock/firmware/` для RPi-таймера `diy-clock-ota.timer`
+  (токен `/etc/diy-clock/ota.token`); результаты сборок — в `BUILD.md`. Пароль OTA не задан.
 - **T-008 (2026-12-20, `3.9.11-test`):** тема «Графит», округлые цифры, двухцветные иконки,
   меню 4×2 или 3×3 в праздник, подсветка кнопок и выбор при отпускании. Рисунки генерирует
   `firmware/tools/make_art.py`, превью — `preview.png`. Сборка из отдельной ветки `test`;
@@ -63,18 +91,18 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   нижняя полоса (касание правее кнопки меню) возвращает на главный экран. Состояние
   `menuOpen`, таймаут 60 с.
 - **Сервер перенесён на VPS (T-003, 2026-12-19).** Роутер часов `192.168.10.10` умер и с VPS
-  недоступен. Теперь сервер работает на VPS `195.181.210.161` из `/opt/projects/diy-clock` (ветка
+  недоступен. Теперь сервер работает на VPS `203.0.113.10` из `/opt/diy-clock` (ветка
   `dev`) под systemd-службой `diy-clock-server` **напрямую на `0.0.0.0:8080`** (порт `8080/tcp`
-  открыт в ufw). Часы ходят на `http://195.181.210.161:8080` (прошивка умеет только HTTP, без TLS).
-  Браузер и статус — по HTTPS через Caddy: `https://clock.195-181-210-161.sslip.io` (`:443`) →
+  открыт в ufw). Часы ходят на `http://203.0.113.10:8080` (прошивка умеет только HTTP, без TLS).
+  Браузер и статус — по HTTPS через Caddy: `https://clock.example.com` (`:443`) →
   `127.0.0.1:8080`; Caddy порт 8080 не занимает. Все источники, включая `balance`, работают;
   секреты `BILL_LOGIN`/`BILL_PASSWORD` владелец вписал в `server/server.conf` на VPS.
   Подробности и атомы — в [tasks/T-003-vps-migration.md](tasks/T-003-vps-migration.md).
 - **Часы перешиты и выходят на связь:** в `clients` в `/api/v1/status` виден клиент
-  `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "195.181.210.161"`.
+  `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "203.0.113.10"`.
 - Важно: без `ufw allow 8080/tcp` часы снаружи не достучатся (именно это сначала и было причиной
   «Сервер недоступен»).
-- На VPS отключены роутерные функции: в `NET_CHECKS` нет `@awg3pl` (и нет `ping` — у `opencode`
+- На VPS отключены роутерные функции: в `NET_CHECKS` нет `@awg3pl` (и нет `ping` — у `diyclock`
   нет `cap_net_raw`, Cloudflare проверяется по HTTP), `REBOOT_TOKEN` не задан, Ookla не установлен.
 
 ## Архитектура
@@ -88,10 +116,11 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
   секреты — `firmware/include/secrets.h` (не в git).
 - `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
   (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
-  и `hook_server.py` (webhook GitHub + выдача OTA-сборок), `build-firmware.sh` (сборка из `dev`
-  в `/var/lib/diy-clock/firmware/`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
+  и `hook_server.py` (webhook GitHub для `dev`/`main` + выдача OTA-сборок), `build-firmware.sh`
+  (отдельная сборка веток, OTA только из `main`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
-- `VPS.md` — шпаргалка VPS; `README.md` — оглавление документации; `LICENSE` — GPL-3.0-only
+- `VPS.md` — шпаргалка VPS; `README.md` (EN) и `README.ru.md` (RU) — обзоры и оглавление
+  документации; `assets/diagrams/` — схемы устройства; `LICENSE` — GPL-3.0-only
   (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
 
 ## Где что менять
@@ -112,21 +141,21 @@ DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.
 - Сначала обновляется сервер, потом прошивка; старые часы должны продолжать работать.
 - Секреты и данные не в git: `server/server.conf`, `firmware/include/secrets.h`,
   `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
-- Caddy на VPS общий: не ломать `cz1.big-black.store`, `5ka.big-black.store`;
-  не трогать службу `5ka`, `portal-dev`, `amnezia-awg2`.
+- Caddy на VPS общий: не ломать `site1.example.com`, `site2.example.com`;
+  не трогать службу `other-service`, `other-stack`, `vpn-container`.
 - На VPS сервер слушает `0.0.0.0:8080` напрямую; `8080/tcp` открыт в ufw; Caddy обслуживает
   только `:443` (HTTPS) и проксирует на `127.0.0.1:8080`. Порт 18080 не используется.
-- Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
+- Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps`.
 
 ## Production (VPS)
 
-- Сервер: `195.181.210.161` (`fix-vpn`), проект `/opt/projects/diy-clock`, ветка `dev`.
+- Сервер: `203.0.113.10` (`clock-vps`), проект `/opt/diy-clock`, ветка `dev`.
 - Служба: `diy-clock-server`; логи: `journalctl -u diy-clock-server -n 50 --no-pager`.
-- Домен: `clock.195-181-210-161.sslip.io` (Let's Encrypt через Caddy); конфиг Caddy:
-  `/etc/caddy/Caddyfile` (бэкап до правки — `/root/Caddyfile.bak.diy-clock.*`).
-- Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
-- Проверка: `curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status` и
-  `curl -fsS http://195.181.210.161:8080/api/v1/status`.
+- Домен: `clock.example.com` (Let's Encrypt через Caddy); конфиг Caddy:
+  `/etc/caddy/Caddyfile` (бэкап до правки — `/etc/caddy/Caddyfile.bak.diy-clock.*`).
+- Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps`.
+- Проверка: `curl -fsS https://clock.example.com/api/v1/status` и
+  `curl -fsS http://203.0.113.10:8080/api/v1/status`.
 
 ## Команды
 

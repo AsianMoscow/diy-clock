@@ -28,6 +28,9 @@ constexpr unsigned long SCREEN_TIMEOUT_MS  = 60UL * 1000;  // возврат н�
 constexpr unsigned long COUNTDOWN_MS       = 3UL * 1000;   // последние секунды — отсчёт в правом нижнем углу
 constexpr unsigned long DAY_VIEW_TIMEOUT_MS = 90UL * 1000; // карточка дня в календаре: время на чтение
 constexpr unsigned long AGE_REDRAW_MS      = 30UL * 1000;  // обновление подписей "Xm ago"
+constexpr unsigned long NET_AUTO_FIRST_MS   = 20UL * 1000;  // первая фоновая проверка сети после старта
+constexpr unsigned long NET_AUTO_CHECK_MS   = 5UL * 60 * 1000;  // автоматическая проверка Internet checker
+constexpr unsigned long NET_AUTO_TIMEOUT_MS = 12UL * 1000;  // таймаут фоновой проверки force=1
 
 // --- Когда данные считаются устаревшими, сек ---
 constexpr long STALE_BALANCE_SEC = 3L * 3600;
@@ -41,8 +44,9 @@ constexpr long STALE_LOSSES_SEC  = 2L * 86400;
 constexpr unsigned long DHT_INTERVAL_MS   = 10UL * 1000;   // DHT22 нельзя опрашивать чаще 2 с
 constexpr unsigned long STALE_INDOOR_MS   = 60UL * 1000;
 
-// --- Графики: часы раз в минуту отправляют показания на сервер, он хранит сутки ---
-constexpr unsigned long SENSORS_POST_MS   = 60UL * 1000;
+// --- Графики: часы раз в 30 минут отправляют показания на сервер (история до 35 суток) ---
+constexpr unsigned long SENSORS_POST_MS    = 30UL * 60 * 1000;
+constexpr unsigned long SENSORS_RETRY_MS   = 60UL * 1000;          // повтор после ошибки
 constexpr unsigned long HISTORY_REFRESH_MS = 5UL * 60 * 1000;  // обновлять график, пока он открыт
 constexpr float INDOOR_TEMP_OFFSET = 0.0f;   // поправка, если датчик подогревается от платы, напр. -1.5
 

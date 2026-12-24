@@ -4,7 +4,7 @@
 // Скопируйте этот файл в secrets.h и впишите свои значения.
 // secrets.h не коммитится (см. .gitignore).
 
-#define WIFI_SSID   "NoHopeNetwork"
+#define WIFI_SSID   "MyWiFi"
 #define WIFI_PASS   "********"
 #define SERVER_HOST "192.168.10.10"
 
@@ -17,4 +17,4 @@
 // #define QR_WIFI_PASS "пароль-для-гостей"
 
 // Необязательно: перезагрузка роутера с часов. Тот же токен — REBOOT_TOKEN в server.conf.
-// #define REBOOT_TOKEN "k7Qx2mP9vLr4Tz8w"
+// #define REBOOT_TOKEN "ChangeMeToken123"

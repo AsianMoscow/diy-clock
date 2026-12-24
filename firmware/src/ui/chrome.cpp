@@ -1,7 +1,7 @@
 #include "app/app.h"
 
 void drawBottomBar() {
-    if (current == S_GRAPH) return;                  // графики возвращаются на главный по любому касанию
+    if (current == S_GRAPH) return;                  // у графиков своя полоса «Назад»
     drawMenuButton();
 }
 

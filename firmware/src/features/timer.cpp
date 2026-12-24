@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "features/notifications_screen.h"
 
 TimerState tmr;
 
@@ -25,18 +26,20 @@ void drawTimerDigits(bool force, bool visible ) {
     }
     const int width = 400;
     int progress = tmr.setSec ? width * (tmr.setSec - left) / tmr.setSec : 0;
-    if (force) tft.fillRoundRect(40, 206, width, 6, 3, C_LINE);
-    if (progress >= 6) tft.fillRoundRect(40, 206, progress, 6, 3, tmr.done ? C_BAD : C_ACCENT);
+    if (force) tft.fillSmoothRoundRect(40, 202, width, 8, 4, C_LINE, C_BG);
+    if (progress >= 8) tft.fillSmoothRoundRect(40, 202, progress, 8, 4, tmr.done ? C_BAD : C_ACCENT, C_LINE);
 }
 
 void drawTimerKey(int i, bool pressed) {
     uint16_t bg = i == 6 ? (tmr.running ? C_BAD : C_ACCENT) : i < 6 && tmr.running ? C_CARD : C_BTN;
-    if (pressed) bg = lerp565(bg, C_TEXT, 80);
+    bool disabled = i == 6 && !tmr.running && !tmr.remain;
+    if (disabled) bg = C_BTN;
+    if (pressed && !disabled) bg = lerp565(bg, C_TEXT, 80);
     if (i < 6) {
         calButton(TMR_CX[i % 3] - TMR_PM_W / 2, i < 3 ? TMR_PLUS_Y : TMR_MINUS_Y,
-                  TMR_PM_W, TMR_PM_H, i < 3 ? "+" : "−", bg, tmr.running ? C_DIM : C_TEXT);
+                  TMR_PM_W, TMR_PM_H, i < 3 ? "+" : "−", bg, tmr.running ? C_DIM : C_ACCENT);
     } else if (i == 6) {
-        calButton(40, TMR_BTN_Y, 240, TMR_BTN_H, tmr.running ? "Пауза" : "Старт", bg, C_BG);
+        calButton(40, TMR_BTN_Y, 240, TMR_BTN_H, tmr.running ? "Пауза" : "Старт", bg, disabled ? C_DIM : C_BG);
     } else {
         calButton(296, TMR_BTN_Y, 144, TMR_BTN_H, "Сброс", bg, C_TEXT);
     }
@@ -54,7 +57,10 @@ void drawTimerStatus() {
 void drawTimer(bool full) {
     if (full) {
         drawChrome();
-        drawScreenHeader("Таймер", "часы : минуты : секунды");
+        drawTitle("Таймер");
+        const char* labels[] = {"Часы", "Минуты", "Секунды"};
+        for (int i = 0; i < 3; ++i)
+            txt(labels[i], TMR_CX[i], 42, F_S, C_TEXT2, C_BG, TC_DATUM);
         drawTimerButtons();
         drawTimerStatus();
         drawTimerDigits(true);
@@ -81,6 +87,7 @@ void tmrTick() {
     if (dv.open) freeDayView();                        // закрыть окна — показать, что время вышло
     pop = POP_NONE;
     qs.open = nw.open = st.open = calOpen = false;
+    notificationsForceClose();
     menuOpen = false;
     current = S_TIMER;
     drawCurrent(true);
@@ -88,7 +95,7 @@ void tmrTick() {
 
 int timerIndex(int x, int y) {
     if (y >= TMR_BTN_Y && y < TMR_BTN_Y + TMR_BTN_H) {
-        if (x >= 40 && x < 280) return 6;
+        if (x >= 40 && x < 280) return tmr.running || tmr.remain ? 6 : -1;
         if (x >= 296 && x < 440) return 7;
     }
     if (tmr.running) return -1;
@@ -125,7 +132,9 @@ void timerTap(int x, int y) {
     } else {
         static const long STEP[] = {3600, 60, 1, -3600, -60, -1};
         long v = tmr.remain + STEP[key];
+        bool wasZero = !tmr.remain;
         tmr.remain = tmr.setSec = constrain(v, 0L, TMR_MAX);
+        if (wasZero != !tmr.remain) drawTimerKey(6, false);
     }
     drawTimerStatus();
     drawTimerDigits(true);

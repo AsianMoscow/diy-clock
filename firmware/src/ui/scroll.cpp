@@ -14,15 +14,15 @@ void drawScrollbar(int bx, int y0, int track, int bw, int thumbY, int thumb, uin
     if (thumbY + thumb < y0 + track) tft.fillRect(bx, thumbY + thumb, bw, y0 + track - thumbY - thumb, C_LINE);
 }
 
-int wrapText(const char* s, int maxW, char out[][128], int maxLines, FontId f ) {
+int wrapText(const char* s, int maxW, char out[][96], int maxLines, FontId f ) {
     useFont(f);
     int n = 0;
-    char line[128] = "";
+    char line[96] = "";
     const char* p = s;
     while (*p && n < maxLines) {
         const char* sp = strchr(p, ' ');
         int wl = sp ? (int)(sp - p) : (int)strlen(p);
-        char cand[128];
+        char cand[96];
         if (line[0]) snprintf(cand, sizeof(cand), "%s %.*s", line, wl, p);
         else snprintf(cand, sizeof(cand), "%.*s", wl, p);
         if (!line[0] || tft.textWidth(cand) <= maxW) {
@@ -30,12 +30,12 @@ int wrapText(const char* s, int maxW, char out[][128], int maxLines, FontId f ) 
             p += wl;
             while (*p == ' ') p++;
         } else {
-            strlcpy(out[n++], line, 128);
+            strlcpy(out[n++], line, 96);
             line[0] = '\0';
         }
     }
-    if (line[0] && n < maxLines) strlcpy(out[n++], line, 128);
-    if (*p && n > 0 && strlen(out[n - 1]) + 4 < 128) strcat(out[n - 1], "…");
+    if (line[0] && n < maxLines) strlcpy(out[n++], line, 96);
+    if (*p && n > 0 && strlen(out[n - 1]) + 4 < 96) strcat(out[n - 1], "…");
     return n;
 }
 
@@ -49,8 +49,8 @@ void plAdd(const char* t, uint16_t c, uint8_t h , FontId f ) {
 }
 
 void plWrap(const char* s, uint16_t c, FontId f , int w , uint8_t h ) {
-    char lines[10][128];
-    int n = wrapText(s, w, lines, 10, f);
+    char lines[8][96];
+    int n = wrapText(s, w, lines, 8, f);
     for (int i = 0; i < n; i++) plAdd(lines[i], c, h, f);
 }
 

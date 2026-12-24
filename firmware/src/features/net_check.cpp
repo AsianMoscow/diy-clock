@@ -1,18 +1,27 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
+#include "core/inet_state.h"
+#include "core/notifications.h"
+#include "features/net_check.h"
 
 NetWin nw;
 
-bool fetchNet(bool force) {
+bool fetchNet(bool force, bool reportErrors) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
         return false;
     }
+    if (!memAvailable(4096)) {
+        strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
+        return false;
+    }
     WiFiClient client;
     HTTPClient http;
-    http.setTimeout(force ? NET_FORCE_TIMEOUT_MS : HTTP_TIMEOUT_MS);
+    http.setTimeout(force ? (reportErrors ? NET_FORCE_TIMEOUT_MS : NET_AUTO_TIMEOUT_MS) : HTTP_TIMEOUT_MS);
     http.useHTTP10(true);
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, force ? "/api/v1/net?force=1" : "/api/v1/net")) {
         strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
+        if (reportErrors) notifyAdd(NT_NETCHECK);
         return false;
     }
     http.setUserAgent("DIYClock/" FW_FULL);
@@ -22,16 +31,25 @@ bool fetchNet(bool force) {
         else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
         else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
         http.end();
+        if (reportErrors) notifyAdd(NT_NETCHECK);
         return false;
     }
+    JsonDocument filter;
+    for (const char* k : {"state", "ok", "age"}) filter[k] = true;
+    filter["host"]["uptime"] = true;
+    filter["host"]["load"] = true;
+    for (const char* k : {"name", "ok", "ms", "err"}) filter["checks"][0][k] = true;
     JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream());
+    DeserializationError e = deserializeJson(doc, http.getStream(),
+                                             DeserializationOption::Filter(filter));
     http.end();
     if (e) {
         strlcpy(nw.err, "Ошибка ответа сервера", sizeof(nw.err));
+        if (reportErrors) notifyAdd(NT_NETCHECK);
         return false;
     }
-    nw.level = parseNetLevel(doc["state"] | "");
+    const NetLevel inetLevel = parseNetLevel(doc["state"] | "");
+    nw.level = inetLevel;
     nw.okCnt = doc["ok"] | 0;
     nw.age = doc["age"].isNull() ? -1L : doc["age"].as<long>();
     nw.fetchedAt = millis();
@@ -84,7 +102,25 @@ bool fetchNet(bool force) {
     netSum.ok = nw.okCnt;
     netSum.total = nw.count;
     nw.err[0] = '\0';
+    inetStateReport(inetLevel);
     return true;
+}
+
+void netAutoCheckTick(bool& netDone) {
+    static bool started = false;
+    static unsigned long nextAt = 0;
+    unsigned long now = millis();
+    if (!started) {
+        started = true;
+        nextAt = now + NET_AUTO_FIRST_MS;
+        return;
+    }
+    if ((long)(now - nextAt) < 0) return;
+    if (netDone || otaActive || dv.open || nw.open || nw.busy || sp.running || ookla.running) return;
+    nextAt = now + NET_AUTO_CHECK_MS;
+    if (WiFi.status() != WL_CONNECTED) return;
+    netDone = true;
+    fetchNet(true, false);
 }
 
 void fmtUptime(long s, char* out, size_t n) {
@@ -185,6 +221,10 @@ bool postReboot() {
     }
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
+        return false;
+    }
+    if (!memAvailable(1024)) {
+        strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
         return false;
     }
     WiFiClient client;

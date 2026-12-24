@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
+#include "core/link_health.h"
 
 NetLevel parseNetLevel(const char* s) {
     if (!s) return NL_UNKNOWN;
@@ -46,8 +48,16 @@ WeatherIcon parseIcon(const char* s) {
 }
 
 bool fetchData() {
+    diagSample("сеть: старт");
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(linkErr, "Нет Wi-Fi", sizeof(linkErr));
+        linkHealthReport(false, LF_WIFI);
+        return false;
+    }
+    if (!memAvailable(2560)) {
+        strlcpy(linkErr, "Мало памяти", sizeof(linkErr));
+        diagSample("сеть: память");
+        linkHealthReport(false, LF_MEMORY);
         return false;
     }
 
@@ -58,6 +68,7 @@ bool fetchData() {
 
     if (!http.begin(client, SERVER_HOST, SERVER_PORT, API_PATH)) {
         strlcpy(linkErr, "Неверный адрес", sizeof(linkErr));
+        linkHealthReport(false, LF_SERVER);
         return false;
     }
 
@@ -67,14 +78,20 @@ bool fetchData() {
         if (code < 0) strlcpy(linkErr, "Сервер недоступен", sizeof(linkErr));
         else snprintf(linkErr, sizeof(linkErr), "HTTP %d", code);
         http.end();
+        diagSample("сеть: ошибка");
+        linkHealthReport(false, code < 0 ? LF_SERVER : LF_HTTP);
         return false;
     }
 
+    // Ответ /clock компактный (~1,4 КБ); разбираем его целиком без отдельного фильтра,
+    // чтобы не тратить heap на дерево фильтра и не фрагментировать его.
     JsonDocument doc;
     DeserializationError err = deserializeJson(doc, http.getStream());
     http.end();
     if (err) {
         snprintf(linkErr, sizeof(linkErr), "Ошибка JSON: %s", err.c_str());
+        diagSample("сеть: JSON");
+        linkHealthReport(false, LF_JSON);
         return false;
     }
 
@@ -135,6 +152,8 @@ bool fetchData() {
     netSum.total = n["total"] | 0;
 
     linkErr[0] = '\0';
+    diagSample("сеть: готово");
+    linkHealthReport(true, LF_NONE);
     return true;
 }
 

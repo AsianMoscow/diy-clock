@@ -1,4 +1,9 @@
 #include "app/app.h"
+#include "features/balance.h"
+#include "app/home_graph.h"
+#include "app/clock_actions.h"
+#include "features/notifications_screen.h"
+#include "features/planets.h"
 
 MainTouch mt;
 
@@ -8,6 +13,7 @@ bool weekHit(int x, int y) {
 
 void mainTap(int tx, int ty) {
     if (menuOpen) return menuTouch(tx, ty);
+    if (notificationsOpen()) return notificationsTouch(tx, ty);
     if (qs.open) return quotesTouch(tx, ty);
     if (nw.open) return netTouch(tx, ty);
     if (st.open) return settingsTouch(tx, ty);
@@ -15,12 +21,8 @@ void mainTap(int tx, int ty) {
         pop = POP_NONE;
         return drawCurrent(true);
     }
-    if (pop == POP_BALANCE) {
-        if (tx >= PAY_BTN_X && tx < PAY_BTN_X + PAY_BTN_W &&
-            ty >= PAY_BTN_Y && ty < PAY_BTN_Y + PAY_BTN_H) {
-            openPopup(POP_PAY);
-            return;
-        }
+    if (pop == POP_BALANCE || pop == POP_PAY) {
+        if (Balance::actionHit(tx, ty)) return openPopup(pop == POP_PAY ? POP_BALANCE : POP_PAY);
         return closePopup();
     }
     if (pop) return closePopup();
@@ -36,20 +38,29 @@ void mainTap(int tx, int ty) {
         drawCurrent(true);
         return;
     }
-    if (current == S_TIMER) {
+    if (current == S_PLANETS) {
+        Planets::tap(tx, ty);
+    } else if (current == S_TIMER) {
         timerTap(tx, ty);
     } else if (current == S_CALC) {
         calcTap(tx, ty);
-    } else if (current == S_GRAPH) {                        // графики: касание — назад на главный
+    } else if (current == S_GRAPH) {
+        if (HomeGraph::tap(tx, ty)) return;
         current = homeScreen();
         drawCurrent(true);
     } else if (current == S_CLOCK && ty >= CARD_Y && ty < CARD_Y + CARD_H &&
                tx >= CARD_X[1] && tx < CARD_X[1] + CARD_W) {
-        current = S_GRAPH;                           // карточка «Дома» — графики за сутки
+        HomeGraph::open();
+        current = S_GRAPH;
         drawCurrent(true);
     } else if (current == S_CLOCK && tx < 56 && ty < 56) {
         openQuotes();
-    } else if (current == S_CLOCK && tx >= W - 56 && ty < 56) {
+    } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::timer) {
+        current = S_TIMER;
+        drawCurrent(true);
+    } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::bell) {
+        openNotifications();
+    } else if (current == S_CLOCK && ClockActions::hit(tx, ty, tmr.running) == ClockActions::network) {
         openNet();
     } else if (current == S_CLOCK && tx >= W - 56 && ty >= MENU_TAP_Y) {
         openSettings();
@@ -71,11 +82,12 @@ void mainTap(int tx, int ty) {
 }
 
 bool overlayOpen() {
-    return menuOpen || qs.open || nw.open || st.open || pop || calOpen;
+    return menuOpen || qs.open || nw.open || st.open || pop || calOpen || notificationsOpen();
 }
 
 int touchKey(int x, int y) {
     if (menuOpen) return menuIndex(x, y);
+    if (pop == POP_BALANCE || pop == POP_PAY) return Balance::actionHit(x, y);
     if (st.open || nw.open) {
         if (st.open ? st.confirm : nw.confirm) return dialogOkHit(x, y);
         if (st.open && y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6)
@@ -102,15 +114,18 @@ int touchKey(int x, int y) {
             return y < CAL_GRID_Y ? -1 : (y - CAL_GRID_Y) / CAL_ROWH * 7 + (x - CAL_X0) / CAL_COLW;
         return periodIndex(x, y);
     }
-    if (overlayOpen() || current == S_GRAPH || tmr.done) return -1;
+    if (overlayOpen() || tmr.done) return -1;
+    if (current == S_GRAPH) return HomeGraph::hit(x, y);
     if (weekHit(x, y)) return 80;
     if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
     if (y >= HOME_TAP_Y && current != homeScreen()) return -3;
+    if (current == S_PLANETS) return Planets::hit(x, y);
     if (current == S_CALC) return calcIndex(x, y);
     if (current == S_TIMER) return timerIndex(x, y);
     if (current == S_CLOCK) {
         if (y < 56 && x < 56) return 0;
-        if (y < 56 && x >= W - 56) return 1;
+        int action = ClockActions::hit(x, y, tmr.running);
+        if (action >= 0) return action;
         if (y >= MENU_TAP_Y && x >= W - 56) return 2;
         if (y < CARD_Y) return 3;
         for (int i = 0; i < 3; i++)

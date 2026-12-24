@@ -1,4 +1,10 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
+#include "core/inet_state.h"
+#include "core/link_health.h"
+#include "core/notifications.h"
+#include "features/net_check.h"
+#include "features/notifications_screen.h"
 
 void appSetup() {
     Serial.begin(74880);
@@ -13,6 +19,9 @@ void appSetup() {
     tft.setTouch(touchCal);
     loadTheme();          // тема из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
+    diagBegin();
+    notifyBegin();
+    inetStateBegin();
     logoBegin();
     baroBegin();
 
@@ -34,11 +43,14 @@ void appSetup() {
     logoStage(2, "Загружаю данные…");
     readIndoor();
     readBaro();
-    linkOk = fetchData();
-    if (linkOk) lastSuccess = millis();
+    linkHealthBegin();
+    bool ok = fetchData();
+    linkOk = linkHealthOk();
+    if (ok) lastSuccess = millis();
     lastFetchAttempt = millis();
-    nextFetchDelay = linkOk ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
+    nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
     dataVersion++;
+    if (!fetchHistory()) Serial.printf("History: %s\n", hist24.err);
 
     logoStage(3, linkOk ? "Готово" : linkErr);
     if (timeValid()) {
@@ -59,26 +71,45 @@ void appLoop() {
     }
     service();
     if (otaActive) return;
+    linkHealthTick();
+
+    // Диагностика памяти: минимум и фрагментация без лишнего шума в Serial.
+    static unsigned long lastDiag = 0;
+    if (millis() - lastDiag >= 10000UL) {
+        lastDiag = millis();
+        diagSample("цикл");
+    }
 
     // Сеть — не больше одного запроса за проход loop(), между ними успевает OTA.
     bool netDone = false;
 
-    // Показания для графиков — раз в минуту на сервер
+    // Показания для графиков — сразу после старта и далее раз в 30 минут;
+    // при ошибке или отсутствии Wi-Fi повтор без шквала запросов
     static unsigned long lastPost = 0;
-    if (timeValid() && millis() - lastPost >= SENSORS_POST_MS) {
+    static unsigned long nextPostDelay = SENSORS_POST_MS;
+    static bool postDue = true;
+    if (!dv.open && timeValid() && WiFi.status() == WL_CONNECTED &&
+        (postDue || millis() - lastPost >= nextPostDelay)) {
+        postDue = false;
         lastPost = millis();
-        postSensors();
+        nextPostDelay = postSensors() ? SENSORS_POST_MS : SENSORS_RETRY_MS;
         netDone = true;
     }
 
+    // Автоматическая проверка Internet checker раз в 5 минут (force=1)
+    netAutoCheckTick(netDone);
+
     // Опрос сервера
-    if (!netDone && millis() - lastFetchAttempt >= nextFetchDelay) {
+    if (!netDone && !dv.open && millis() - lastFetchAttempt >= nextFetchDelay) {
         lastFetchAttempt = millis();
-        linkOk = fetchData();
-        if (linkOk) lastSuccess = millis();
-        nextFetchDelay = linkOk ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
+        bool ok = fetchData();
+        linkOk = linkHealthOk();
+        if (ok) lastSuccess = millis();
+        nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
         dataVersion++;
     }
+    LinkEvent lev;
+    while (linkHealthPollEvent(lev)) notifyLinkEvent(lev);
 
     // Датчик в комнате
     if (millis() - lastDht >= DHT_INTERVAL_MS) {
@@ -124,7 +155,7 @@ void appLoop() {
     bool away = overlayOpen() || current != homeScreen();
     if (away && (sp.running || ookla.running || nw.busy || tmr.running || tmr.done)) lastInteraction = millis();   // таймер идёт — не уходим
     unsigned long idleFor = millis() - lastInteraction;
-    const unsigned long idleLimit = dv.open ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
+    const unsigned long idleLimit = (dv.open || notificationsOpen()) ? DAY_VIEW_TIMEOUT_MS : SCREEN_TIMEOUT_MS;   // читать — дольше
     if (away && idleFor <= idleLimit && idleFor + COUNTDOWN_MS > idleLimit) {
         static unsigned long lastCd = 0;
         if (!countdownShown || millis() - lastCd >= 100) {
@@ -136,6 +167,7 @@ void appLoop() {
     if (away && idleFor > idleLimit) {
         countdownShown = false;
         if (pop) closePopup();
+        else if (notificationsOpen()) closeNotifications();
         else if (qs.open) closeQuotes();
         else if (nw.open) closeNet();
         else if (st.open) closeSettings();

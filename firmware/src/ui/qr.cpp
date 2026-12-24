@@ -25,12 +25,12 @@ uint8_t qrVersionFor(size_t len) {
     return 0;
 }
 
-int wrapChars(const char* s, int maxW, char out[][128], int maxLines, FontId f) {
+int wrapChars(const char* s, int maxW, char out[][96], int maxLines, FontId f) {
     useFont(f);
     int n = 0;
     while (*s && n < maxLines) {
         int len = 0, fit = 0;
-        char buf[128];
+        char buf[96];
         while (s[len] && len < 120) {
             int cl = 1;
             while ((s[len + cl] & 0xC0) == 0x80) cl++;
@@ -40,16 +40,16 @@ int wrapChars(const char* s, int maxW, char out[][128], int maxLines, FontId f) 
             len += cl;
             fit = len;
         }
-        snprintf(out[n++], 128, "%.*s", fit, s);
+        snprintf(out[n++], 96, "%.*s", fit, s);
         s += fit;
     }
-    if (*s && n > 0 && strlen(out[n - 1]) + 4 < 128) strcat(out[n - 1], "…");
+    if (*s && n > 0 && strlen(out[n - 1]) + 4 < 96) strcat(out[n - 1], "…");
     return n;
 }
 
 void drawWifiQr() {
     tft.fillScreen(C_BG);
-    char text[240];
+    char text[200];
     buildWifiQrText(text, sizeof(text));
     uint8_t ver = qrVersionFor(strlen(text));
 
@@ -75,7 +75,7 @@ void drawWifiQr() {
 
     // имя сети и пароль — переносим, если длинные
     const int tw = W - 16 - tx;
-    char lines[4][128];
+    char lines[4][96];
     int y = 76;
     txt("Сеть", tx, y, F_S, C_TEXT2);
     y += 24;
