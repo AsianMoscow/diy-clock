@@ -16,9 +16,9 @@
 
 ## Начало работы
 
-Обзор и быстрый старт — в [README.md](README.md) (English) и [README.ru.md](README.ru.md)
-(русский), руководства и память проекта — в [ai-agents/](ai-agents/). Пути к коду и команды
-отсчитываются от корня репозитория.
+Обзор и быстрый старт — в [README.md](README.md) (English), [README.ru.md](README.ru.md)
+(русский) и [README.es.md](README.es.md) (español); руководства и память проекта — в
+[ai-agents/](ai-agents/). Пути к коду и команды отсчитываются от корня репозитория.
 Храни превью в `assets/previews/`, скрипты PowerShell в `deploy/windows/`,
 рабочие области VS Code в `tools/vscode/`. Новые файлы размещай по назначению.
 Язык интерфейса, документации и сообщений — русский.

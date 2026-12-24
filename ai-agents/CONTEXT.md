@@ -4,7 +4,7 @@
 подробности — в [README.md](../README.md) (EN), [README.ru.md](../README.ru.md) (RU),
 [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
 
-_Обновлено: 2026-12-24_
+_Обновлено: 2026-12-25_
 
 ## Что это
 
@@ -19,6 +19,9 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 
 ## Текущее состояние
 
+- **T-047, `4.6.3-dev`:** добавлена испанская версия обзора `README.es.md`, схема
+  `assets/diagrams/device-schematic-es.png` и переключатель языков в начале всех трёх
+  README; `tools/make_device_diagram.py` генерирует EN/RU/ES.
 - **T-046, `4.6.2-dev`:** проект подготовлен к публикации: текущие файлы обезличены,
   `README.md` — подробный английский обзор с компонентами и схемой, `README.ru.md` —
   русская версия; схема генерируется `tools/make_device_diagram.py` в
@@ -119,8 +122,9 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   и `hook_server.py` (webhook GitHub для `dev`/`main` + выдача OTA-сборок), `build-firmware.sh`
   (отдельная сборка веток, OTA только из `main`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
-- `VPS.md` — шпаргалка VPS; `README.md` (EN) и `README.ru.md` (RU) — обзоры и оглавление
-  документации; `assets/diagrams/` — схемы устройства; `LICENSE` — GPL-3.0-only
+- `VPS.md` — шпаргалка VPS; `README.md` (EN), `README.ru.md` (RU) и `README.es.md` (ES) —
+  обзоры и оглавление документации; `assets/diagrams/` — схемы устройства;
+  `LICENSE` — GPL-3.0-only
   (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
 
 ## Где что менять
