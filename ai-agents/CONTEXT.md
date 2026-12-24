@@ -1,9 +1,10 @@
 # Контекст проекта
 
 Краткая выжимка для ИИ-агентов. Читай вместе с [TASKS.md](TASKS.md) и [HISTORY.md](HISTORY.md);
-подробности — в [README.md](../README.md), [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
+подробности — в [README.md](../README.md) (EN), [README.ru.md](../README.ru.md) (RU),
+[VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
 
-_Обновлено: 2026-12-23_
+_Обновлено: 2026-12-24_
 
 ## Что это
 
@@ -18,6 +19,10 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 
 ## Текущее состояние
 
+- **T-046, `4.6.2-dev`:** проект подготовлен к публикации: текущие файлы обезличены,
+  `README.md` — подробный английский обзор с компонентами и схемой, `README.ru.md` —
+  русская версия; схема генерируется `tools/make_device_diagram.py` в
+  `assets/diagrams/device-schematic-{en,ru}.png`. Репозиторий переведён в публичный.
 - **T-045, `4.6.0-dev`:** [Уведомления](SCREENS.md#уведомления) показывают текущее состояние
   интернета и события его смены (`ok/partial/down`); часы сами запрашивают
   `/api/v1/net?force=1` раз в 5 минут (первая проверка через 20 с после старта).
@@ -60,7 +65,8 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   новые экраны потерь и календаря в `preview_graphite.png`. До удержания значка глаза
   3 секунды числовые данные потерь не выводятся. Раскладка календаря — сетка 34×38
   на ячейку, справа карточка выбранной даты, калькулятор и переход к фактам.
-- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (приватный).
+- Репозиторий: `https://github.com/AsianMoscow/diy-clock` (публичный; текущие файлы
+  обезличены, старые коммиты не переписывались).
 - Агентские файлы: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
   `CONTEXT.md`, `TASKS.md`, `tasks/`, `HISTORY.md`.
 - **Версия:** единый источник — `firmware/VERSION` (`X.Y.Z`), каждый коммит поднимает её
@@ -113,7 +119,8 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   и `hook_server.py` (webhook GitHub для `dev`/`main` + выдача OTA-сборок), `build-firmware.sh`
   (отдельная сборка веток, OTA только из `main`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
-- `VPS.md` — шпаргалка VPS; `README.md` — оглавление документации; `LICENSE` — GPL-3.0-only
+- `VPS.md` — шпаргалка VPS; `README.md` (EN) и `README.ru.md` (RU) — обзоры и оглавление
+  документации; `assets/diagrams/` — схемы устройства; `LICENSE` — GPL-3.0-only
   (Copyright 2026 AsianMoscow). Устаревшие роутерные `REINSTALL.md` и `server/update.sh` удалены.
 
 ## Где что менять
