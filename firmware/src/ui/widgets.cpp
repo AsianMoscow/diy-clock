@@ -1,6 +1,7 @@
 #include "app/app.h"
 
 void calButton(int x, int y, int w, int h, const char* label, uint16_t bg, uint16_t fg, FontId f ) {
+    label = tr(label);
     tft.fillRoundRect(x, y, w, h, min(12, h / 2), bg);
     if (!strcmp(label, "◀") || !strcmp(label, "▶")) {
         int cx = x + w / 2, cy = y + h / 2, dx = !strcmp(label, "◀") ? 4 : -4;
@@ -25,6 +26,7 @@ void txtOn(const char* s, int x, int y, int w, int h, FontId f, uint16_t fg, uin
 }
 
 void pill(int x, int y, const char* t, uint16_t fg, uint16_t bg, int clearW, int arrow , bool left ) {
+    t = tr(t);
     if (drawnAlready(x, y, hashMix(hashMix(hashMix(hashStr(t), fg), bg), arrow + 2))) return;
     tft.fillRect(left ? x : x - clearW, y, clearW, 24, C_CARD);
     if (!*t) return;

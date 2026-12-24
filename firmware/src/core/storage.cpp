@@ -6,8 +6,10 @@ void loadTheme() {
 }
 
 void saveTheme() {
+    EEPROM.begin(EE_SIZE);
     EEPROM.write(EE_MAGIC_ADDR, EE_MAGIC);
     EEPROM.write(EE_THEME_ADDR, themeIdx);
+    EEPROM.write(EE_LANG_ADDR, (uint8_t)langIdx);
     EEPROM.commit();
 }
 

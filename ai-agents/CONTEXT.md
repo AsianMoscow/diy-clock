@@ -19,6 +19,9 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 
 ## Текущее состояние
 
+- **T-048, `4.7.0-dev`:** мультиязычный интерфейс часов RU/EN/ES (`core/i18n`,
+  переводы в `firmware/tools/i18n.tsv`, генератор `make_i18n.py`, переключатель языка
+  в настройках с сохранением в EEPROM, испанские глифы в шрифтах).
 - **T-047, `4.6.3-dev`:** добавлена испанская версия обзора `README.es.md`, схема
   `assets/diagrams/device-schematic-es.png` и переключатель языков в начале всех трёх
   README; `tools/make_device_diagram.py` генерирует EN/RU/ES.
@@ -115,7 +118,9 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   цитаты `quotes.txt`, Internet checker, тесты скорости, перезагрузка, API `/api/v1/*`.
 - `server/run.sh` — запуск из venv с чтением `server.conf`; `install.sh` — venv и зависимости.
 - `firmware/src/main.cpp` — только `setup()`/`loop()`; логика — в `firmware/src/{app,core,ui,features}`,
-  общие объявления — `firmware/include/app/app.h`; настройки — `firmware/include/config.h`,
+  общие объявления — `firmware/include/app/app.h`; локализация — `firmware/src/core/i18n.cpp`,
+  `firmware/include/core/i18n.h` и сгенерированная `i18n_table.h` из `firmware/tools/i18n.tsv`;
+  настройки — `firmware/include/config.h`,
   секреты — `firmware/include/secrets.h` (не в git).
 - `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
   (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
@@ -132,6 +137,7 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 | Задача | Файлы |
 | --- | --- |
 | Логика и API сервера | `server/server.py`, `server/server.conf.example` |
+| Переводы интерфейса часов | `firmware/tools/i18n.tsv`, `firmware/tools/make_i18n.py` → `firmware/include/core/i18n_table.h` |
 | Данные для экранов | `server/quotes*.txt` |
 | Прошивка: экраны, сеть, датчики | `firmware/src/{app,core,ui,features}`, `firmware/include/app/app.h`, `firmware/include/config.h` |
 | Секреты прошивки (локально) | `firmware/include/secrets.h` (не в git) |

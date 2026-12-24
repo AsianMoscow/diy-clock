@@ -384,7 +384,7 @@ void drawNewYear(bool full) {
         }
         // прогресс года
         char pr[48];
-        snprintf(pr, sizeof(pr), "%d год прошёл на %d%%", year - 1, (int)(progress * 100));
+        snprintf(pr, sizeof(pr), tr("%d год прошёл на %d%%"), year - 1, (int)(progress * 100));
         nyText(celebrate ? "Новый год наступил!" : pr, 24, 236, F_S, RGB(200, 200, 230));
         const int bw = 260;
         tft.fillRoundRect(24, 262, bw, 12, 6, lerp565(nyBg(268), NY_TEXT, 50));

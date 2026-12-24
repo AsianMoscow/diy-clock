@@ -18,6 +18,7 @@ void appSetup() {
     tft.setRotation(1);
     tft.setTouch(touchCal);
     loadTheme();          // тема из EEPROM
+    loadLanguage();       // язык интерфейса из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
     diagBegin();
     notifyBegin();

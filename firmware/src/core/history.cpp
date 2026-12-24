@@ -40,7 +40,7 @@ bool requestHistory(int hours, int points) {
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         if (code < 0) strlcpy(hist24.err, "Сервер недоступен", sizeof(hist24.err));
-        else snprintf(hist24.err, sizeof(hist24.err), "Ошибка сервера: HTTP %d", code);
+        else snprintf(hist24.err, sizeof(hist24.err), tr("Ошибка сервера: HTTP %d"), code);
         http.end();
         notifyAdd(NT_HISTORY);
         return false;

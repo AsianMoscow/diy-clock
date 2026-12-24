@@ -33,10 +33,10 @@ static void trimTo(char* s, FontId f, int maxW) {
 }
 
 static void fmtDur(uint32_t sec, char* out, size_t n) {
-    if (sec < 60) snprintf(out, n, "%lu с", (unsigned long)sec);
-    else if (sec < 3600) snprintf(out, n, "%lu мин", (unsigned long)(sec / 60));
-    else if (sec < 86400) snprintf(out, n, "%lu ч %lu мин", (unsigned long)(sec / 3600), (unsigned long)(sec % 3600 / 60));
-    else snprintf(out, n, "%lu дн %lu ч", (unsigned long)(sec / 86400), (unsigned long)(sec % 86400 / 3600));
+    if (sec < 60) snprintf(out, n, tr("%lu с"), (unsigned long)sec);
+    else if (sec < 3600) snprintf(out, n, tr("%lu мин"), (unsigned long)(sec / 60));
+    else if (sec < 86400) snprintf(out, n, tr("%lu ч %lu мин"), (unsigned long)(sec / 3600), (unsigned long)(sec % 3600 / 60));
+    else snprintf(out, n, tr("%lu дн %lu ч"), (unsigned long)(sec / 86400), (unsigned long)(sec % 86400 / 3600));
 }
 
 static void drawBell(int cx, int cy, uint16_t c, uint16_t bg) {
@@ -51,7 +51,7 @@ static void drawBell(int cx, int cy, uint16_t c, uint16_t bg) {
 static void drawHeaderCount() {
     char b[40];
     uint8_t n = notifyCount();
-    snprintf(b, sizeof(b), "%u %s", n, plural(n, "событие", "события", "событий"));
+    snprintf(b, sizeof(b), tr("%u %s"), n, plural(n, "событие", "события", "событий"));
     txt(b, W - 16, 25, F_S, C_TEXT2, C_BG, TR_DATUM, 180);
 }
 
@@ -63,7 +63,7 @@ static void drawHeaderState() {
     else if (lv == NL_PARTIAL) { s = "с перебоями"; c = C_WARN; }
     else if (lv == NL_DOWN) { s = "нет"; c = C_BAD; }
     char b[48];
-    snprintf(b, sizeof(b), "Интернет: %s", s);
+    snprintf(b, sizeof(b), tr("Интернет: %s"), tr(s));
     txt(b, W - 16, 1, F_S, c, C_BG, TR_DATUM, 210);
 }
 
@@ -103,13 +103,13 @@ static void drawList() {
         }
         if (n.repeats > 1) {
             size_t l = strlen(meta);
-            snprintf(meta + l, sizeof(meta) - l, " · повтор ×%u", (unsigned)n.repeats);
+            snprintf(meta + l, sizeof(meta) - l, tr(" · повтор ×%u"), (unsigned)n.repeats);
         }
         if (n.dur) {
             char d[32];
             fmtDur(n.dur, d, sizeof(d));
             size_t l = strlen(meta);
-            snprintf(meta + l, sizeof(meta) - l, " · длился %s", d);
+            snprintf(meta + l, sizeof(meta) - l, tr(" · длился %s"), d);
         }
         trimTo(meta, F_S, NTC_TEXT_W);
         txt(meta, NTC_TEXT_X, ry + 23, F_S, C_TEXT2, C_CARD, TL_DATUM);

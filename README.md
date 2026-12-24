@@ -1,6 +1,6 @@
-# DIY Clock on ESP8266
-
 **English** · [Русский](README.ru.md) · [Español](README.es.md)
+
+# DIY Clock on ESP8266
 
 A desktop clock with a 480×320 touchscreen. The main screen shows the time,
 weather and indoor sensor readings. Tap a card to open details: for example,
@@ -61,6 +61,11 @@ split into modules with a one-way dependency direction:
   losses, home graphs, quotes, network check, speed test, settings, planets,
   decorations, New Year countdown, timer, calculator, notifications, logo and
   popups.
+
+The clock interface is available in Russian, English and Spanish. The language
+is selected with the `RU / EN / ES` buttons in Settings and saved in EEPROM;
+Russian is the default. UI translations live in `firmware/tools/i18n.tsv` and
+are compiled into a PROGMEM lookup table by `firmware/tools/make_i18n.py`.
 
 Libraries: `TFT_eSPI`, `ArduinoJson`, DHT sensor library for ESPx, Adafruit
 BMP280 and a QR code library. PlatformIO environments include `usb`, `ota`,

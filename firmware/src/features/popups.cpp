@@ -38,7 +38,7 @@ bool fetchForecast() {
     if (code != HTTP_CODE_OK) {
         if (code == 404) strlcpy(fcd.err, "Обновите сервер", sizeof(fcd.err));
         else if (code < 0) strlcpy(fcd.err, "Сервер недоступен", sizeof(fcd.err));
-        else snprintf(fcd.err, sizeof(fcd.err), "Ошибка сервера: HTTP %d", code);
+        else snprintf(fcd.err, sizeof(fcd.err), tr("Ошибка сервера: HTTP %d"), code);
         http.end();
         notifyAdd(NT_FORECAST);
         return false;
@@ -120,10 +120,11 @@ void drawWeatherPopup() {
     fmtTemp(t, sizeof(t), fcd.temp);
     txt(t, 78, 16, F_T, C_TEXT, C_CARD);
     useFont(F_S);
-    const char* desc = fcd.desc[0] && tft.textWidth(fcd.desc) <= 168 ? fcd.desc : weatherText(fcd.icon);
+    const char* fdesc = tr(fcd.desc);
+    const char* desc = fdesc[0] && tft.textWidth(fdesc) <= 168 ? fdesc : weatherText(fcd.icon);
     txt(desc, 106, 58, F_S, C_ACCENT, C_CARD, TC_DATUM);
     fmtTemp(t, sizeof(t), fcd.feels);
-    snprintf(b, sizeof(b), "Ощущается %s", t);
+    snprintf(b, sizeof(b), tr("Ощущается %s"), t);
     txt(b, 106, 83, F_S, C_TEXT2, C_CARD, TC_DATUM);
     tft.drawFastHLine(24, 111, 164, C_LINE);
     fmtTemp(t, sizeof(t), fcd.tmin);
@@ -133,12 +134,12 @@ void drawWeatherPopup() {
 
     strlcpy(t, "—", sizeof(t));
     if (fcd.wind >= 0) fmtNum(t, sizeof(t), fcd.wind, 1);
-    snprintf(b, sizeof(b), "%s м/с", t);
+    snprintf(b, sizeof(b), tr("%s м/с"), t);
     char gust[32];
     strlcpy(gust, fcd.wdir, sizeof(gust));
     if (fcd.gust >= 0) {
         fmtNum(u, sizeof(u), fcd.gust, 0);
-        snprintf(gust, sizeof(gust), "%s ↑ %s м/с", fcd.wdir, u);
+        snprintf(gust, sizeof(gust), tr("%s ↑ %s м/с"), fcd.wdir, u);
     }
     weatherMetric(208, 8, SKY_WIND, b, gust);
     strlcpy(t, "—", sizeof(t));
@@ -152,7 +153,7 @@ void drawWeatherPopup() {
     strlcpy(b, "Осадки", sizeof(b));
     if (fcd.psum >= 0) {
         fmtNum(u, sizeof(u), fcd.psum, 1);
-        snprintf(b, sizeof(b), "%s мм", u);
+        snprintf(b, sizeof(b), tr("%s мм"), u);
     }
     weatherMetric(342, 88, W_RAIN, t, b);
 
@@ -175,12 +176,12 @@ void drawWeatherPopup() {
     txt(fcd.rise[0] ? fcd.rise : "—", 44, 288, F_S, C_TEXT, C_BG);
     txt(fcd.set[0] ? fcd.set : "—", 138, 288, F_S, C_TEXT, C_BG);
     if (fcd.daylen > 0) {
-        snprintf(b, sizeof(b), "День %ld ч %02ld мин", fcd.daylen / 3600, fcd.daylen % 3600 / 60);
+        snprintf(b, sizeof(b), tr("День %ld ч %02ld мин"), fcd.daylen / 3600, fcd.daylen % 3600 / 60);
         txt(b, 210, 288, F_S, C_TEXT2, C_BG);
     }
     if (fcd.uv >= 0) {
         fmtNum(t, sizeof(t), fcd.uv, 1);
-        snprintf(b, sizeof(b), "УФ %s", t);
+        snprintf(b, sizeof(b), tr("УФ %s"), t);
         txt(b, 466, 288, F_S, C_WARN, C_BG, TR_DATUM);
     }
 }
@@ -242,13 +243,13 @@ void drawWeek(bool loading) {
     panel(12, 52, 456, 228);
     if (known == 7) {
         fmtNum(n, sizeof(n), total, 0);
-        snprintf(b, sizeof(b), "За неделю  %s", n);
+        snprintf(b, sizeof(b), tr("За неделю  %s"), n);
         txt(b, 28, 60, F_S, C_TEXT, C_CARD);
         fmtNum(n, sizeof(n), (total + 3) / 7, 0);
-        snprintf(b, sizeof(b), "В среднем  %s", n);
+        snprintf(b, sizeof(b), tr("В среднем  %s"), n);
         txt(b, 452, 60, F_S, C_TEXT, C_CARD, TR_DATUM);
     } else {
-        snprintf(b, sizeof(b), "Данные за %d из 7 дней", known);
+        snprintf(b, sizeof(b), tr("Данные за %d из 7 дней"), known);
         txt(b, CX, 60, F_S, C_WARN, C_CARD, TC_DATUM);
     }
     tft.drawFastHLine(24, 187, 432, C_LINE);

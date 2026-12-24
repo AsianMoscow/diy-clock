@@ -34,7 +34,9 @@ TEXT_CHARS = (
        0x2212, 0x20BD,                        # − ₽
        0x2190, 0x2191, 0x2192, 0x2193, 0x2197, 0x2198,  # ← ↑ → ↓ ↗ ↘
        0x25C0, 0x25B6, 0x2039, 0x203A,                  # ◀ ▶ ‹ ›
-       0x25B2, 0x25BC, 0x20AC, 0xA5}                    # ▲ ▼ € ¥
+       0x25B2, 0x25BC, 0x20AC, 0xA5,                    # ▲ ▼ € ¥
+       0xA1, 0xBF, 0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xDC, 0xD1,   # ¡ ¿ ÁÉÍÓÚÜÑ
+       0xE1, 0xE9, 0xED, 0xF3, 0xFA, 0xFC, 0xF1}               # áéíóúüñ
 )
 
 # --- Что генерировать: имя массива, начертание, размер в px, набор ---
@@ -84,6 +86,8 @@ ALPHA_MAP = _alpha_map() if NEUTRAL_AA else bytes(range(256))
 
 
 def load(path, index, size):
+    if not os.path.exists(path):                  # нет Noto на этой машине — берём DejaVu
+        path, index = FALLBACK[0], FALLBACK[1]
     font = ImageFont.truetype(path, size, index=index)
     tt = TTCollection(path).fonts[index] if path.endswith(".ttc") else TTFont(path)
     return font, set(tt.getBestCmap())

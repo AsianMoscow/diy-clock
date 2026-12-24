@@ -90,6 +90,10 @@ int touchKey(int x, int y) {
     if (pop == POP_BALANCE || pop == POP_PAY) return Balance::actionHit(x, y);
     if (st.open || nw.open) {
         if (st.open ? st.confirm : nw.confirm) return dialogOkHit(x, y);
+        if (st.open) {
+            int li = langIndexAt(x, y);
+            if (li >= 0) return 90 + li;
+        }
         if (st.open && y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6)
             return x < 14 ? -1 : (x - 14) / (ST_SW_W + ST_SW_GAP);
         if (nw.open && nw.speed && y < S_TAB_Y + S_TAB_H + 6) return x < S_TAB2_X - 3;

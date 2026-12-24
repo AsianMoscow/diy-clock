@@ -15,6 +15,7 @@ void drawScrollbar(int bx, int y0, int track, int bw, int thumbY, int thumb, uin
 }
 
 int wrapText(const char* s, int maxW, char out[][96], int maxLines, FontId f ) {
+    s = tr(s);
     useFont(f);
     int n = 0;
     char line[96] = "";
