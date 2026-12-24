@@ -29,7 +29,10 @@ from aiohttp import web
 
 SECRET_FILE = os.environ.get("HOOK_SECRET_FILE", "/etc/diy-clock/webhook.secret")
 TOKEN_FILE = os.environ.get("OTA_TOKEN_FILE", "/etc/diy-clock/ota.token")
-BUILD_SCRIPT = os.environ.get("BUILD_SCRIPT", "/opt/projects/diy-clock/deploy/build-firmware.sh")
+BUILD_SCRIPT = os.environ.get(
+    "BUILD_SCRIPT",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "build-firmware.sh"),
+)
 FW_DIR = os.environ.get("CLOCK_FW_DIR", "/var/lib/diy-clock/firmware")
 LOG_FILE = os.environ.get("HOOK_LOG", "/var/lib/diy-clock/hook.log")
 HOST = os.environ.get("HOOK_HOST", "127.0.0.1")

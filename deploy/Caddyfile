@@ -1,14 +1,14 @@
 # DIY-часы на VPS: этот блок добавляется в конец /etc/caddy/Caddyfile,
-# чужие сайты (cz1.big-black.store, 5ka.big-black.store) не трогать.
+# чужие сайты (site1.example.com, site2.example.com) не трогать.
 #
 # HTTPS :443 — браузер, /api/v1/status, а также OTA-конвейер:
 #   /hooks/dev и /ota/* → diy-clock-hook (127.0.0.1:8099): webhook GitHub и выдача сборок RPi.
 #   остальные пути      → бэкенд часов (127.0.0.1:8080).
-# Часы ходят к бэкенду напрямую: http://195.181.210.161:8080
+# Часы ходят к бэкенду напрямую: http://203.0.113.10:8080
 # (server.conf: HOST=0.0.0.0, PORT=8080). Прошивка умеет только HTTP (WiFiClient), TLS в ней нет.
 # Порт 8080 открыт в ufw; Caddy на :8080 не слушает.
 
-clock.195-181-210-161.sslip.io {
+clock.example.com {
 	encode gzip
 
 	handle /hooks/dev {

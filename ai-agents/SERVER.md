@@ -17,7 +17,7 @@ cd server
 
 ## Сервер на роутере с нуля
 
-> **Сейчас production — VPS `195.181.210.161`.** Установка, обновление и проверка на VPS описаны
+> **Сейчас production — VPS `203.0.113.10`.** Установка, обновление и проверка на VPS описаны
 > в [VPS.md](VPS.md). Раздел ниже оставлен на случай возврата на роутер или если роутер снова
 > понадобится как запасной сервер.
 
@@ -47,7 +47,7 @@ cd server
 4. **Настройки и окружение:**
 
    ```sh
-   cd /root/diy-clock/server
+   cd /opt/diy-clock/server
    cp server.conf.example server.conf && chmod 600 server.conf
    vi server.conf          # BILL_LOGIN, BILL_PASSWORD, HOST=192.168.10.10, PORT=8080
    ./install.sh            # venv + aiohttp
@@ -59,13 +59,13 @@ cd server
 5. **Автозапуск** — System → Startup → Local Startup, строка перед `exit 0`:
 
    ```sh
-   /root/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
+   /opt/diy-clock/server/run.sh >/tmp/clock-server.log 2>&1 &
    ```
 
 6. **Обновление вручную** (автообновление `update.sh` удалено из репозитория):
 
    ```sh
-   cd /root/diy-clock && git pull --ff-only
+   cd /opt/diy-clock && git pull --ff-only
    # затем перезапустить server/run.sh (см. шаг 5)
    ```
 
@@ -77,7 +77,7 @@ cd server
    ```
 
 8. **Пережить обновление прошивки роутера** — System → Backup / Flash Firmware → Configuration:
-   добавить `/root/diy-clock/`.
+   добавить `/opt/diy-clock/`.
 
 9. **NTP-сервер на роутере для часов** (часы берут время с роутера, даже без интернета):
 

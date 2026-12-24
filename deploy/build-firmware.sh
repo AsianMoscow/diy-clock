@@ -7,12 +7,13 @@
 # Результат каждой сборки дописывается в BUILD.md ветки dev (служебный коммит [skip build]).
 set -eu
 
-REPO="${CLOCK_REPO:-/opt/projects/diy-clock}"
+HOMEDIR="${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"
+REPO="${CLOCK_REPO:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}"
 OUT="${CLOCK_FW_DIR:-/var/lib/diy-clock/firmware}"
 LOGDIR="${CLOCK_LOG_DIR:-/var/lib/diy-clock}"
 BUILD_ROOT="${CLOCK_BUILD_ROOT:-/var/lib/diy-clock/builds}"
-PIO="${PIO_BIN:-/home/opencode/.platformio/penv/bin/pio}"
-ESPOTA_DIR="${ESPOTA_DIR:-/home/opencode/.platformio/packages/framework-arduinoespressif8266/tools}"
+PIO="${PIO_BIN:-$HOMEDIR/.platformio/penv/bin/pio}"
+ESPOTA_DIR="${ESPOTA_DIR:-$HOMEDIR/.platformio/packages/framework-arduinoespressif8266/tools}"
 BRANCH="${1:-dev}"
 
 case "$BRANCH" in

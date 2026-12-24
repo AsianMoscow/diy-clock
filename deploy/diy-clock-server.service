@@ -5,17 +5,17 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=opencode
-Group=opencode
-WorkingDirectory=/opt/projects/diy-clock/server
-ExecStart=/opt/projects/diy-clock/server/run.sh
+User=diyclock
+Group=diyclock
+WorkingDirectory=/opt/diy-clock/server
+ExecStart=/opt/diy-clock/server/run.sh
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/opt/projects/diy-clock/server
+ReadWritePaths=/opt/diy-clock/server
 
 [Install]
 WantedBy=multi-user.target

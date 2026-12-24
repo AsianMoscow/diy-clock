@@ -4,6 +4,20 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-24 — Подготовка к публикации: обезличивание (T-046, 4.6.1-dev)
+
+- В текущих документах, конфигах, службах и скриптах заменены личные имена,
+  домашние пути, реальные IP-адреса и домены на документационные (`example.com`,
+  `203.0.113.10`, `198.51.100.25`, `/opt/diy-clock`, пользователь `diyclock`).
+- `deploy/build-firmware.sh` определяет домашний каталог, корень репозитория,
+  путь к PlatformIO и espota через переменные окружения; `deploy/hook_server.py`
+  ищет скрипт сборки рядом с собой; `deploy/ota-update.sh` использует
+  `https://clock.example.com` как пример URL. Пример `secrets.example.h` и
+  `platformio.ini` обновлены под обезличенные имена.
+- Проверено: секретов и приватных ключей в отслеживаемых файлах и истории git нет;
+  личные данные остаются только в старых коммитах (история не переписывалась).
+- Добавлена карточка T-046; далее — двуязычный README, схема и публикация.
+
 ## 2026-12-23 — Состояние интернета в уведомлениях (T-045, 4.6.0-dev)
 
 - Добавлен `core/inet_state`: состояние Internet checker `ok/partial/down`, события
@@ -536,7 +550,7 @@
 - **Проверка:** ссылки и разделы на месте; `git status` чистый; секреты в git не попали
   (`git check-ignore` для `secrets.h`, `webhook.secret` и `ota.token` вне репозитория).
 - **Осталось владельцу:** сохранить webhook в GitHub (Payload URL
-  `https://clock.195-181-210-161.sslip.io/hooks/dev`, `application/json`, секрет из
+  `https://clock.example.com/hooks/dev`, `application/json`, секрет из
   `/etc/diy-clock/webhook.secret`, «Just the push event», Active).
 
 ## 2026-12-19 — Проверка OTA-конвейера end-to-end
@@ -555,9 +569,9 @@
   - до этого первый запуск таймера так же прошил 3.8.4 (проверка повторной прошивки — SHA не менялся,
     таймер больше не шил).
 - **Осталось:** документация и закрытие T-007 (атом 7); владельцу — сохранить webhook в GitHub
-  (URL `https://clock.195-181-210-161.sslip.io/hooks/dev`, секрет как в `/etc/diy-clock/webhook.secret`).
+  (URL `https://clock.example.com/hooks/dev`, секрет как в `/etc/diy-clock/webhook.secret`).
 
-## 2026-12-19 — RPi voice-assistant: OTA-обновление часов по таймеру
+## 2026-12-19 — RPi ota-relay: OTA-обновление часов по таймеру
 
 - **Коммит:** `Фича: OTA-обновление часов с RPi по таймеру`. Атом 5 задачи T-007.
 - **Что сделано:** добавлены `deploy/ota-update.sh`, `deploy/diy-clock-ota.service`,
@@ -585,17 +599,17 @@
     повторный push во время сборки — ещё один запуск после неё). `GET /ota/latest`,
     `/ota/firmware.bin`, `/ota/espota.py` требуют `X-OTA-Token` (`/etc/diy-clock/ota.token`),
     `/ota/health` — без токена.
-  - `deploy/diy-clock-hook.service`: systemd-служба `diy-clock-hook` от `opencode` на
-    `127.0.0.1:8099`, `ReadWritePaths=/opt/projects/diy-clock /var/lib/diy-clock`, автоперезапуск.
-  - `deploy/Caddyfile` и `/etc/caddy/Caddyfile`: в блоке `clock.195-181-210-161.sslip.io`
+  - `deploy/diy-clock-hook.service`: systemd-служба `diy-clock-hook` от `diyclock` на
+    `127.0.0.1:8099`, `ReadWritePaths=/opt/diy-clock /var/lib/diy-clock`, автоперезапуск.
+  - `deploy/Caddyfile` и `/etc/caddy/Caddyfile`: в блоке `clock.example.com`
     добавлены `handle /hooks/dev` и `handle /ota/*` → `127.0.0.1:8099`, остальное → `127.0.0.1:8080`.
-    Бэкап прежнего конфига — `/root/Caddyfile.bak.diy-clock.ota.*`.
+    Бэкап прежнего конфига — `/etc/caddy/Caddyfile.bak.diy-clock.ota.*`.
   - на VPS сгенерирован токен `/etc/diy-clock/ota.token` (`chmod 600`, значение в чат не выводилось).
 - **Версия:** `firmware/VERSION` 3.8.4 → 3.9.0 (minor — новая возможность OTA-конвейера).
 - **Проверка (через HTTPS, локально с VPS):** неверная подпись → 403; `ping` → 200; push в
   `refs/heads/main` → `ignored`; push в `refs/heads/dev` → `building: true`, сборка завершилась
   (`version 3.8.4`, `last_error` пуст); `/ota/latest` без токена → 403, с токеном → 200,
-  `firmware.bin` 717 392 байт, `espota.py` 9 666 байт; `/api/v1/status`, `5ka` и `cz1` отвечают 200.
+  `firmware.bin` 717 392 байт, `espota.py` 9 666 байт; `/api/v1/status`, `other-service` и `site1` отвечают 200.
 - **Осталось:** RPi-скрипт и таймер (атом 5), end-to-end с GitHub webhook (атом 6), документация (атом 7).
 
 ## 2026-12-19 — Сборка прошивки для OTA на VPS
@@ -605,7 +619,7 @@
   `git fetch/pull --ff-only origin dev`, требует `firmware/include/secrets.h`, собирает
   `pio run -e usb`, затем атомарно кладёт в `/var/lib/diy-clock/firmware/` `firmware.bin`,
   `espota.py` (из пакета framework-arduinoespressif8266), `version` и `sha` (sha — последним).
-  Каталог `/var/lib/diy-clock/{,firmware}` создан от `opencode` (750). `pio.log` — в
+  Каталог `/var/lib/diy-clock/{,firmware}` создан от `diyclock` (750). `pio.log` — в
   `/var/lib/diy-clock/`.
 - **Версия:** `firmware/VERSION` 3.8.3 → 3.8.4 (patch — скрипт сборки).
 - **Проверка:** ручной запуск `./deploy/build-firmware.sh` → «готово: 3.8.3
@@ -617,7 +631,7 @@
 
 - **Коммит:** `Прошивка: upload_port на ESP8266-Clock-Display.lan`. Атом 2 задачи T-007.
 - **Что сделано:** в `firmware/platformio.ini` (`[env:ota]`) `upload_port` заменён с
-  `192.168.10.64` на `ESP8266-Clock-Display.lan` — mDNS-имя часов в сети RPi `voice-assistant`
+  `192.168.10.64` на `ESP8266-Clock-Display.lan` — mDNS-имя часов в сети RPi `ota-relay`
   (`192.168.1.189`). Пароль OTA не задаётся (решение владельца).
 - **Версия:** `firmware/VERSION` 3.8.2 → 3.8.3 (patch — настройка прошивки).
 - **Проверка:** конфиг PlatformIO читается (`pio project config`), сборка проверяется на шаге 3.
@@ -626,7 +640,7 @@
 ## 2026-12-19 — Задача T-007: OTA-конвейер GitHub → VPS → RPi → часы
 
 - **Коммит:** `Документация: задача T-007 — OTA-конвейер`. Атом 1 задачи T-007.
-- **Что сделано:** по запросу владельца (RPi `voice-assistant` по триггеру подтягивает `dev`,
+- **Что сделано:** по запросу владельца (RPi `ota-relay` по триггеру подтягивает `dev`,
   собирает прошивку и шьёт `ESP8266-Clock-Display.lan` по OTA) создана задача
   `tasks/T-007-ota-pipeline.md` с атомами и решениями. Выбрано: сборка на VPS (x86_64,
   тулчейн ESP8266 не работает на aarch64 RPi), триггер — GitHub webhook на VPS, RPi раз в
@@ -707,7 +721,7 @@
   и в итоговом шарике; если сервер отдавал `ok`, а свой хост не ответил — уровень становится
   `partial`. Лимит `NET_MAX` (8) соблюдается, новых библиотек нет.
 - **Версия:** `firmware/VERSION` 3.6.3 → 3.7.0 (minor — новая возможность).
-- **Проверка:** `/home/opencode/.platformio/penv/bin/pio run -e usb` → `SUCCESS`.
+- **Проверка:** `/home/diyclock/.platformio/penv/bin/pio run -e usb` → `SUCCESS`.
 - **Осталось:** документация и закрытие T-005.
 
 ## 2026-12-19 — Документация: новая схема версий, T-004 закрыта
@@ -760,7 +774,7 @@
   и `FW_DIRTY`). Экран загрузки и строка в Serial показывают `FW_FULL` (например, `3.6.0-dev`).
 - **Версия:** `firmware/VERSION` 3.5.1 → 3.6.0 (minor — новая схема версий).
 - **Проверка:** `python3 firmware/tools/version.py` на `dev` → `3.6.0-dev`; сборка
-  `/home/opencode/.platformio/penv/bin/pio run -e usb` → `SUCCESS` (RAM 80.3%, Flash 68.0%).
+  `/home/diyclock/.platformio/penv/bin/pio run -e usb` → `SUCCESS` (RAM 80.3%, Flash 68.0%).
 - **Осталось:** сервер, `release.ps1`/CI, документация (атомы 3–5 T-004).
 
 ## 2026-12-19 — Правило версии прошивки: каждый коммит поднимает версию
@@ -786,20 +800,20 @@
   - `ufw allow 8080/tcp` (правила для v4 и v6); `ufw status` показывает `8080/tcp ALLOW Anywhere`.
   - Схема упрощена по выбору владельца: бэкенд слушает напрямую `0.0.0.0:8080` (`server.conf`:
     `HOST=0.0.0.0`, `PORT=8080`), Caddy для часов не используется. Блок
-    `http://clock.195-181-210-161.sslip.io:8080` удалён из `/etc/caddy/Caddyfile` (бэкап —
-    `/root/Caddyfile.bak.diy-clock.direct.*`), HTTPS-блок на `:443` проксирует на `127.0.0.1:8080`.
+    `http://clock.example.com:8080` удалён из `/etc/caddy/Caddyfile` (бэкап —
+    `/etc/caddy/Caddyfile.bak.diy-clock.direct.*`), HTTPS-блок на `:443` проксирует на `127.0.0.1:8080`.
   - `deploy/Caddyfile` упрощён до одного HTTPS-блока на `127.0.0.1:8080`.
   - Обновлены `VPS.md`, `AGENTS.md`, `CONTEXT.md`, `README.md`, `REINSTALL.md`,
     `tasks/T-003-vps-migration.md`, `TASKS.md`.
 - **Проверка:**
   - `ufw status` — `8080/tcp` разрешён; `ss -tlnp` — `0.0.0.0:8080` (python), Caddy только `:443`.
-  - check-host.net: TCP-соединение с `195.181.210.161:8080` успешно из Германии, Ирана, России.
-  - `http://195.181.210.161:8080/api/v1/status` → 200; `https://clock.195-181-210-161.sslip.io/api/v1/status`
+  - check-host.net: TCP-соединение с `203.0.113.10:8080` успешно из Германии, Ирана, России.
+  - `http://203.0.113.10:8080/api/v1/status` → 200; `https://clock.example.com/api/v1/status`
     → 200, версия `3.5.1+74`, все источники `ok`.
-  - **Часы подключились:** в `clients` — `37.230.158.34`, `agent: DIYClock/3.5.1+74*`, `seen_ago: 1`
-    (владелец вписал в `secrets.h` IP `195.181.210.161` и перешил часы).
-  - Чужие сайты `5ka.big-black.store` и `cz1.big-black.store` отвечают 200; `caddy`, `5ka`,
-    `portal-dev-*`, `amnezia-awg2` активны.
+  - **Часы подключились:** в `clients` — `198.51.100.25`, `agent: DIYClock/3.5.1+74*`, `seen_ago: 1`
+    (владелец вписал в `secrets.h` IP `203.0.113.10` и перешил часы).
+  - Чужие сайты `site2.example.com` и `site1.example.com` отвечают 200; `caddy`, `other-service`,
+    `other-stack-*`, `vpn-container` активны.
 - **Осталось:** нет, T-003 закрыта.
 
 ## 2026-12-19 — Документация: сервер на VPS
@@ -812,7 +826,7 @@
   уточняет, что остался только атом 10 (перепрошивка часов владельцем).
 - **Проверка:** ссылки на `VPS.md`, `deploy/` и задачи указывают на существующие файлы;
   `git status` чистый после коммита.
-- **Осталось:** атом 10 — владелец перешивает часы на `clock.195-181-210-161.sslip.io` и закрывает T-003.
+- **Осталось:** атом 10 — владелец перешивает часы на `clock.example.com` и закрывает T-003.
 
 ## 2026-12-19 — Проверка VPS и запуск с реальными секретами
 
@@ -821,15 +835,15 @@
   перезапущена. После правки владельца в `NET_CHECKS` вернулся `ping` (затёрся вместе с
   заглушками) — заменён обратно на HTTP-проверку Cloudflare, служба перезапущена.
 - **Проверка:**
-  - `https://clock.195-181-210-161.sslip.io/api/v1/status` → 200, версия `3.5.1+71`,
+  - `https://clock.example.com/api/v1/status` → 200, версия `3.5.1+71`,
     все источники без ошибок (включая `balance`); `ssl_verify=0` (сертификат валиден).
-  - `http://clock.195-181-210-161.sslip.io:8080/api/v1/status` → 200, `/api/v1/clock` → 200,
+  - `http://clock.example.com:8080/api/v1/status` → 200, `/api/v1/clock` → 200,
     `balance.ok=true`, `net.state=ok` (4 из 4).
   - `POST /api/v1/reboot` → 403 (перезагрузка выключена), `GET /api/v1/ookla` → состояние без ошибок
     (бинарника нет — тест не запускался).
-  - `http://clock.195-181-210-161.sslip.io/api/v1/status` (порт 80) → 308 на HTTPS.
+  - `http://clock.example.com/api/v1/status` (порт 80) → 308 на HTTPS.
   - `systemctl is-enabled/is-active diy-clock-server` → `enabled`/`active`;
-    `5ka`, `caddy`, контейнеры `portal-dev-*`, `amnezia-awg2` — активны; `5ka` и `cz1` отвечают 200.
+    `other-service`, `caddy`, контейнеры `other-stack-*`, `vpn-container` — активны; `other-service` и `site1` отвечают 200.
   - В `journalctl -u diy-clock-server` ошибок и трейсбеков нет.
 - **Осталось:** документация (README, REINSTALL, CONTEXT, закрытие задачи) и перепрошивка часов.
 
@@ -837,14 +851,14 @@
 
 - **Коммит:** `Сервер: Caddy на VPS`. Атом 7 задачи T-003.
 - **Что сделано:** блок из `deploy/Caddyfile` добавлен в конец `/etc/caddy/Caddyfile` (бэкап
-  прежнего конфига — `/root/Caddyfile.bak.diy-clock.*`), `caddy validate` → `Valid configuration`,
+  прежнего конфига — `/etc/caddy/Caddyfile.bak.diy-clock.*`), `caddy validate` → `Valid configuration`,
   Caddy перезагружен. Caddy слушает `:443` (HTTPS) и `:8080` (HTTP для часов) и проксирует оба
   на `127.0.0.1:18080`.
-- **Проверка:** Caddy получил сертификат Let's Encrypt для `clock.195-181-210-161.sslip.io`
+- **Проверка:** Caddy получил сертификат Let's Encrypt для `clock.example.com`
   (`certificate obtained successfully`, issuer Let's Encrypt, срок до 2027-03-19);
-  `https://clock.195-181-210-161.sslip.io/api/v1/status` → 200, `ssl_verify=0`;
-  `http://clock.195-181-210-161.sslip.io:8080/api/v1/status` → 200. Чужие сайты
-  `https://5ka.big-black.store/` и `https://cz1.big-black.store/` по-прежнему отвечают 200.
+  `https://clock.example.com/api/v1/status` → 200, `ssl_verify=0`;
+  `http://clock.example.com:8080/api/v1/status` → 200. Чужие сайты
+  `https://site2.example.com/` и `https://site1.example.com/` по-прежнему отвечают 200.
 - **Осталось:** реальные секреты (владелец вписал их в `server.conf`), перезапуск и проверка
   баланса, документация, перепрошивка часов.
 
@@ -853,7 +867,7 @@
 - **Коммит:** `Документация: проверка сети на VPS без ping`.
 - **Что сделано:** в примере `server.conf` в `VPS.md` проверка Cloudflare заменена с `ping` на
   HTTP `https://1.1.1.1/generate_204`; в `server.conf` на VPS — так же.
-- **Почему:** `ping` от имени `opencode` на VPS не работает (нет `cap_net_raw`), проверка падала
+- **Почему:** `ping` от имени `diyclock` на VPS не работает (нет `cap_net_raw`), проверка падала
   с «нет ответа», хотя интернет есть.
 - **Проверка:** `GET http://127.0.0.1:18080/api/v1/net?force=1` → `state: ok`, 4 из 4 точек.
 - **Осталось:** без изменений.
@@ -862,12 +876,12 @@
 
 - **Коммит:** `Сервер: служба systemd на VPS`. Атом 6 задачи T-003.
 - **Что сделано:** `deploy/diy-clock-server.service` установлен в `/etc/systemd/system/`,
-  служба включена в автозагрузку и запущена. Бэкенд слушает `127.0.0.1:18080` от `opencode`,
+  служба включена в автозагрузку и запущена. Бэкенд слушает `127.0.0.1:18080` от `diyclock`,
   версия `3.5.1+69`.
 - **Проверка:** `systemctl is-active diy-clock-server` → `active`; `curl http://127.0.0.1:18080/api/v1/status`
   отвечает; источники `weather`, `rates`, `commodities`, `crypto`, `losses` — `ok`;
   `balance` — `401 Unauthorized`, потому что в `server.conf` пока заглушки вместо логина и пароля.
-- **Решения:** на VPS `ping` от имени `opencode` не работает (нет `cap_net_raw`), поэтому проверка
+- **Решения:** на VPS `ping` от имени `diyclock` не работает (нет `cap_net_raw`), поэтому проверка
   Cloudflare в `NET_CHECKS` переведена на HTTP (`https://1.1.1.1/generate_204`); остальные три
   точки (DNS, Яндекс, Google) и так были HTTP/DNS.
 - **Осталось:** Caddy (HTTPS и HTTP :8080), реальные секреты от владельца.
@@ -886,7 +900,7 @@
 ## 2026-12-19 — venv и зависимости сервера на VPS
 
 - **Коммит:** `Сервер: venv и зависимости на VPS`. Атом 4 задачи T-003.
-- **Что сделано:** в `/opt/projects/diy-clock/server` выполнен `./install.sh`: создан `venv`
+- **Что сделано:** в `/opt/diy-clock/server` выполнен `./install.sh`: создан `venv`
   (Python 3.12), установлен `aiohttp 3.14.5` со зависимостями, из шаблона создан `server.conf`
   (пока с логином и паролем-заглушкой, `chmod 600`).
 - **Проверка:** `venv/bin/python` на месте, `pip install` завершился успешно.
@@ -905,7 +919,7 @@
 ## 2026-12-19 — Файлы деплоя на VPS
 
 - **Коммит:** `Сервер: файлы деплоя на VPS`. Атом 2 задачи T-003.
-- **Что сделано:** добавлены `deploy/diy-clock-server.service` (systemd: пользователь `opencode`,
+- **Что сделано:** добавлены `deploy/diy-clock-server.service` (systemd: пользователь `diyclock`,
   запуск через `server/run.sh`, автоперезапуск, запись только в `server/`) и `deploy/Caddyfile`
   (HTTPS `:443` для браузера и статуса, HTTP `:8080` для часов, бэкенд `127.0.0.1:18080`).
 - **Проверка:** синтаксис unit-файла и конфига Caddy проверяется при установке на VPS (атомы 6–7).
@@ -917,8 +931,8 @@
 - **Что сделано:** добавлены `CONTEXT.md`, `TASKS.md`, `tasks/_template.md` и
   `tasks/T-003-vps-migration.md` (перенос сервера часов на VPS, разбит на 10 атомов).
   В реестр внесены T-001 (правила агентов) и T-002 (эта задача) как готовые, T-003 — в работе.
-- **Решения:** VPS — машина `195.181.210.161`, на которой уже работают Caddy, `5ka`, `portal-dev`
-  и AmneziaWG. Домен и HTTPS — через `sslip.io`; часы ходят по HTTP `:8080`, т.к. прошивка без TLS.
+- **Решения:** VPS — машина `203.0.113.10`, на которой уже работают Caddy, `other-service`, `other-stack`
+  и VPN-контейнер. Домен и HTTPS — через Caddy; часы ходят по HTTP `:8080`, т.к. прошивка без TLS.
 - **Проверка:** структура файлов и ссылки между ними проверены вручную.
 - **Осталось:** атомы 2–10 задачи T-003.
 

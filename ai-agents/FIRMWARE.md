@@ -3,7 +3,7 @@
 ## Прошивка
 
 > **Автоматическая OTA-прошивка:** после push в `dev` VPS собирает прошивку, а RPi
-> `voice-assistant` раз в минуту забирает её и шьёт часы `ESP8266-Clock-Display.lan` по OTA
+> `ota-relay` раз в минуту забирает её и шьёт часы `ESP8266-Clock-Display.lan` по OTA
 > (подробности — [VPS.md](VPS.md), раздел «OTA-конвейер»). Вручную с ноутбука:
 > `cd firmware && pio run -e ota -t upload` — `upload_port` в `platformio.ini` уже указывает на
 > `ESP8266-Clock-Display.lan`.

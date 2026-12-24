@@ -71,7 +71,7 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 - **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
 - **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
-  `https://clock.195-181-210-161.sslip.io/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
+  `https://clock.example.com/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
   служба `diy-clock-hook` (:8099). С T-034 push в `dev` только собирает прошивку, push в `main`
   собирает и публикует `/var/lib/diy-clock/firmware/` для RPi-таймера `diy-clock-ota.timer`
   (токен `/etc/diy-clock/ota.token`); результаты сборок — в `BUILD.md`. Пароль OTA не задан.
@@ -85,18 +85,18 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   нижняя полоса (касание правее кнопки меню) возвращает на главный экран. Состояние
   `menuOpen`, таймаут 60 с.
 - **Сервер перенесён на VPS (T-003, 2026-12-19).** Роутер часов `192.168.10.10` умер и с VPS
-  недоступен. Теперь сервер работает на VPS `195.181.210.161` из `/opt/projects/diy-clock` (ветка
+  недоступен. Теперь сервер работает на VPS `203.0.113.10` из `/opt/diy-clock` (ветка
   `dev`) под systemd-службой `diy-clock-server` **напрямую на `0.0.0.0:8080`** (порт `8080/tcp`
-  открыт в ufw). Часы ходят на `http://195.181.210.161:8080` (прошивка умеет только HTTP, без TLS).
-  Браузер и статус — по HTTPS через Caddy: `https://clock.195-181-210-161.sslip.io` (`:443`) →
+  открыт в ufw). Часы ходят на `http://203.0.113.10:8080` (прошивка умеет только HTTP, без TLS).
+  Браузер и статус — по HTTPS через Caddy: `https://clock.example.com` (`:443`) →
   `127.0.0.1:8080`; Caddy порт 8080 не занимает. Все источники, включая `balance`, работают;
   секреты `BILL_LOGIN`/`BILL_PASSWORD` владелец вписал в `server/server.conf` на VPS.
   Подробности и атомы — в [tasks/T-003-vps-migration.md](tasks/T-003-vps-migration.md).
 - **Часы перешиты и выходят на связь:** в `clients` в `/api/v1/status` виден клиент
-  `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "195.181.210.161"`.
+  `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "203.0.113.10"`.
 - Важно: без `ufw allow 8080/tcp` часы снаружи не достучатся (именно это сначала и было причиной
   «Сервер недоступен»).
-- На VPS отключены роутерные функции: в `NET_CHECKS` нет `@awg3pl` (и нет `ping` — у `opencode`
+- На VPS отключены роутерные функции: в `NET_CHECKS` нет `@awg3pl` (и нет `ping` — у `diyclock`
   нет `cap_net_raw`, Cloudflare проверяется по HTTP), `REBOOT_TOKEN` не задан, Ookla не установлен.
 
 ## Архитектура
@@ -134,21 +134,21 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 - Сначала обновляется сервер, потом прошивка; старые часы должны продолжать работать.
 - Секреты и данные не в git: `server/server.conf`, `firmware/include/secrets.h`,
   `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
-- Caddy на VPS общий: не ломать `cz1.big-black.store`, `5ka.big-black.store`;
-  не трогать службу `5ka`, `portal-dev`, `amnezia-awg2`.
+- Caddy на VPS общий: не ломать `site1.example.com`, `site2.example.com`;
+  не трогать службу `other-service`, `other-stack`, `vpn-container`.
 - На VPS сервер слушает `0.0.0.0:8080` напрямую; `8080/tcp` открыт в ufw; Caddy обслуживает
   только `:443` (HTTPS) и проксирует на `127.0.0.1:8080`. Порт 18080 не используется.
-- Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
+- Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps`.
 
 ## Production (VPS)
 
-- Сервер: `195.181.210.161` (`fix-vpn`), проект `/opt/projects/diy-clock`, ветка `dev`.
+- Сервер: `203.0.113.10` (`clock-vps`), проект `/opt/diy-clock`, ветка `dev`.
 - Служба: `diy-clock-server`; логи: `journalctl -u diy-clock-server -n 50 --no-pager`.
-- Домен: `clock.195-181-210-161.sslip.io` (Let's Encrypt через Caddy); конфиг Caddy:
-  `/etc/caddy/Caddyfile` (бэкап до правки — `/root/Caddyfile.bak.diy-clock.*`).
-- Root-команды в этом окружении: `ssh -F /tmp/opencode/5ka_ssh_config 5ka-vps`.
-- Проверка: `curl -fsS https://clock.195-181-210-161.sslip.io/api/v1/status` и
-  `curl -fsS http://195.181.210.161:8080/api/v1/status`.
+- Домен: `clock.example.com` (Let's Encrypt через Caddy); конфиг Caddy:
+  `/etc/caddy/Caddyfile` (бэкап до правки — `/etc/caddy/Caddyfile.bak.diy-clock.*`).
+- Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps`.
+- Проверка: `curl -fsS https://clock.example.com/api/v1/status` и
+  `curl -fsS http://203.0.113.10:8080/api/v1/status`.
 
 ## Команды
 

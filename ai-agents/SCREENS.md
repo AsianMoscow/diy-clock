@@ -217,12 +217,12 @@ speedtest --accept-license --accept-gdpr      # первый запуск: со�
 
 ```sh
 # server/server.conf на роутере
-REBOOT_TOKEN='k7Qx2mP9vLr4Tz8w'
+REBOOT_TOKEN='ChangeMeToken123'
 ```
 
 ```cpp
 // firmware/include/secrets.h
-#define REBOOT_TOKEN "k7Qx2mP9vLr4Tz8w"
+#define REBOOT_TOKEN "ChangeMeToken123"
 ```
 
 Без токена в `server.conf` перезагрузка выключена: часы покажут «Перезагрузка не настроена».
@@ -482,7 +482,7 @@ copy firmware\include\local.example.h firmware\include\local.h
 в шрифтах часов (é, і, π…), сервер заменяет на ближайшие.
 
 Проверить на роутере: `curl -s "http://192.168.10.10:8080/api/v1/day?m=10&d=13&fmt=txt"`.
-Обновить кэш дня — удалить файл: `rm /root/diy-clock/server/facts/10-13.json`.
+Обновить кэш дня — удалить файл: `rm /opt/diy-clock/server/facts/10-13.json`.
 
 ## Уведомления
 
