@@ -67,7 +67,7 @@ void accountPanel(const Account& a) {
         due.tm_mday += a.days;
         due.tm_hour = 12;
         if (mktime(&due) != time_t(-1))
-            snprintf(b, sizeof(b), "Оплата %02d.%02d, %s", due.tm_mday, due.tm_mon + 1, dayNames[due.tm_wday]);
+            snprintf(b, sizeof(b), tr("Оплата %02d.%02d, %s"), due.tm_mday, due.tm_mon + 1, dayNames[due.tm_wday]);
     }
     txt(b, 176, 147, F_S, C_TEXT2, C_CARD);
     ink = a.color;
@@ -131,7 +131,7 @@ void draw(bool payment) {
     if (a.has) {
         char age[32];
         fmtAge(ageNow(M.balanceS), age, sizeof(age));
-        snprintf(b, sizeof(b), "Обновлено %s", age);
+        snprintf(b, sizeof(b), tr("Обновлено %s"), age);
         txt(b, 464, 14, F_S, C_TEXT2, C_BG, TR_DATUM);
     }
     if (payment) paymentPanel(a);
@@ -148,7 +148,7 @@ void draw(bool payment) {
     if (!payment && !a.stale && a.topUp) {
         char amount[36];
         money(amount, sizeof(amount), a.topUp, 0);
-        snprintf(b, sizeof(b), "Пополнить на %s", amount);
+        snprintf(b, sizeof(b), tr("Пополнить на %s"), amount);
     } else strlcpy(b, payment ? "К балансу" : "Пополнить", sizeof(b));
     calButton(12, actionY, 154, actionH, "Закрыть", C_BTN, C_TEXT, F_S);
     calButton(actionX, actionY, actionW, actionH, b, C_ACCENT, C_BG, F_S);

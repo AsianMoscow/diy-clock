@@ -29,7 +29,7 @@ bool fetchQuote(bool rnd, int idx) {
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         if (code < 0) strlcpy(qs.err, "Сервер недоступен", sizeof(qs.err));
-        else snprintf(qs.err, sizeof(qs.err), "Ошибка сервера: HTTP %d", code);
+        else snprintf(qs.err, sizeof(qs.err), tr("Ошибка сервера: HTTP %d"), code);
         http.end();
         notifyAdd(NT_QUOTES);
         return false;

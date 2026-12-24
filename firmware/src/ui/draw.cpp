@@ -20,6 +20,7 @@ void useFont(FontId f) {
 
 void txt(const char* s, int x, int y, FontId f, uint16_t fg, uint16_t bg ,
          uint8_t datum , int pad , bool fill ) {
+    s = tr(s);
     useFont(f);
     tft.setTextDatum(datum);
     tft.setTextColor(fg, bg, fill);

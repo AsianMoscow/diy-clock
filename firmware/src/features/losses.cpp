@@ -19,7 +19,7 @@ void drawDayBadge(bool has, long day, bool dim) {
     useFont(F_M);
     int nw = tft.textWidth(num);
     useFont(F_S);
-    int lw = tft.textWidth("день");
+    int lw = tft.textWidth(tr("день"));
     const int h = 34, y = 10, padX = 14, gap = 8;
     int w = padX + lw + gap + nw + padX;
     int x = W - 16 - w;

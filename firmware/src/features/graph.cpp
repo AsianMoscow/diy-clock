@@ -56,7 +56,7 @@ void card(int y, bool pressure, const char* message) {
     bool live = pressure ? baro.present && baro.ok : indoorFresh();
     if (live) {
         fmtNum(a, sizeof(a), pressure ? baro.hpa * 0.750062f : indoor.t, decimals);
-        snprintf(text, sizeof(text), "%s %s", a, pressure ? "мм" : "°C");
+        snprintf(text, sizeof(text), "%s %s", a, tr(pressure ? "мм" : "°C"));
     } else strlcpy(text, "—", sizeof(text));
     useFont(F_M);
     int right = 455 - tft.textWidth(text) - 8;
@@ -68,7 +68,7 @@ void card(int y, bool pressure, const char* message) {
     }
     fmtNum(a, sizeof(a), low / 10.0, decimals);
     fmtNum(b, sizeof(b), high / 10.0, decimals);
-    snprintf(text, sizeof(text), "мин %s · макс %s", a, b);
+    snprintf(text, sizeof(text), tr("мин %s · макс %s"), a, b);
     useFont(F_S);
     if (tft.textWidth(text) > right - 160)
         snprintf(text, sizeof(text), "%s … %s", a, b);

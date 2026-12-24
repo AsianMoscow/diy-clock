@@ -233,7 +233,7 @@ void drawCalcDialog() {
             char p[64] = "";
             appendPart(p, sizeof(p), (int)(n / 7), "неделя", "недели", "недель");
             if (n % 7) {
-                strlcat(p, " и", sizeof(p));
+                strlcat(p, tr(" и"), sizeof(p));
                 appendPart(p, sizeof(p), (int)(n % 7), "день", "дня", "дней");
             }
             txt(p, cx, line, F_S, C_TEXT, C_CARD, TC_DATUM);
@@ -247,7 +247,7 @@ void drawCalcDialog() {
             int wd = (w0 + r) % 7;
             if (wd != 0 && wd != 6) work++;
         }
-        snprintf(b, sizeof(b), "будних %ld, выходных %ld", work, n - work);
+        snprintf(b, sizeof(b), tr("будних %ld, выходных %ld"), work, n - work);
         txt(b, cx, line, F_S, C_TEXT2, C_CARD, TC_DATUM);
     }
     txt("коснитесь, чтобы закрыть", cx, CC_Y + CC_H - 28, F_S, C_DIM, C_CARD, TC_DATUM);
@@ -273,8 +273,8 @@ void drawDayDetails(bool partial ) {
     if (diff == 0) strcpy(rel, "сегодня");
     else if (diff == 1) strcpy(rel, "завтра");
     else if (diff == -1) strcpy(rel, "вчера");
-    else if (diff > 0) snprintf(rel, sizeof(rel), "через %ld %s", diff, plural(diff, "день", "дня", "дней"));
-    else snprintf(rel, sizeof(rel), "%ld %s назад", -diff, plural(-diff, "день", "дня", "дней"));
+    else if (diff > 0) snprintf(rel, sizeof(rel), tr("через %ld %s"), diff, plural(diff, "день", "дня", "дней"));
+    else snprintf(rel, sizeof(rel), tr("%ld %s назад"), -diff, plural(-diff, "день", "дня", "дней"));
     txt(rel, x, PNL_Y + 75, F_S, diff == 0 ? C_ACCENT : C_TEXT2, C_CARD, TL_DATUM, PNL_IN);
     if (!partial) {
         drawCalcIcon();

@@ -29,7 +29,7 @@ bool fetchNet(bool force, bool reportErrors) {
     if (code != HTTP_CODE_OK) {
         if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
         else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
-        else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
+        else snprintf(nw.err, sizeof(nw.err), tr("Ошибка сервера: HTTP %d"), code);
         http.end();
         if (reportErrors) notifyAdd(NT_NETCHECK);
         return false;
@@ -125,9 +125,9 @@ void netAutoCheckTick(bool& netDone) {
 
 void fmtUptime(long s, char* out, size_t n) {
     long d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60;
-    if (d) snprintf(out, n, "%ld дн %ld ч", d, h);
-    else if (h) snprintf(out, n, "%ld ч %ld мин", h, m);
-    else snprintf(out, n, "%ld мин", m);
+    if (d) snprintf(out, n, tr("%ld дн %ld ч"), d, h);
+    else if (h) snprintf(out, n, tr("%ld ч %ld мин"), h, m);
+    else snprintf(out, n, tr("%ld мин"), m);
 }
 
 void drawNetHeader() {
@@ -136,12 +136,12 @@ void drawNetHeader() {
     if (!nw.err[0] && nw.age >= 0) {
         char ag[32];
         fmtAge(nw.age + (long)((millis() - nw.fetchedAt) / 1000), ag, sizeof(ag));
-        snprintf(a, sizeof(a), "%d из %d · %s", nw.okCnt, nw.count, ag);
+        snprintf(a, sizeof(a), tr("%d из %d · %s"), nw.okCnt, nw.count, ag);
     }
     if (!nw.err[0] && nw.uptime >= 0) {
         char u[32];
         fmtUptime(nw.uptime + (long)((millis() - nw.fetchedAt) / 1000), u, sizeof(u));
-        snprintf(up, sizeof(up), "сервер: %s", u);
+        snprintf(up, sizeof(up), tr("сервер: %s"), u);
     }
     drawGlobe(30, 26, 13, netColor(nw.err[0] ? NL_UNKNOWN : nw.level), C_BG);
     txt(a, W - 16, 4, F_S, netColor(nw.level), C_BG, TR_DATUM, 300);
@@ -179,9 +179,9 @@ void drawNetBody() {
         if (i && rowH >= 28) tft.drawFastHLine(N_CARD_X + 14, y, N_CARD_W - 28, C_LINE);
         tft.fillSmoothCircle(N_CARD_X + 22, cy, 6, k.ok ? C_GOOD : C_BAD, C_CARD);
         char right[48];
-        if (k.ok && k.ms >= 0) snprintf(right, sizeof(right), "%d мс", k.ms);
-        else if (k.ok) strlcpy(right, "есть", sizeof(right));
-        else strlcpy(right, k.err[0] ? k.err : "нет ответа", sizeof(right));
+        if (k.ok && k.ms >= 0) snprintf(right, sizeof(right), tr("%d мс"), k.ms);
+        else if (k.ok) strlcpy(right, tr("есть"), sizeof(right));
+        else strlcpy(right, k.err[0] ? tr(k.err) : tr("нет ответа"), sizeof(right));
         const int rightX = N_CARD_X + N_CARD_W - 16;
         useFont(F_S);
         int rw = tft.textWidth(right);
@@ -247,7 +247,7 @@ bool postReboot() {
     if (code == 403) strlcpy(nw.err, "Сервер отказал: проверьте REBOOT_TOKEN", sizeof(nw.err));
     else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
     else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
-    else snprintf(nw.err, sizeof(nw.err), "Ошибка сервера: HTTP %d", code);
+    else snprintf(nw.err, sizeof(nw.err), tr("Ошибка сервера: HTTP %d"), code);
     return false;
 }
 

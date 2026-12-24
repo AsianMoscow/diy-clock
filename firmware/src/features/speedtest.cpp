@@ -44,7 +44,7 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
     if (code != HTTP_CODE_OK) {
         if (code == 404 || code == 405) strlcpy(err, "Сервер старый: обновите его", errN);
         else if (code < 0) strlcpy(err, "Сервер недоступен", errN);
-        else snprintf(err, errN, "Ошибка сервера: HTTP %d", code);
+        else snprintf(err, errN, tr("Ошибка сервера: HTTP %d"), code);
         http.end();
         return false;
     }
@@ -220,14 +220,14 @@ void drawSpeedStatus() {
     if (err[0]) {
         snprintf(b, sizeof(b), "%s", err);
     } else if (!(speedTab ? (ookla.running || ookla.done) : (sp.running || sp.done))) {
-        snprintf(b, sizeof(b), "Нажмите «Старт»");
+        snprintf(b, sizeof(b), tr("Нажмите «Старт»"));
     } else if (speedTab == 0) {
-        if (sp.running) snprintf(b, sizeof(b), "Качаю… %.0f МБ", sp.mb);
+        if (sp.running) snprintf(b, sizeof(b), tr("Качаю… %.0f МБ"), sp.mb);
         else if (sp.done) {
             char a[16], t[16];
             fmtNum(a, sizeof(a), sp.mb, 0);
             fmtNum(t, sizeof(t), sp.sec, 1);
-            snprintf(b, sizeof(b), "%s МБ за %s с", a, t);
+            snprintf(b, sizeof(b), tr("%s МБ за %s с"), a, t);
         }
     } else if (ookla.running || ookla.done) {
         snprintf(b, sizeof(b), "%s", ooklaPhaseText());
@@ -248,6 +248,7 @@ void drawSpeedButtons() {
 void ooklaRow(int i, const char* label, const char* val, bool active) {
     int y = O_ROW_Y + i * O_ROW_H;
     useFont(F_S);
+    label = tr(label);
     int lw = tft.textWidth(label);
     txt(label, O_PX, y, F_S, active ? C_ACCENT : C_TEXT2, C_BG);
     // значение справа; длинное (сервер, провайдер) обрезаем, чтобы не наехало на подпись
@@ -269,7 +270,7 @@ void fmtOpt(char* out, size_t n, float v, int dec, const char* unit) {
     }
     char t[16];
     fmtNum(t, sizeof(t), v, dec);
-    snprintf(out, n, "%s %s", t, unit);
+    snprintf(out, n, "%s %s", t, tr(unit));
 }
 
 void drawOoklaTable() {

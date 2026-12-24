@@ -74,10 +74,10 @@ void drawIndoorCard() {
     } else {
         fmtNum(nb, sizeof(nb), baro.hpa * 0.750062f, 0);
         const char* arrow = !trend ? "" : (d >= 0.8f ? " ↗" : (d <= -0.8f ? " ↘" : " →"));
-        snprintf(l2, sizeof(l2), "%s мм%s", nb, arrow);
+        snprintf(l2, sizeof(l2), tr("%s мм%s"), nb, arrow);
         if (trend) {
             fmtNum(nb, sizeof(nb), d * 0.750062f, 1, true);
-            snprintf(l3, sizeof(l3), "%s мм за 3ч", nb);
+            snprintf(l3, sizeof(l3), tr("%s мм за 3ч"), nb);
         } else {
             strcpy(l3, "сбор данных");
             c3 = C_DIM;
@@ -126,7 +126,7 @@ void drawOutdoorCard() {
         drawWeatherIcon(x0 + 114, CARD_Y + 34, icon, stale, C_BTN);
     }
 
-    const char* desc = !M.weatherS.has ? "нет данных" : (M.desc[0] ? M.desc : weatherText(M.icon));
+    const char* desc = !M.weatherS.has ? "нет данных" : (M.desc[0] ? tr(M.desc) : weatherText(M.icon));
     useFont(F_S);
     if (tft.textWidth(desc) > CARD_IN) desc = weatherText(M.icon);
     txt(desc, x, CARD_Y + CARD_L2, F_S, stale ? C_DIM : C_TEXT2, C_CARD, TL_DATUM, CARD_IN);

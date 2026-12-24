@@ -29,7 +29,7 @@ void drawFooter(const Section& s, long limit) {
     } else {
         char ag[32];
         fmtAge(ageNow(s), ag, sizeof(ag));
-        snprintf(buf, sizeof(buf), "обновлено %s", ag);
+        snprintf(buf, sizeof(buf), tr("обновлено %s"), ag);
     }
     txt(buf, CX, FOOTER_Y, F_S, stale ? C_WARN : C_TEXT2, C_BG, TC_DATUM, 364);
 }

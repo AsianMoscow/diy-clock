@@ -47,7 +47,7 @@ void logoBegin() {
     txt("DIY Часы", CX, 200, F_T, C_ACCENT, C_BG, TC_DATUM);
 
     char v[64];
-    snprintf(v, sizeof(v), "версия %s", FW_FULL);   // на dev — с суффиксом -dev, на main — чистый X.Y.Z
+    snprintf(v, sizeof(v), tr("версия %s"), FW_FULL);   // на dev — с суффиксом -dev, на main — чистый X.Y.Z
     tft.fillSmoothRoundRect(CX - 108, 278, 216, 34, 16, C_CARD, C_BG);
     txt(v, CX, 283, F_S, C_TEXT2, C_CARD, TC_DATUM);
 

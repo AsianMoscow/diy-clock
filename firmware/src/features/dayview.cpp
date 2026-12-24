@@ -61,6 +61,7 @@ void dvWrap(int off, int len, uint8_t kind1, uint8_t kindN) {
 }
 
 void dvPara(const char* s, uint8_t kind1, uint8_t kindN ) {
+    s = tr(s);
     int len = strlen(s);
     if (!len || dv.used + len + 1 > DV_BUF) return;
     int off = dv.used;
@@ -96,7 +97,7 @@ bool dvFetch(int m, int d) {
     if (code != HTTP_CODE_OK) {
         if (code == 404) strlcpy(dv.err, "Обновите сервер", sizeof(dv.err));
         else if (code < 0) strlcpy(dv.err, "Сервер недоступен", sizeof(dv.err));
-        else snprintf(dv.err, sizeof(dv.err), "Ошибка сервера: HTTP %d", code);
+        else snprintf(dv.err, sizeof(dv.err), tr("Ошибка сервера: HTTP %d"), code);
         http.end();
         return false;
     }
@@ -152,7 +153,7 @@ void dvBuild() {
         for (int i = 0; i < n; i++) {
             if (i) dvAddLine(0, 0, DK_GAP);
             char head[96];
-            snprintf(head, sizeof(head), "%s · %s", e[i].h->name, countryName(e[i].countries));
+            snprintf(head, sizeof(head), "%s · %s", tr(e[i].h->name), tr(countryName(e[i].countries)));
             dvPara(head, e[i].h->kind == HK_PUBLIC ? DK_HOL : DK_OBS);
             if (e[i].h->about && e[i].h->about[0]) dvPara(e[i].h->about, DK_TEXT2);
         }
@@ -160,7 +161,7 @@ void dvBuild() {
     dv.loaded = dvFetch(cal.month, cal.sel);
     if (!dv.loaded) {
         char note[96];
-        snprintf(note, sizeof(note), "Факты дня недоступны: %s", dv.err);
+        snprintf(note, sizeof(note), tr("Факты дня недоступны: %s"), tr(dv.err));
         if (dv.count) dvAddLine(0, 0, DK_GAP);
         dvPara(note, DK_NOTE);
     }

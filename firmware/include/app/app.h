@@ -24,6 +24,7 @@
 #include "build_info.h"
 #include "holidays.h"
 #include "ui_art.h"
+#include "core/i18n.h"
 
 constexpr int W = 480;
 constexpr int H = 320;
@@ -208,7 +209,7 @@ enum SkyMetric : uint8_t { SKY_WIND = W_STORM + 1, SKY_HUM, SKY_PRESS };
 
 constexpr int QUOTE_ICON_X = 10, QUOTE_ICON_Y = 10;   // касание в углу 56x56 открывает цитаты
 
-constexpr int EE_SIZE = 128, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1;
+constexpr int EE_SIZE = 128, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1, EE_LANG_ADDR = 2;
 
 constexpr uint8_t EE_MAGIC = 0xC7;
 
@@ -468,6 +469,15 @@ constexpr int ST_SW_Y = 70, ST_SW_W = 52, ST_SW_H = 42, ST_SW_GAP = 4;    // о�
 constexpr int ST_INFO_Y = 124, ST_INFO_H = 26, ST_COL_W = 216;            // таблица состояния
 
 constexpr int ST_CLOSE_X = 318;
+
+constexpr int ST_LANG_W = 52, ST_LANG_H = 32, ST_LANG_GAP = 4, ST_LANG_Y = 6;
+constexpr int ST_LANG_X = W - 16 - (LANG_COUNT * ST_LANG_W + (LANG_COUNT - 1) * ST_LANG_GAP);
+inline int langIndexAt(int x, int y) {
+    if (y < ST_LANG_Y - 4 || y >= ST_LANG_Y + ST_LANG_H + 4 || x < ST_LANG_X - 2) return -1;
+    int dx = x - ST_LANG_X;
+    int i = dx / (ST_LANG_W + ST_LANG_GAP), off = dx % (ST_LANG_W + ST_LANG_GAP);
+    return (i >= 0 && i < LANG_COUNT && off <= ST_LANG_W) ? i : -1;
+}
 
 constexpr int DIG_W = 56, DIG_H = 100, DIG_T = 11;   // праздничный счётчик
 

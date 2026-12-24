@@ -17,6 +17,8 @@ void drawThemeSwatch(int i) {
 }
 
 void infoCell(int col, int row, const char* label, const char* val) {
+    label = tr(label);
+    val = tr(val);
     int x = 16 + col * (ST_COL_W + 16), y = ST_INFO_Y + row * ST_INFO_H;
     txt(label, x, y, F_S, C_TEXT2, C_BG);
     useFont(F_S);
@@ -26,20 +28,20 @@ void infoCell(int col, int row, const char* label, const char* val) {
 
 void drawSettingsInfo() {
     char b[48];
-    snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getFreeHeap() / 1024));
+    snprintf(b, sizeof(b), tr("%u КБ"), (unsigned)(ESP.getFreeHeap() / 1024));
     infoCell(0, 0, "Свободно RAM", b);
-    snprintf(b, sizeof(b), "%u КБ", (unsigned)(ESP.getMaxFreeBlockSize() / 1024));
+    snprintf(b, sizeof(b), tr("%u КБ"), (unsigned)(ESP.getMaxFreeBlockSize() / 1024));
     infoCell(0, 1, "Макс. блок", b);
-    snprintf(b, sizeof(b), "%u %%", (unsigned)ESP.getHeapFragmentation());
+    snprintf(b, sizeof(b), tr("%u %%"), (unsigned)ESP.getHeapFragmentation());
     infoCell(0, 2, "Фрагментация", b);
-    snprintf(b, sizeof(b), "%u КБ/%u", (unsigned)(diagNow().minFree / 1024),
+    snprintf(b, sizeof(b), tr("%u КБ/%u"), (unsigned)(diagNow().minFree / 1024),
              (unsigned)(diagNow().minStack > 9999 ? 9999 : diagNow().minStack));
     infoCell(0, 3, "RAM/стек", b);
-    snprintf(b, sizeof(b), "%u МГц", (unsigned)ESP.getCpuFreqMHz());
+    snprintf(b, sizeof(b), tr("%u МГц"), (unsigned)ESP.getCpuFreqMHz());
     infoCell(0, 4, "Процессор", b);
 
-    if (WiFi.status() == WL_CONNECTED) snprintf(b, sizeof(b), "%d дБм", (int)WiFi.RSSI());
-    else strlcpy(b, "нет связи", sizeof(b));
+    if (WiFi.status() == WL_CONNECTED) snprintf(b, sizeof(b), tr("%d дБм"), (int)WiFi.RSSI());
+    else strlcpy(b, tr("нет связи"), sizeof(b));
     infoCell(1, 0, "Wi-Fi", b);
     infoCell(1, 1, "IP", WiFi.localIP().toString().c_str());
     char up[32];
@@ -57,14 +59,24 @@ void drawSettingsButtons() {
     calButton(ST_CLOSE_X, N_BTN_Y, W - 16 - ST_CLOSE_X, N_BTN_H, "Закрыть", C_ACCENT, C_BG, F_S);
 }
 
+void drawLanguageButtons() {
+    static const char* const L[] = {"RU", "EN", "ES"};
+    for (int i = 0; i < LANG_COUNT; i++) {
+        bool sel = (int)langIdx == i;
+        calButton(ST_LANG_X + i * (ST_LANG_W + ST_LANG_GAP), ST_LANG_Y, ST_LANG_W, ST_LANG_H, L[i],
+                  sel ? C_ACCENT : C_BTN, sel ? C_BG : C_TEXT, F_S);
+    }
+}
+
 void drawSettings(bool full) {
     if (full) {
         tft.fillScreen(C_BG);
         drawMenuItemIcon(MI_SETTINGS, 30, 24, C_BG);
         txt("Настройки", 54, 10, F_M, C_TEXT);
+        drawLanguageButtons();
         char b[64];
-        snprintf(b, sizeof(b), "Тема: %s", THEMES[themeIdx].name);
-        txt(b, W - 16, 15, F_S, C_TEXT2, C_BG, TR_DATUM);
+        snprintf(b, sizeof(b), tr("Тема: %s"), tr(THEMES[themeIdx].name));
+        txt(b, 16, 45, F_S, C_TEXT2, C_BG);
         tft.drawFastVLine(CX, ST_INFO_Y, 5 * ST_INFO_H - 4, C_LINE);
         for (int i = 0; i < THEME_COUNT; i++) drawThemeSwatch(i);
         drawSettingsInfo();
@@ -99,6 +111,15 @@ void settingsTouch(int x, int y) {
             ESP.restart();
         }
         drawCurrent(true);
+        return;
+    }
+    int li = langIndexAt(x, y);
+    if (li >= 0) {                            // переключатель языка
+        if (li != (int)langIdx) {
+            setLanguage((Lang)li);
+            saveLanguage();
+            drawCurrent(true);
+        }
         return;
     }
     if (y >= ST_SW_Y - 6 && y < ST_SW_Y + ST_SW_H + 6) {   // образцы тем

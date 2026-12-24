@@ -64,6 +64,11 @@ dividido en módulos con dependencias en un solo sentido:
   test de velocidad, ajustes, planetas, decoraciones, cuenta atrás de Año Nuevo,
   temporizador, calculadora, notificaciones, logotipo y ventanas emergentes.
 
+La interfaz del reloj está disponible en ruso, inglés y español. El idioma se
+elige con los botones `RU / EN / ES` en Ajustes y se guarda en la EEPROM; por
+defecto es el ruso. Las traducciones están en `firmware/tools/i18n.tsv` y
+`firmware/tools/make_i18n.py` genera la tabla PROGMEM.
+
 Bibliotecas: `TFT_eSPI`, `ArduinoJson`, la biblioteca de sensores DHT para ESPx,
 Adafruit BMP280 y una biblioteca de códigos QR. Los entornos de PlatformIO
 incluyen `usb`, `ota`, `display_test`, `touch_cal` y varias variantes de tiempos

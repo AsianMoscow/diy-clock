@@ -62,6 +62,11 @@ split into modules with a one-way dependency direction:
   decorations, New Year countdown, timer, calculator, notifications, logo and
   popups.
 
+The clock interface is available in Russian, English and Spanish. The language
+is selected with the `RU / EN / ES` buttons in Settings and saved in EEPROM;
+Russian is the default. UI translations live in `firmware/tools/i18n.tsv` and
+are compiled into a PROGMEM lookup table by `firmware/tools/make_i18n.py`.
+
 Libraries: `TFT_eSPI`, `ArduinoJson`, DHT sensor library for ESPx, Adafruit
 BMP280 and a QR code library. PlatformIO environments include `usb`, `ota`,
 `display_test`, `touch_cal` and several display/touch timing variants (`dt_*`).
