@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 AsianMoscow
-"""Генерирует схему устройства для README на английском и русском языках.
+"""Генерирует схему устройства для README на английском, русском и испанском.
 
 Требуется Pillow и шрифты DejaVu Sans. Запуск из корня репозитория:
     python3 tools/make_device_diagram.py
-Результат: assets/diagrams/device-schematic-en.png и device-schematic-ru.png.
+Результат: assets/diagrams/device-schematic-en.png, -ru.png и -es.png.
 """
 
 from pathlib import Path
@@ -104,6 +104,50 @@ TEXT_STRINGS = {
         "lbl_bmp": "D4 · CSB",
         "lbl_usb": "5 В",
         "footer": "Датчики опрашиваются раз в 10 с  ·  сводка часов — раз в 60 с  ·  история датчиков — раз в 30 мин",
+    },
+    "es": {
+        "title": "Reloj DIY — Arquitectura del dispositivo",
+        "subtitle": "Hardware, firmware, servidor Python y canal OTA",
+        "device_title": "Reloj — Wemos D1 mini (ESP8266)",
+        "network_title": "Wi-Fi, servidor y OTA",
+        "usb_title": "Alimentación USB",
+        "usb_body": ["Entrada 5 V", "Regulador 3,3 V"],
+        "mcu_title": "Wemos D1 mini",
+        "mcu_body": ["ESP8266EX · 160 MHz", "4 MB flash · 80 KB DRAM", "Wi-Fi 2,4 GHz · Arduino"],
+        "spi_title": "Bus SPI compartido",
+        "spi_body": "D5 SCLK · D6 MISO · D7 MOSI",
+        "dht_title": "DHT22",
+        "dht_body": ["Temperatura y humedad", "1-wire · D1 (GPIO5)", "Lectura cada 10 s"],
+        "display_title": "Pantalla TFT 3.5\"",
+        "display_body": ["MHS-3.5\" · 480×320", "ILI9486 · SPI 40 MHz", "Luz 5 V · lógica 3,3 V", "CS D8 · DC D3 · RST D0"],
+        "touch_title": "Táctil XPT2046",
+        "touch_body": ["Resistiva · SPI 2,5 MHz", "TP_CS D2 · TP_IRQ sin uso"],
+        "bmp_title": "Barómetro BMP280",
+        "bmp_body": ["Presión y temperatura", "SPI (compartido) · CSB D4", "Lectura cada 10 s"],
+        "wifi_title": "Wi-Fi 2,4 GHz",
+        "wifi_body": ["Red doméstica"],
+        "sources_title": "Fuentes de internet",
+        "sources_body": ["facturación · Open-Meteo", "Banco Central · mercados", "cripto · Wikipedia"],
+        "server_title": "Servidor Python :8080",
+        "server_body": ["aiohttp · refresco en fondo", "caché + history.json (35 días)", "REST API /api/v1/*", "week.py :8098 (semanal)"],
+        "browser_title": "Navegador / estado",
+        "browser_body": ["HTTPS :443 · Caddy", "proxy → 127.0.0.1:8080"],
+        "github_title": "GitHub",
+        "github_body": ["Actions CI · webhook", "dev — build", "main — release"],
+        "build_title": "Webhook y build",
+        "build_body": ["hook_server.py :8099", "build-firmware.sh", "dev → artefactos", "main → directorio OTA"],
+        "relay_title": "Relé OTA · RPi",
+        "relay_body": ["Raspberry Pi · temporizador 1 min", "baja /ota/latest y firmware", "espota.py → reloj :8266"],
+        "lbl_http": ["HTTP JSON :8080", "datos y sensores"],
+        "lbl_https": "HTTPS",
+        "lbl_hook": "webhook",
+        "lbl_ota_pull": "descarga OTA",
+        "lbl_espota": "OTA por Wi-Fi · espota :8266",
+        "lbl_spi": "SPI",
+        "lbl_dht": "D1 · 1-wire",
+        "lbl_bmp": "D4 · CSB",
+        "lbl_usb": "5 V",
+        "footer": "Sensores cada 10 s  ·  resumen del reloj cada 60 s  ·  historial de sensores cada 30 min",
     },
 }
 
@@ -311,7 +355,7 @@ def render(lang):
 
 
 def main():
-    for lang in ("en", "ru"):
+    for lang in ("en", "ru", "es"):
         print(render(lang))
 
 
