@@ -194,26 +194,20 @@ void drawNetButton() {
 static void drawPower() {
     using namespace ClockActions;
     const bool battery = Power::onBattery();
-    const unsigned pct = Power::percent();
+    constexpr int powerX = bellRunX - 88;
     const unsigned long minutes = Power::outageMinutes();
-    uint32_t key = battery ? hashMix(pct, minutes) : 0xA123;
-    if (drawnAlready(timerX + 1, NET_BTN_Y + 1, key)) return;
-    panel(timerX, NET_BTN_Y, timerW, NET_BTN_H);
-    const int x = timerX + 8, y = NET_BTN_Y + 10;
-    if (!battery) {
-        tft.fillTriangle(x + 10, y, x + 3, y + 10, x + 9, y + 10, C_GOOD);
-        tft.fillTriangle(x + 9, y + 7, x + 15, y + 7, x + 5, y + 19, C_GOOD);
-    } else {
-        tft.drawRoundRect(x, y + 3, 21, 12, 2, C_TEXT);
-        tft.fillRect(x + 21, y + 7, 2, 4, C_TEXT);
-        int width = (17 * pct + 99) / 100;
-        if (width) tft.fillRect(x + 2, y + 5, width, 8, pct <= 20 ? C_BAD : C_GOOD);
+    const uint32_t key = !Power::known() ? 0 : battery ? 2 + minutes : 1;
+    if (drawnAlready(powerX, NET_BTN_Y, key)) return;
+    panel(powerX, NET_BTN_Y, 84, NET_BTN_H);
+    if (!Power::known()) return;
+    const int x = powerX + (battery ? 4 : 33), y = NET_BTN_Y + 9;
+    const uint16_t color = battery ? TFT_YELLOW : C_GOOD;
+    tft.fillTriangle(x + 10, y, x + 3, y + 10, x + 9, y + 10, color);
+    tft.fillTriangle(x + 9, y + 7, x + 15, y + 7, x + 5, y + 19, color);
+    if (battery) {
         char text[20];
-        if (minutes < 6000UL)
-            snprintf(text, sizeof(text), "%luh%02lum", minutes / 60, minutes % 60);
-        else
-            snprintf(text, sizeof(text), "%lud%luh", minutes / 1440, minutes / 60 % 24);
-        txt(text, timerX + 53, NET_BTN_Y + 18, F_S, C_TEXT, C_CARD, MC_DATUM);
+        snprintf(text, sizeof(text), "%02lu:%02lu", minutes / 60, minutes % 60);
+        txt(text, powerX + 52, NET_BTN_Y + 18, F_S, C_TEXT, C_CARD, MC_DATUM);
     }
 }
 
@@ -261,7 +255,7 @@ void drawClock(struct tm* t, bool full) {
         panel(6, 8, 44, 36);
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_ACCENT, C_CARD);
         panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
-        panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
+        if (tmr.running) panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
         panel(ClockActions::bellRunX, NET_BTN_Y,
               ClockActions::bellW, NET_BTN_H);
         tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
@@ -280,7 +274,7 @@ void drawClock(struct tm* t, bool full) {
 
     drawTime(t, full);
     if (tmr.running) drawCountdown();
-    else drawPower();
+    drawPower();
 
     static uint32_t baroVer = 0;
     static Forecast lastFc = FC_NOBARO;

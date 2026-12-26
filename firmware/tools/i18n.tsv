@@ -655,3 +655,8 @@ RAM/стек	RAM/stack	RAM/pila
 −200 °C	−200 °C	−200 °C
 −65 °C	−65 °C	−65 °C
 ▶ Старт	▶ Start	▶ Iniciar
+Свет отключён	Power lost	Sin suministro
+Свет восстановлен	Power restored	Suministro restablecido
+Запуск без света	Started without mains	Inicio sin suministro
+ · без света %02lu:%02lu	 · outage %02lu:%02lu	 · sin luz %02lu:%02lu
+ · с запуска %02lu:%02lu	 · since boot %02lu:%02lu	 · desde inicio %02lu:%02lu

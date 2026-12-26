@@ -23,6 +23,7 @@ enum NoticeType : uint8_t {
     NT_INET_DOWN,
     NT_INET_PARTIAL,
     NT_INET_UP,
+    NT_POWER_DOWN, NT_POWER_BOOT, NT_POWER_UP, NT_POWER_BOOT_UP,
 };
 
 constexpr uint8_t NOTICE_MAX = 20;

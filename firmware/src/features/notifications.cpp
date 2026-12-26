@@ -105,7 +105,11 @@ static void drawList() {
             size_t l = strlen(meta);
             snprintf(meta + l, sizeof(meta) - l, tr(" · повтор ×%u"), (unsigned)n.repeats);
         }
-        if (n.dur) {
+        if (n.type == NT_POWER_UP || n.type == NT_POWER_BOOT_UP) {
+            size_t l = strlen(meta);
+            const char* fmt = n.type == NT_POWER_UP ? tr(" · без света %02lu:%02lu") : tr(" · с запуска %02lu:%02lu");
+            snprintf(meta + l, sizeof(meta) - l, fmt, (unsigned long)(n.dur / 3600), (unsigned long)(n.dur / 60 % 60));
+        } else if (n.dur) {
             char d[32];
             fmtDur(n.dur, d, sizeof(d));
             size_t l = strlen(meta);

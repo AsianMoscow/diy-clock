@@ -5,6 +5,6 @@ namespace Power {
 void begin();
 void tick();
 bool onBattery();
-unsigned percent();
+bool known();
 unsigned long outageMinutes();
 }

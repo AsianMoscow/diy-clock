@@ -101,6 +101,9 @@ void noticeTitle(uint8_t type, char* out, size_t n) {
         case NT_INET_DOWN: p = t_inet_down; break;
         case NT_INET_PARTIAL: p = t_inet_part; break;
         case NT_INET_UP: p = t_inet_up; break;
+        case NT_POWER_DOWN: p = PSTR("Свет отключён"); break;
+        case NT_POWER_BOOT: p = PSTR("Запуск без света"); break;
+        case NT_POWER_UP: case NT_POWER_BOOT_UP: p = PSTR("Свет восстановлен"); break;
         default: break;
     }
     if (n) {
