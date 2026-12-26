@@ -1,6 +1,17 @@
 #pragma once
 
 namespace ClockActions {
+#if HOLIDAY_DEBUG
+constexpr int powerX = DBG_BTN_X + DBG_BTN_W + 4;
+#else
+constexpr int powerX = 56;
+#endif
+constexpr int powerY = 284, powerW = 84, powerH = 30;
+constexpr bool powerHit(int x, int y) {
+    return x >= powerX && x < powerX + powerW && y >= powerY - 4 && y < 320;
+}
+static_assert(powerHit(powerX, 284) && !powerHit(powerX - 1, 299) &&
+              !powerHit(powerX + powerW, 299), "Касание молнии");
 constexpr int timerX = 418, timerW = 56;
 constexpr int globeW(bool running) { return running ? 32 : 36; }
 constexpr int bellW(bool running) { return running ? 32 : 40; }

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+  <title>Питание: пример с двумя отключениями за 12 часов</title>
+  <rect width="480" height="320" fill="#edf2f7"/>
+  <rect x="14" y="14" width="5" height="23" rx="2" fill="#007f83"/>
+  <rect x="180" y="7" width="92" height="38" rx="12" fill="#007f83"/>
+  <g fill="#dce8f1"><rect x="278" y="7" width="92" height="38" rx="12"/><rect x="376" y="7" width="92" height="38" rx="12"/></g>
+  <g fill="white">
+    <rect x="12" y="52" width="456" height="158" rx="16"/>
+    <rect x="12" y="216" width="148" height="62" rx="16"/>
+    <rect x="166" y="216" width="148" height="62" rx="16"/>
+    <rect x="320" y="216" width="148" height="62" rx="16"/>
+  </g>
+  <g fill="#087d55">
+    <circle cx="33" cy="68" r="5"/>
+    <path d="M24 87h32v91H24z M60 87h32v91H60z M96 132h32v46H96z M168 87h32v91H168z M204 87h32v91H204z M240 87h32v91H240z M276 87h32v91H276z M348 87h32v91H348z M384 87h32v91H384z M420 87h32v91H420z"/>
+  </g>
+  <path fill="#c43d49" d="M96 87h32v45H96z M132 87h32v91H132z M312 87h32v91H312z"/>
+  <rect x="267" y="294" width="12" height="12" rx="3" fill="#b6cada"/>
+  <g font-family="Noto Sans, Segoe UI, sans-serif" font-size="18" fill="#182536">
+    <text x="30" y="36" font-size="30">Питание</text>
+    <text x="48" y="74" fill="#087d55">Свет есть</text>
+    <text x="454" y="74" text-anchor="end" fill="#087d55">02:42</text>
+    <text x="16" y="306" fill="#007f83">← Назад</text>
+    <text x="287" y="306" fill="#52647a">Нет данных</text>
+    <g text-anchor="middle">
+      <text x="226" y="32" fill="white">12 ч</text><text x="324" y="32">24 ч</text><text x="422" y="32">Неделя</text>
+      <g fill="#52647a">
+        <text y="199" x="35 45 71 81 107 117 143 153 179 189 215 225 251 261 287 297 323 333 359 369 395 405 431 441">060708091011121314151617</text>
+        <text x="86" y="237">Со светом</text><text x="240" y="237">Без света</text><text x="394" y="237">Отключений</text>
+      </g>
+      <g font-size="26">
+        <text x="86" y="268" fill="#087d55">09:12</text><text x="240" y="268" fill="#c43d49">02:30</text><text x="394" y="268">2</text>
+      </g>
+    </g>
+  </g>
+</svg>

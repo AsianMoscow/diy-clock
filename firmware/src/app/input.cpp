@@ -2,6 +2,7 @@
 #include "features/balance.h"
 #include "app/home_graph.h"
 #include "app/clock_actions.h"
+#include "features/power_graph.h"
 #include "features/notifications_screen.h"
 #include "features/planets.h"
 
@@ -29,6 +30,16 @@ void mainTap(int tx, int ty) {
     if (calOpen) return calendarTouch(tx, ty);
     if (weekHit(tx, ty)) return openPopup(POP_WEEK);
     if (current == S_TIMER && tmr.done) return timerTap(tx, ty);
+    if (current == S_POWER) {
+        if (ty < 280) return PowerGraph::tap(tx, ty);
+        current = S_CLOCK;
+        return drawCurrent(true);
+    }
+    if (current == S_CLOCK && ClockActions::powerHit(tx, ty)) {
+        PowerGraph::open();
+        current = S_POWER;
+        return drawCurrent(true);
+    }
     if (current != S_GRAPH && tx < MENU_CORNER && ty >= MENU_TAP_Y) {   // кнопка меню слева снизу (на всех экранах кроме графиков)
         openMenu();
         return;
@@ -120,6 +131,8 @@ int touchKey(int x, int y) {
     }
     if (overlayOpen() || tmr.done) return -1;
     if (current == S_GRAPH) return HomeGraph::hit(x, y);
+    if (current == S_POWER) return PowerGraph::hit(x, y);
+    if (current == S_CLOCK && ClockActions::powerHit(x, y)) return 8;
     if (weekHit(x, y)) return 80;
     if (x < MENU_CORNER && y >= MENU_TAP_Y) return -2;
     if (y >= HOME_TAP_Y && current != homeScreen()) return -3;

@@ -657,6 +657,15 @@ RAM/стек	RAM/stack	RAM/pila
 ▶ Старт	▶ Start	▶ Iniciar
 Свет отключён	Power lost	Sin suministro
 Свет восстановлен	Power restored	Suministro restablecido
+Питание	Power	Energía
+12 ч	12 h	12 h
+24 ч	24 h	24 h
+Свет есть	Power on	Con luz
+Света нет	Power off	Sin luz
+Со светом	Power on	Con luz
+Без света	Power off	Sin luz
+Отключений	Outages	Cortes
+Нет данных	No data	Sin datos
 Запуск без света	Started without mains	Inicio sin suministro
  · без света %02lu:%02lu	 · outage %02lu:%02lu	 · sin luz %02lu:%02lu
  · с запуска %02lu:%02lu	 · since boot %02lu:%02lu	 · desde inicio %02lu:%02lu

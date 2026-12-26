@@ -75,6 +75,7 @@ void appLoop() {
     }
     service();
     if (otaActive) return;
+    PowerLog::tick();
     linkHealthTick();
 
     // Диагностика памяти: минимум и фрагментация без лишнего шума в Serial.

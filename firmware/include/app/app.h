@@ -25,6 +25,7 @@
 #include "holidays.h"
 #include "ui_art.h"
 #include "core/i18n.h"
+#include "core/power_log.h"
 
 constexpr int W = 480;
 constexpr int H = 320;
@@ -140,7 +141,7 @@ struct DrawCacheEntry { int16_t x, y; uint32_t h; };
 
 constexpr int DRAW_CACHE_N = 32;
 
-enum Screen : uint8_t { S_CLOCK, S_TIMER, S_NEWYEAR, S_PLANETS, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_CALC, S_COUNT };
+enum Screen : uint8_t { S_CLOCK, S_TIMER, S_NEWYEAR, S_PLANETS, S_GRAPH, S_RATES, S_MARKETS, S_LOSSES, S_CALC, S_POWER, S_COUNT };
 
 enum Decor : uint8_t {
     DEC_NONE, DEC_XMAS, DEC_MAR8, DEC_MAY1, DEC_MAY9, DEC_RUSSIA, DEC_UKRAINE,
@@ -209,7 +210,7 @@ enum SkyMetric : uint8_t { SKY_WIND = W_STORM + 1, SKY_HUM, SKY_PRESS };
 
 constexpr int QUOTE_ICON_X = 10, QUOTE_ICON_Y = 10;   // касание в углу 56x56 открывает цитаты
 
-constexpr int EE_SIZE = 128, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1, EE_LANG_ADDR = 2;
+constexpr int EE_SIZE = PowerLog::bytes, EE_MAGIC_ADDR = 0, EE_THEME_ADDR = 1, EE_LANG_ADDR = 2;
 
 constexpr uint8_t EE_MAGIC = 0xC7;
 
