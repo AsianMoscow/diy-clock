@@ -1,5 +1,13 @@
 # История изменений
 
+## 2026-12-26 — Сборка: каркас ассемблерной прошивки (T-056, A02, 4.11.0-dev)
+
+- `firmware/platformio.ini` переведён на `src_dir = asm`: собираются только `.S`-файлы, без `framework = arduino`, `lib_deps`, Arduino core и C/C++-исходников.
+- Добавлены временные `firmware/asm/main.S` (точка входа `app_entry`) и `firmware/asm/ld/asm.ld` (раскладка 4 МБ D1 mini: DRAM, IRAM, IROM0); `firmware/tools/asm_build.py` формирует `firmware.bin` прежним форматом `elf2bin.py` с временным `eboot.elf` до этапа A11.
+- Сборка линкуется с `-nostdlib`, без `libgcc`/`libm`/`newlib`; зафиксирован `toolchain-xtensa@~2.100300.220621`.
+- Проверено: `pio run -e usb` — компилируется только `src/main.o` из `asm/main.S`, успешно создаются `firmware.elf` и `firmware.bin` (RAM 12 Б, Flash 20 Б). Прошивка пока не запускает реальный старт — это A03.
+- Временное решение: `eboot.elf` и `elf2bin.py` берутся из установленного пакета `framework-arduinoespressif8266` только на этапе сборки; загрузчик будет заменён в A11.
+
 ## 2026-12-26 — Документация: контракт и план ассемблерной прошивки (T-056, 4.10.12-dev)
 
 - Заведена карточка T-056 с планом из 50 атомов (A01–A12, B01–B07, C01–C08, D01–D23, E01–E05) и контрактом совместимости прошивки.
