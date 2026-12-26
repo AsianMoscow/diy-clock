@@ -151,9 +151,8 @@ Forecast pressureForecast() {
 void readIndoor() {
     TempAndHumidity th = dht.getTempAndHumidity();
     bool ok = dht.getStatus() == DHTesp::ERROR_NONE && !isnan(th.temperature) && !isnan(th.humidity);
-    static bool wasOk = true;
-    if (!ok && wasOk) notifyAdd(NT_DHT);
-    wasOk = ok;
+    // О сбоях DHT22 не уведомляем: на главном экране есть индикация, а частые сбои
+    // засоряли список уведомлений; ошибка остаётся в Serial.
     if (ok) {
         indoor.t = th.temperature + INDOOR_TEMP_OFFSET;
         indoor.h = th.humidity;
