@@ -12,6 +12,7 @@ PORT=8080
 # LON=37.5022
 # LOW_BALANCE=100
 # PI_SOURCE_URL=http://127.0.0.1:18181  # SSH-туннель к сборщику на RPi
+# WEEK_FILE=/var/lib/diy-clock-week/week.json  # кэш недельной сводки для /api/v2/week
 
 # Internet checker (шарик на часах): свои контрольные точки, до 8, «Название|ping|dns|http|адрес[@интерфейс]»
 # NET_INTERVAL=120

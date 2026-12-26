@@ -887,6 +887,7 @@ def load_quotes():
 # «События», «Родились», «Приметы»), чистит вики-разметку, отбирает самое интересное и
 # кэширует на диск: facts/MM-DD.json рядом с server.py. Часы спрашивают /api/v1/day?m=10&d=13.
 FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts"))
+WEEK_FILE = os.environ.get("WEEK_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "week.json"))
 FACTS_MAX_AGE = 60 * 86400                 # раз в два месяца освежать кэш
 FACTS_VER = 2                              # меняется формат/порядок — старый кэш пересобирается
 FACTS_LIMIT = 4600                         # байт текста на день — столько часы держат в памяти
@@ -1064,14 +1065,51 @@ async def fetch_day(session, month, day):
 
 
 def day_text(p):
-    """Простой текст для часов: «# Раздел», дальше по пункту в строке. Парсить JSON на ESP8266 — дорого."""
-    if p.get("err") and not p.get("sections"):
-        return "!" + p["err"] + "\n"
-    out = []
-    for sec in p.get("sections", []):
-        out.append("# " + sec["t"])
-        out += [i.replace("\n", " ") for i in sec["items"]]
-    return "\n".join(out) + "\n"
+    """Простой текст фактов дня; для старых часов и бинарного BLOB_CHUNK."""
+    return binary_api.day_text(p)
+
+
+def week_rows():
+    """Семь дней недельной сводки из week.json (до переноса службы недели в API RPi)."""
+    cache = {}
+    try:
+        with open(WEEK_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            cache = {k: v for k, v in data.items() if isinstance(v, dict)}
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        log.warning("неделя: не удалось прочитать %s: %s", WEEK_FILE, e)
+    from week import dates, rows
+    return rows(dates(), cache)
+
+
+async def day_get(session, month, day):
+    """Кэш или свежие факты дня; без кэша ошибка источника пробрасывается вызывающему."""
+    os.makedirs(FACTS_DIR, exist_ok=True)
+    path = os.path.join(FACTS_DIR, f"{month:02d}-{day:02d}.json")
+    cached = None
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            cached = None
+    if cached and cached.get("v") == FACTS_VER and time.time() - os.path.getmtime(path) < FACTS_MAX_AGE:
+        return cached
+    try:
+        fresh = await fetch_day(session, month, day)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(fresh, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return fresh
+    except Exception as e:
+        log.warning("[day] %02d-%02d: %s", month, day, e)
+        if cached:                                   # старый кэш лучше, чем ничего
+            return cached
+        raise
 
 
 async def day_handler(request):
@@ -1089,29 +1127,11 @@ async def day_handler(request):
             raise ValueError
     except ValueError:
         return web.json_response({"err": "нужны m и d"}, status=400)
-    os.makedirs(FACTS_DIR, exist_ok=True)
-    path = os.path.join(FACTS_DIR, f"{m:02d}-{d:02d}.json")
-    cached = None
-    if os.path.exists(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                cached = json.load(f)
-        except (OSError, ValueError):
-            cached = None
-    if cached and cached.get("v") == FACTS_VER and time.time() - os.path.getmtime(path) < FACTS_MAX_AGE:
-        return reply(cached)
     try:
-        fresh = await fetch_day(request.app["session"], m, d)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(fresh, f, ensure_ascii=False)
-        os.replace(tmp, path)
-        return reply(fresh)
-    except Exception as e:
-        log.warning("[day] %02d-%02d: %s", m, d, e)
-        if cached:                                   # старый кэш лучше, чем ничего
-            return reply(cached)
-        return reply({"err": "Нет связи с Википедией", "sections": []})
+        p = await day_get(request.app["session"], m, d)
+    except Exception:
+        p = {"err": "Нет связи с Википедией", "sections": []}
+    return reply(p)
 
 
 async def forecast_handler(request):

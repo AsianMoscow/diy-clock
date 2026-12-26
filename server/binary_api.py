@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import logging
+import random
 import struct
+from datetime import date
 from functools import wraps
 from typing import Callable
 
@@ -365,6 +367,163 @@ def encode_forecast(data: dict) -> bytes:
     return bytes(buf)
 
 
+# ---------- История, неделя, цитата и факты дня (T-051, атом 4) ----------
+HISTORY_META_SIZE = 12
+WEEK_PAYLOAD_SIZE = 86
+BLOB_CHUNK_MAX = 474
+HISTORY_FIELDS = ("t", "h", "p")
+HISTORY_FIELD_MASK = {"t": 1, "h": 2, "p": 4}
+_HISTORY_META = struct.Struct("<IIHBB")
+_HISTORY_HEAD = struct.Struct("<HH")
+_I16 = struct.Struct("<h")
+_WEEK_DAY = struct.Struct("<HBBihBB")
+_BLOB = struct.Struct("<HHH")
+_QUOTE_META = struct.Struct("<IIHBB")
+assert (_HISTORY_META.size, _WEEK_DAY.size, _BLOB.size,
+        _QUOTE_META.size) == (12, 12, 6, 12)
+
+
+def encode_history_meta(end: int, step: int, points: int, fields) -> bytes:
+    """HISTORY_META: конец периода, шаг и маска полей в каноническом порядке."""
+    fields = list(fields)
+    if not fields:
+        raise ValueError("нужно хотя бы одно поле истории")
+    mask = 0
+    for name in fields:
+        if name not in HISTORY_FIELD_MASK:
+            raise ValueError(f"неизвестное поле истории: {name}")
+        mask |= HISTORY_FIELD_MASK[name]
+    if not 0 <= int(points) <= 0xFFFF:
+        raise ValueError("points вне u16")
+    buf = bytearray(HISTORY_META_SIZE)
+    _HISTORY_META.pack_into(buf, 0, _u32(end), _u32(step), int(points), mask, 0)
+    return bytes(buf)
+
+
+def encode_history_points(start_index: int, count: int, fields,
+                          series: dict) -> bytes:
+    """HISTORY_POINTS: count точек начиная с start_index, поля в порядке t,h,p."""
+    fields = list(fields)
+    if not fields or any(f not in HISTORY_FIELD_MASK for f in fields):
+        raise ValueError("недопустимые поля истории")
+    if not 0 <= int(start_index) <= 0xFFFF or not 0 <= int(count) <= 0xFFFF:
+        raise ValueError("диапазон точек вне u16")
+    start_index, count = int(start_index), int(count)
+    size = _HISTORY_HEAD.size + count * len(fields) * _I16.size
+    if size > proto.MAX_PAYLOAD:
+        raise ValueError("payload HISTORY_POINTS больше предела")
+    buf = bytearray(size)
+    _HISTORY_HEAD.pack_into(buf, 0, start_index, count)
+    offset = _HISTORY_HEAD.size
+    for index in range(start_index, start_index + count):
+        for name in fields:
+            values = series.get(name) if isinstance(series, dict) else None
+            value = None
+            if isinstance(values, (list, tuple)) and index < len(values):
+                value = values[index]
+            _I16.pack_into(buf, offset, proto.sized_i16(value, 10))
+            offset += _I16.size
+    return bytes(buf)
+
+
+def encode_week(rows) -> bytes:
+    """WEEK: семь дней от старого к новому; count=-1 и NO_VAL_I16 при отсутствии."""
+    if not isinstance(rows, (list, tuple)) or len(rows) != 7:
+        raise ValueError("неделя должна содержать ровно 7 дней")
+    buf = bytearray(WEEK_PAYLOAD_SIZE)
+    buf[0] = 7
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError("день недели должен быть объектом")
+        day = date.fromisoformat(str(row.get("date", "")))
+        count = row.get("n")
+        if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 99999:
+            count = -1
+        _WEEK_DAY.pack_into(
+            buf, 2 + i * _WEEK_DAY.size,
+            day.year, day.month, day.day, count,
+            proto.sized_i16(row.get("t")), icon_code(row.get("i")), 0,
+        )
+    return bytes(buf)
+
+
+def encode_quote_meta(count: int, index: int, text_len: int, author) -> bytes:
+    """QUOTE_META: счётчик/номер, длина текста и автор UTF-8 (до 79 байт)."""
+    if not 0 <= int(text_len) <= 0xFFFF:
+        raise ValueError("text_len вне u16")
+    author_raw = proto.truncate_utf8_bytes(str(author or ""), 79)
+    return _QUOTE_META.pack(
+        _u32(count), _u32(index), int(text_len), len(author_raw), 0,
+    ) + author_raw
+
+
+def day_text(p: dict) -> str:
+    """Текст фактов дня: «# Раздел» и пункты по строкам."""
+    if not isinstance(p, dict):
+        return ""
+    if p.get("err") and not p.get("sections"):
+        return "!" + str(p["err"]) + "\n"
+    out = []
+    for sec in p.get("sections", []) or []:
+        if not isinstance(sec, dict):
+            continue
+        out.append("# " + str(sec.get("t", "")))
+        out += [str(i).replace("\n", " ") for i in sec.get("items", []) or []]
+    return "\n".join(out) + "\n"
+
+
+def _utf8_chunk_ranges(raw: bytes, max_bytes: int):
+    if max_bytes < 4:
+        raise ValueError("max_bytes меньше максимального символа UTF-8")
+    ranges = []
+    start = 0
+    while start < len(raw):
+        end = min(start + max_bytes, len(raw))
+        while end < len(raw) and (raw[end] & 0xC0) == 0x80:
+            end -= 1
+        if end <= start:
+            raise ValueError("невозможно нарезать UTF-8 без разрыва символа")
+        ranges.append((start, end))
+        start = end
+    return ranges
+
+
+def _plan_blob(response: BinaryResponse, raw: bytes) -> None:
+    """Добавляет ленивые BLOB_CHUNK-кадры для готовых UTF-8 байт (до 65535)."""
+    if len(raw) > 0xFFFF:
+        raise ValueError("BLOB больше 65535 байт")
+    total = len(raw)
+    for start, end in _utf8_chunk_ranges(raw, BLOB_CHUNK_MAX):
+        length = end - start
+        response.add_lazy(
+            proto.FrameType.BLOB_CHUNK, _BLOB.size + length,
+            lambda start=start, end=end, length=length, total=total, raw=raw:
+                _BLOB.pack(start, total, length) + raw[start:end],
+        )
+
+
+def _query_int(request: web.Request, name: str, default: int, lo: int, hi: int) -> int:
+    raw = request.query.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(name) from None
+    if not lo <= value <= hi:
+        raise ValueError(name)
+    return value
+
+
+def _parse_history_fields(raw) -> list[str]:
+    if raw is None:
+        return ["t", "p"]
+    tokens = [token.strip() for token in str(raw).split(",")]
+    if not tokens or any(token not in HISTORY_FIELDS for token in tokens):
+        raise ValueError("fields")
+    return [name for name in HISTORY_FIELDS if name in set(tokens)]
+
+
 def register_routes(app: web.Application, backend) -> None:
     """Регистрирует реализованные бинарные маршруты /api/v2 для бэкенда (модуля server)."""
 
@@ -400,8 +559,118 @@ def register_routes(app: web.Application, backend) -> None:
         plan = BinaryResponse(revision).add(proto.FrameType.FORECAST, payload).build()
         return await stream_binary(request, plan)
 
+    @binary_endpoint
+    async def history_v2(request):
+        backend.note_client(request)
+        try:
+            hours = _query_int(request, "hours", 24, 1, 720)
+            points = _query_int(request, "points", 144, 12, 288)
+            fields = _parse_history_fields(request.query.get("fields"))
+        except ValueError:
+            raise BinaryHttpError(ErrorCode.BAD_REQUEST)
+        step_min = max(1, hours * 60 // points)
+        now_min = int(backend.time.time() // 60) + 1
+        start_min = now_min - step_min * points
+        end_sec = now_min * 60
+        step_sec = step_min * 60
+        try:
+            series = backend.history_series(start_min, step_min, points, fields)
+        except Exception as exc:
+            log.warning("история: ошибка получения: %s", exc)
+            raise BinaryHttpError(ErrorCode.INTERNAL)
+        if not isinstance(series, dict):
+            raise BinaryHttpError(ErrorCode.INTERNAL)
+        record_bytes = 2 * len(fields)
+        per_frame = max(1, (proto.MAX_PAYLOAD - _HISTORY_HEAD.size) // record_bytes)
+        response = BinaryResponse(_u32(end_sec)).add(
+            proto.FrameType.HISTORY_META,
+            encode_history_meta(end_sec, step_sec, points, fields),
+        )
+        for start in range(0, points, per_frame):
+            count = min(per_frame, points - start)
+            response.add_lazy(
+                proto.FrameType.HISTORY_POINTS,
+                _HISTORY_HEAD.size + count * record_bytes,
+                lambda start=start, count=count:
+                    encode_history_points(start, count, fields, series),
+            )
+        return await stream_binary(request, response.build())
+
+    @binary_endpoint
+    async def week_v2(request):
+        backend.note_client(request)
+        try:
+            rows = backend.week_rows()
+        except Exception as exc:
+            log.warning("неделя: ошибка данных: %s", exc)
+            raise BinaryHttpError(ErrorCode.INTERNAL)
+        try:
+            payload = encode_week(rows)
+        except (TypeError, ValueError) as exc:
+            log.warning("неделя: неверные данные: %s", exc)
+            raise BinaryHttpError(ErrorCode.INTERNAL)
+        plan = BinaryResponse(_u32(backend.time.time())).add(
+            proto.FrameType.WEEK, payload).build()
+        return await stream_binary(request, plan)
+
+    @binary_endpoint
+    async def quote_v2(request):
+        backend.note_client(request)
+        items = backend.load_quotes()
+        items = items if isinstance(items, list) else []
+        if not items:
+            count = index = 0
+            text = author = ""
+        else:
+            if request.query.get("random"):
+                index = random.randrange(len(items))
+            else:
+                try:
+                    index = int(request.query.get("i", "0")) % len(items)
+                except (TypeError, ValueError):
+                    index = 0
+            quote = items[index] if isinstance(items[index], dict) else {}
+            text = str(quote.get("text") or "")
+            author = str(quote.get("author") or "")
+            count = len(items)
+        raw_text = proto.truncate_utf8_bytes(text, 0xFFFF)
+        response = BinaryResponse(_u32(backend.time.time())).add(
+            proto.FrameType.QUOTE_META,
+            encode_quote_meta(count, index, len(raw_text), author),
+        )
+        _plan_blob(response, raw_text)
+        return await stream_binary(request, response.build())
+
+    @binary_endpoint
+    async def day_v2(request):
+        backend.note_client(request)
+        try:
+            month = int(request.query["m"])
+            day = int(request.query["d"])
+        except (KeyError, TypeError, ValueError):
+            raise BinaryHttpError(ErrorCode.BAD_REQUEST)
+        if not (1 <= month <= 12 and 1 <= day <= 31):
+            raise BinaryHttpError(ErrorCode.BAD_REQUEST)
+        try:
+            payload = await backend.day_get(request.app.get("session"), month, day)
+        except Exception as exc:
+            log.warning("факты дня %02d-%02d: %s", month, day, exc)
+            raise BinaryHttpError(ErrorCode.SOURCE_UNAVAILABLE)
+        if not isinstance(payload, dict) or (payload.get("err") and not payload.get("sections")):
+            raise BinaryHttpError(ErrorCode.SOURCE_UNAVAILABLE)
+        raw_text = proto.truncate_utf8_bytes(day_text(payload), 0xFFFF)
+        response = BinaryResponse(_u32(backend.time.time()))
+        _plan_blob(response, raw_text)
+        if response.frame_count == 0:
+            response.add(proto.FrameType.BLOB_CHUNK, _BLOB.pack(0, 0, 0))
+        return await stream_binary(request, response.build())
+
     app.router.add_get("/api/v2/clock", clock_v2)
     app.router.add_get("/api/v2/forecast", forecast_v2)
+    app.router.add_get("/api/v2/history", history_v2)
+    app.router.add_get("/api/v2/week", week_v2)
+    app.router.add_get("/api/v2/quote", quote_v2)
+    app.router.add_get("/api/v2/day", day_v2)
 
 
 async def stream_binary(request: web.Request, plan: BinaryPlan) -> web.StreamResponse:

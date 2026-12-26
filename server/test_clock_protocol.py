@@ -122,6 +122,15 @@ class FrameTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.fit_utf8_bytes("x", 0)
 
+    def test_truncate_utf8_bytes(self):
+        self.assertEqual(p.truncate_utf8_bytes("Привет", 100), "Привет".encode("utf-8"))
+        self.assertEqual(p.truncate_utf8_bytes("Привет", 2), "П".encode("utf-8"))
+        self.assertEqual(p.truncate_utf8_bytes("Привет", 1), b"")
+        self.assertEqual(p.truncate_utf8_bytes("🌍a", 4), "🌍".encode("utf-8"))
+        self.assertEqual(p.truncate_utf8_bytes("abc", 0), b"")
+        with self.assertRaises(ValueError):
+            p.truncate_utf8_bytes("abc", -1)
+
     def test_scaled_integers(self):
         self.assertEqual(p.sized_i16(None), p.NO_VAL_I16)
         self.assertEqual(p.sized_i16(12.34, 10), 123)

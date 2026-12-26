@@ -208,6 +208,19 @@ def fit_utf8_bytes(text: str, max_bytes: int) -> bytes:
     return raw + b"\0" * (max_bytes - len(raw))
 
 
+def truncate_utf8_bytes(text: str, max_bytes: int) -> bytes:
+    """UTF-8 без NUL не длиннее max_bytes, обрезка только по границе символа."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes не может быть отрицательным")
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return raw
+    end = max_bytes
+    while end > 0 and (raw[end] & 0xC0) == 0x80:
+        end -= 1
+    return raw[:end]
+
+
 def sized_i16(value, scale: int = 1, *, missing: int = NO_VAL_I16) -> int:
     """Число в i16 с масштабом; None становится признаком отсутствия."""
     if value is None:
