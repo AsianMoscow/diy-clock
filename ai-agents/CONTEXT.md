@@ -7,12 +7,12 @@
 _Обновлено: 2026-12-26_
 
 T-051…T-055: согласован перевод часов на бинарные кадры с RPi по локальной сети.
-T-051 и T-052 готовы: протокол `BINARY_API.md`, `server/clock_protocol.py`,
-потоковые `/api/v2` в `server/binary_api.py`, полный API и данные на RPi
-(`server/pi_server.py`, `/api/v2`, `/api/v1` временно), systemd/LAN/firewall, NTP,
-speedtest/Ookla. Далее T-053 (бинарный клиент и загрузка разделов прошивки),
-T-054 (перевод экранов и удаление ArduinoJson) и T-055 (переключение часов на RPi
-и выключение старого API VPS; OTA и webhook не затрагиваются).
+T-051–T-054 готовы: протокол `BINARY_API.md`, потоковые `/api/v2` в
+`server/clock_protocol.py` и `server/binary_api.py`, полный API и данные на RPi
+(`server/pi_server.py`, только `/api/v2`, `/weather`, `/losses`), systemd/LAN/firewall,
+NTP, speedtest/Ookla; прошивка читает все экраны бинарными кадрами, ArduinoJson и
+старые маршруты RPi удалены. Осталась T-055: переключение часов на RPi и выключение
+старого API VPS (OTA, webhook и сборка не затрагиваются).
 
 T-049: сборщик погоды и потерь на RPi (`server/pi_sources.py`) включён через
 loopback SSH-туннель; VPS получает оба источника с RPi. Числовой API и изменения

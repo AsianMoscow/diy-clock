@@ -248,6 +248,10 @@ Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — владелец да�
   `systemctl status diy-clock-pi.service --no-pager`,
   `journalctl -u diy-clock-pi.service -n 50 --no-pager`,
   `chronyc tracking`, `sudo /usr/sbin/nft list table inet diy_clock`.
+- **Маршруты:** RPi обслуживает только `/api/v2`, `/weather` и `/losses`;
+  временные JSON-маршруты `/api/v1` на RPi отключены (`pi_server.build_app` собирает
+  приложение через `server.make_app(legacy_json=False)`), запрос `/api/v1/clock`
+  к RPi отвечает 404. На VPS старые `/api/v1` пока остаются до T-055.
 - **Старая служба** `diy-clock-pi-sources.service` выключена и заменена; обратный
   туннель `rpi-reverse-tunnel.service` оставлен для `PI_SOURCE_URL` VPS до T-055.
 

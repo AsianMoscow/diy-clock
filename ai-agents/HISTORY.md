@@ -4,6 +4,22 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-26 — Удаление ArduinoJson и старых маршрутов RPi (T-054, атом 8, 4.9.25-dev)
+
+- Прошивка: удалены `ArduinoJson` (`platformio.ini`), `JsonDocument`/`JsonVariant`,
+  фильтры, `deserializeJson`, `jInt`/`jFloat`, JSON-прототипы, неиспользуемые
+  `parseIcon`/`parseNetLevel`/`readSection`/`readQuote`/`readLoss`/`speedHttp`,
+  `HTTPClient`, `API_PATH` и `WEEK_PORT`; во всём коде прошивки не осталось JSON.
+- Сервер: `server/server.py` разделён на `register_legacy_json_routes` и
+  `make_app(legacy_json=True)`; `pi_server.build_app()` создаёт приложение RPi без
+  `/api/v1` (только `/api/v2`, `/weather`, `/losses`). Обновлены `server.py` и
+  `pi_server.py` на RPi, служба перезапущена: `/api/v2/clock` 200, `/api/v1/clock`
+  404, `/weather` и `/losses` 200; тесты сервера — 66 OK.
+- Сборки: `usb` RAM 74 456/81 920 (90,9 %), Flash 958 437/1 044 464 (91,8 %);
+  `display_test` RAM 29 608/81 920, Flash 327 815/1 044 464; `touch_cal` RAM
+  28 692/81 920, Flash 327 239/1 044 464. Против 4.9.3-dev (`usb`: RAM 68 248,
+  Flash 973 205): RAM +6 208 Б, Flash −14 768 Б.
+
 ## 2026-12-26 — Бинарная отправка датчиков (T-054, атом 7, 4.9.24-dev)
 
 - Добавлены `core/sensors_data.h/.cpp` (сборка `SENSORS_REQUEST` по контракту:

@@ -7,26 +7,6 @@
 #include "core/diagnostics.h"
 #include "core/link_health.h"
 
-NetLevel parseNetLevel(const char* s) {
-  if (!s) return NL_UNKNOWN;
-  if (strcmp(s, "ok") == 0) return NL_OK;
-  if (strcmp(s, "partial") == 0) return NL_PARTIAL;
-  if (strcmp(s, "down") == 0) return NL_DOWN;
-  return NL_UNKNOWN;
-}
-
-WeatherIcon parseIcon(const char* s) {
-  if (!s) return W_UNKNOWN;
-  if (strcmp(s, "sun") == 0) return W_SUN;
-  if (strcmp(s, "moon") == 0) return W_MOON;
-  if (strcmp(s, "fog") == 0) return W_FOG;
-  if (strcmp(s, "cloud") == 0) return W_CLOUD;
-  if (strcmp(s, "rain") == 0) return W_RAIN;
-  if (strcmp(s, "snow") == 0) return W_SNOW;
-  if (strcmp(s, "storm") == 0) return W_STORM;
-  return W_UNKNOWN;
-}
-
 namespace {
 
 struct ClockSink : binproto::SectionSink {

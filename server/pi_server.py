@@ -74,7 +74,9 @@ def add_week_worker(app, backend=None):
 
 
 def build_app():
-    return add_week_worker(add_legacy_routes(server.app, server), server)
+    # RPi обслуживает только /api/v2 и служебные /weather, /losses для туннеля VPS.
+    app = server.make_app(legacy_json=False)
+    return add_week_worker(add_legacy_routes(app, server), server)
 
 
 def bindings():

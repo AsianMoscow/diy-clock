@@ -4,9 +4,7 @@
 #pragma once
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
-#include <ESP8266HTTPClient.h>
 #include <ArduinoOTA.h>
-#include <ArduinoJson.h>
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <DHTesp.h>
@@ -706,16 +704,11 @@ extern uint32_t fullDraws;
 extern LogoState logo;
 extern MainTouch mt;
 
-NetLevel parseNetLevel(const char* s);
 void service();
 void pause(unsigned long ms);
 long ageNow(const Section& s);
 bool isStale(const Section& s, long limitSec);
 bool indoorFresh();
-bool readSection(JsonVariantConst v, Section& s);
-void readQuote(JsonVariantConst v, Quote& q);
-void readLoss(JsonVariantConst v, Loss& l);
-WeatherIcon parseIcon(const char* s);
 bool fetchData();
 uint32_t histCrc();
 void histLoad();
@@ -882,7 +875,6 @@ void buildWifiQrText(char* out, size_t n);
 uint8_t qrVersionFor(size_t len);
 int wrapChars(const char* s, int maxW, char out[][96], int maxLines, FontId f);
 void drawWifiQr();
-bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc);
 bool speedRequest(bool start);
 bool ooklaRequest(bool start);
 void gaugePoint(float v, int r, int& x, int& y);
@@ -1002,8 +994,6 @@ void drawNewYear(bool full);
 bool postSensors();
 bool fetchHistory();
 void drawGraph(bool full);
-int16_t jInt(JsonVariantConst v);
-float jFloat(JsonVariantConst v);
 bool fetchForecast();
 void fmtTemp(char* out, size_t n, int16_t t);
 void weatherMetric(int x, int y, uint8_t icon, const char* value, const char* note);

@@ -1454,24 +1454,35 @@ async def on_cleanup(app):
     history_save()
 
 
-app = web.Application()
-app.router.add_get("/api/v1/clock", clock_handler)
-app.router.add_get("/api/v1/status", status_handler)
-app.router.add_get("/api/balance", legacy_handler)
-app.router.add_get("/api/v1/quote", quote_handler)
-app.router.add_post("/api/v1/sensors", sensors_handler)
-app.router.add_get("/api/v1/history", history_handler)
-app.router.add_get("/api/v1/net", net_handler)
-app.router.add_post("/api/v1/reboot", reboot_handler)
-app.router.add_get("/api/v1/speed", speed_handler)
-app.router.add_post("/api/v1/speed", speed_handler)
-app.router.add_get("/api/v1/ookla", ookla_handler)
-app.router.add_get("/api/v1/day", day_handler)
-app.router.add_get("/api/v1/forecast", forecast_handler)
-app.router.add_post("/api/v1/ookla", ookla_handler)
-binary_api.register_routes(app, sys.modules[__name__])
-app.on_startup.append(on_startup)
-app.on_cleanup.append(on_cleanup)
+def register_legacy_json_routes(app):
+    """Временные JSON-маршруты /api/v1 для VPS до T-055; RPi их не включает."""
+    app.router.add_get("/api/v1/clock", clock_handler)
+    app.router.add_get("/api/v1/status", status_handler)
+    app.router.add_get("/api/balance", legacy_handler)
+    app.router.add_get("/api/v1/quote", quote_handler)
+    app.router.add_post("/api/v1/sensors", sensors_handler)
+    app.router.add_get("/api/v1/history", history_handler)
+    app.router.add_get("/api/v1/net", net_handler)
+    app.router.add_post("/api/v1/reboot", reboot_handler)
+    app.router.add_get("/api/v1/speed", speed_handler)
+    app.router.add_post("/api/v1/speed", speed_handler)
+    app.router.add_get("/api/v1/ookla", ookla_handler)
+    app.router.add_get("/api/v1/day", day_handler)
+    app.router.add_get("/api/v1/forecast", forecast_handler)
+    app.router.add_post("/api/v1/ookla", ookla_handler)
+
+
+def make_app(legacy_json=True):
+    app = web.Application()
+    if legacy_json:
+        register_legacy_json_routes(app)
+    binary_api.register_routes(app, sys.modules[__name__])
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+    return app
+
+
+app = make_app()
 
 if __name__ == "__main__":
     log.info("clock server v%s on http://%s:%d", __version__, HOST, PORT)

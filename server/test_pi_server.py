@@ -58,8 +58,12 @@ class CombinedAppTests(unittest.TestCase):
         self.assertEqual(len(app.router.routes()), routes)
         paths = {route.resource.canonical for route in app.router.routes()}
         for path in ("/api/v2/clock", "/api/v2/forecast", "/api/v2/history",
-                     "/api/v1/clock", "/weather", "/losses"):
+                     "/weather", "/losses"):
             self.assertIn(path, paths)
+        self.assertNotIn("/api/v1/clock", paths)
+        self.assertNotIn("/api/balance", paths)
+        self.assertIn("/api/v1/clock",
+                      {r.resource.canonical for r in server.app.router.routes()})
 
     def test_bindings_default_loopback_legacy(self):
         addresses = pi_server.bindings()

@@ -14,9 +14,6 @@ ForecastData fcd;
 
 PopKind pop = POP_NONE;
 
-int16_t jInt(JsonVariantConst v) { return v.isNull() ? NO_VAL : (int16_t)(v.as<int>()); }
-
-float jFloat(JsonVariantConst v) { return v.isNull() ? -1 : v.as<float>(); }
 
 namespace {
 
