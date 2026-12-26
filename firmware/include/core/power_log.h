@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <string.h>
 
 namespace PowerLog {
 constexpr int base = 128, capacity = 192;
@@ -12,6 +13,10 @@ constexpr uint32_t epoch = 1577836800UL; // 01.01.2020 UTC
 struct Totals {
     uint32_t on = 0, off = 0;
     unsigned outages = 0;
+};
+struct HourTotals {
+    uint16_t on = 0, off = 0;   // секунды внутри часа, не больше 3600
+    uint8_t outages = 0;
 };
 
 // Два младших бита: питание от АКБ и начало наблюдения после разрыва.
@@ -64,9 +69,37 @@ public:
         }
         return result;
     }
+    // Несколько часов подряд за один проход по журналу: буфер часов заполняется нулями.
+    void hours(uint32_t from, int count, uint32_t now, HourTotals* out) const {
+        memset(out, 0, sizeof(HourTotals) * count);
+        const uint32_t limit = from + uint32_t(count) * 3600UL;
+        uint32_t end = now;
+        bool gap = false;
+        for (int i = 0; i < header.count && end >= from; ++i) {
+            const uint32_t v = read(i), at = start(v);
+            const uint32_t left = at > from ? at : from;
+            const uint32_t right = (end < limit ? end : limit);
+            if (!gap && right > left) {
+                uint32_t a = left;
+                while (a < right) {
+                    const uint32_t idx = (a - from) / 3600;
+                    const uint32_t edge = from + (idx + 1) * 3600;
+                    const uint32_t b = right < edge ? right : edge;
+                    const uint32_t part = b - a;
+                    if (v & 1) out[idx].off += part; else out[idx].on += part;
+                    a = b;
+                }
+            }
+            if ((v & 3) == 1 && at >= from && at < limit && at <= now)
+                ++out[(at - from) / 3600].outages;
+            gap = v & 2;
+            end = at;
+        }
+    }
 };
 
 void tick();
 uint32_t since();
 Totals range(uint32_t from, uint32_t to, uint32_t now);
+bool hours(uint32_t from, int count, uint32_t now, HourTotals* out);
 }

@@ -54,17 +54,23 @@ void summary(uint32_t now) {
     statistic(2, "Отключений", data ? text : "--", C_TEXT);
 }
 
-void cell(int i, uint32_t now) {
+void cell(int i, uint32_t now, const PowerLog::HourTotals* cached = nullptr) {
     const bool week = tab == 2;
     const int step = week ? 16 : 432 / hours[tab];
     const int x = week ? 72 + i % 24 * step : 24 + i * step;
     const int y = week ? 102 + i / 24 * 15 : 87;
     const int w = step - (week ? 2 : 4), h = week ? 12 : 91;
     const uint32_t at = firstHour + i * 3600;
-    const auto sum = PowerLog::range(at, at + 3600, now);
+    PowerLog::HourTotals local;
+    if (cached) local = cached[i];
+    else {
+        const auto sum = PowerLog::range(at, at + 3600, now);
+        local.on = sum.on;
+        local.off = sum.off;
+    }
     const uint32_t span = at >= now ? 1 : min(3600U, now - at);
-    int red = sum.off ? max(1, int((sum.off * h + span / 2) / span)) : 0;
-    int green = min(h - red, int((sum.on * h + span / 2) / span));
+    int red = local.off ? max(1, int((local.off * h + span / 2) / span)) : 0;
+    int green = min(h - red, int((local.on * h + span / 2) / span));
     tft.fillRect(x, y, w, h, at > now ? C_BG : C_LINE);
     if (green) tft.fillRect(x, y + h - green, w, green, C_GOOD);
     if (red) tft.fillRect(x, y + h - green - red, w, red, C_BAD);
@@ -92,7 +98,15 @@ void chart(uint32_t now, int hour) {
             txt(text, 22 + step / 2 + i * step, 193, F_S, C_TEXT2, C_CARD, MC_DATUM);
         }
     }
-    for (int i = 0; i < hours[tab]; ++i) cell(i, now);
+    // Неделя: 168 ячеек дешевле посчитать одним проходом; буфер освобождается сразу.
+    const int n = hours[tab];
+    PowerLog::HourTotals* sums = (PowerLog::HourTotals*)malloc(sizeof(PowerLog::HourTotals) * n);
+    if (sums && PowerLog::hours(firstHour, n, now, sums)) {
+        for (int i = 0; i < n; ++i) cell(i, now, sums);
+    } else {
+        for (int i = 0; i < n; ++i) cell(i, now);
+    }
+    free(sums);
 }
 }
 
