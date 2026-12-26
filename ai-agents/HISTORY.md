@@ -1,5 +1,10 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: HAL без Arduino core (T-056, A08, 4.11.6-dev)
+
+- `firmware/asm/hal.S`: GPIO/pinmux (таблица MUX для GPIO0–16, output/input/write/read/pullup), UART0 (FIFO с ожиданием TX), FRC2-микросекунды, `ets_delay_us`, RTC user memory (`0x60001200`), HSPI (SCK=14/MISO=12/MOSI=13, 40 МГц, `hal_spi_transfer`), обёртки ROM `SPIRead/SPIWrite/SPIEraseSector`.
+- Проверено: `pio run -e usb` — сборка успешна.
+
 ## 2026-12-26 — Прошивка: генерация данных для ассемблера (T-056, A07, 4.11.5-dev)
 
 - `firmware/tools/make_asm_data.py`: перед сборкой генерирует `asm/generated/`: строки версии/секретов/config, таблицу i18n (`i18n.bin`, RU/EN/ES, FNV-1a), шрифты `font_s/m/t.bin`, массивы `ui_art.h`; формирует `data.inc` с метками и `.incbin`.
