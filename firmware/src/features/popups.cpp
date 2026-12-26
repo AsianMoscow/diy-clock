@@ -4,6 +4,7 @@
 #include "core/binary_loader.h"
 #include "core/binary_source.h"
 #include "core/forecast_data.h"
+#include "core/week_data.h"
 
 bool weekReady = false;
 
@@ -242,41 +243,57 @@ void drawWeatherPopup() {
     }
 }
 
-bool fetchWeek() {
-    if (WiFi.status() != WL_CONNECTED) return false;
-    if (!memAvailable(4096)) return false;
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, WEEK_PORT, "/api/v1/week")) {
-        notifyAdd(NT_WEEK);
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    JsonDocument filter;
-    for (const char* k : {"date", "n", "t", "i"}) filter["days"][0][k] = true;
-    JsonDocument doc;
-    bool ok = http.GET() == HTTP_CODE_OK &&
-              !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
-    http.end();
-    JsonArrayConst rows = doc["days"].as<JsonArrayConst>();
-    if (!ok || rows.size() != 7) {
-        notifyAdd(NT_WEEK);
-        return false;
-    }
-    int i = 0;
-    for (JsonVariantConst row : rows) {
-        WeekDay& day = weekDays[i++];
-        const char* date = row["date"] | "";
-        if (strlen(date) != 10) return false;
-        snprintf(day.label, sizeof(day.label), "%.2s.%.2s", date + 8, date + 5);
-        day.count = row["n"] | -1;
-        if (day.count < 0 || day.count > 99999) day.count = -1;
-        day.temp = jInt(row["t"]);
-        day.icon = parseIcon(row["i"] | "");
+namespace {
+class WeekSink : public binproto::SectionSink {
+ public:
+  binproto::WeekPayload payload;
+  bool received = false;
+  void reset() override { received = false; }
+  bool accept(const binproto::FrameInfo& frame) override {
+    if (frame.header.type != binproto::FT_WEEK || frame.header.seq != 0) return false;
+    binproto::PayloadView view(frame.payload, frame.header.payload_len);
+    received = binproto::parse_week(view, payload);
+    return received;
+  }
+  bool commit() override {
+    if (!received) return false;
+    for (int i = 0; i < 7; ++i) {
+      const binproto::WeekRowPayload& row = payload.rows[i];
+      WeekDay& day = weekDays[i];
+      snprintf(day.label, sizeof(day.label), "%02u.%02u",
+               (unsigned)row.month, (unsigned)row.day);
+      int32_t count = row.count;
+      if (count < 0 || count > 99999) count = -1;
+      day.count = count;
+      day.temp = row.temp == binproto::NO_VAL_I16 ? NO_VAL : row.temp;
+      day.icon = row.icon <= (uint8_t)W_STORM ? (WeatherIcon)row.icon : W_UNKNOWN;
     }
     return true;
+  }
+  void discard() override { received = false; }
+  bool hasData() const override { return received; }
+};
+WeekSink& weekSink() {
+  static WeekSink sink;
+  return sink;
+}
+binproto::SectionLoader& weekLoader() {
+  static binproto::SectionLoader loader;
+  return loader;
+}
+}  // namespace
+
+bool fetchWeek() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!memAvailable(1024)) return false;
+  binproto::HttpFrameSource& source = binproto::httpSource();
+  binproto::SectionLoader& loader = weekLoader();
+  WeekSink& sink = weekSink();
+  binproto::TransportStatus st = loader.start(source, sink, "/api/v2/week", HTTP_TIMEOUT_MS);
+  while (st == binproto::TS_OK) st = loader.pump();
+  if (st == binproto::TS_END) return true;
+  notifyAdd(NT_WEEK);
+  return false;
 }
 
 void drawWeek(bool loading) {
