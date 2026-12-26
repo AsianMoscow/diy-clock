@@ -13,6 +13,7 @@ deploy/build-firmware.sh.
 """
 import os
 import subprocess
+import sys
 
 from SCons.Script import Builder, DefaultEnvironment
 
@@ -45,7 +46,10 @@ def _elf2bin(target, source, env):
 
 
 env.Append(BUILDERS={"ElfToBin": Builder(action=_elf2bin, suffix=".bin")})
-env.Append(ASFLAGS=["-mlongcalls", "-mtext-section-literals"])
+PROJECT_DIR = env.subst("$PROJECT_DIR")
+subprocess.run([sys.executable, os.path.join(PROJECT_DIR, "tools", "make_asm_data.py")], check=True)
+
+env.Append(ASFLAGS=["-mlongcalls", "-mtext-section-literals", "-I" + os.path.join(PROJECT_DIR, "asm"), "-Wa,-I" + os.path.join(PROJECT_DIR, "asm")])
 env.Append(LINKFLAGS=[
     "-nostdlib",
     "-Os",

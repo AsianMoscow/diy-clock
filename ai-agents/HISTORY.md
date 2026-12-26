@@ -1,5 +1,13 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: генерация данных для ассемблера (T-056, A07, 4.11.5-dev)
+
+- `firmware/tools/make_asm_data.py`: перед сборкой генерирует `asm/generated/`: строки версии/секретов/config, таблицу i18n (`i18n.bin`, RU/EN/ES, FNV-1a), шрифты `font_s/m/t.bin`, массивы `ui_art.h`; формирует `data.inc` с метками и `.incbin`.
+- Сгенерированные файлы исключены в `firmware/.gitignore` (секреты не попадают в git).
+- `firmware/asm/data.S` подключает `data.inc`; данные размещены в IROM0 (`.irom0.text.generated`), чтобы не занимать DRAM. Старт печатает `fw_full_str` из `build_info`-версии.
+- `asm_build.py`: запускает генератор и добавляет `-Wa,-I` для include; генератор обновляет mtime `data.S` для гарантированной пересборки.
+- Проверено: `pio run -e usb` — успешно, RAM 104 Б, Flash 265101 Б (шрифты/арт в IROM).
+
 ## 2026-12-26 — Прошивка: статическая модель памяти и диагностика (T-056, A06, 4.11.4-dev)
 
 - `firmware/asm/ld/asm.ld`: определены границы `_dram_start/_dram_end/_stack_top`, сохранена раскладка DRAM до `0x3FFFE000`.

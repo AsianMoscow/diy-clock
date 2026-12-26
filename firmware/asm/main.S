@@ -40,6 +40,7 @@ _DoubleExceptionVector:
     .literal .Lbss_start, _bss_start
     .literal .Lbss_end, _bss_end
     .literal .Lboot_msg, boot_msg
+    .literal .Lfw_full, fw_full_str
     .literal .Lexc_msg, exc_msg
     .literal .Ldiag_mem, diag_print_mem
     .global app_entry
@@ -66,6 +67,7 @@ app_entry:
     movi    a3, UART_DIV_74880
     call0   rom_uart_div_modify
 
+    l32r    a3, .Lfw_full
     l32r    a2, .Lboot_msg
     call0   ets_printf
     l32r    a0, .Ldiag_mem
@@ -86,6 +88,6 @@ exception_halt:
 
     .section .rodata.app_entry, "a"
 boot_msg:
-    .asciz "DIY Clock: asm boot OK (T-056 A03)\n"
+    .asciz "DIY Clock %s asm boot OK (T-056)\n"
 exc_msg:
     .asciz "DIY Clock: exception, halted\n"
