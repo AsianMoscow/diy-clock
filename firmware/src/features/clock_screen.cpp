@@ -4,12 +4,8 @@
 #include "features/notifications_screen.h"
 #include "core/power.h"
 
-#if HOLIDAY_DEBUG
-static constexpr int POWER_X = DBG_BTN_X + DBG_BTN_W + 4;
-#else
-static constexpr int POWER_X = 56;
-#endif
-static constexpr int POWER_Y = 284, POWER_W = 84, POWER_H = 30;
+static constexpr int POWER_X = ClockActions::powerX, POWER_Y = ClockActions::powerY,
+                     POWER_W = ClockActions::powerW, POWER_H = ClockActions::powerH;
 
 void drawTime(struct tm* t, bool full) {
     static int8_t digits[6];

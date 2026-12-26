@@ -5,7 +5,7 @@
 namespace Power {
 enum State { unknown, online, offline };
 static State state, candidate;
-static uint32_t candidateAt, lastTick, sampledAt;
+static uint32_t candidateAt, lastTick, sampledAt, confirmedAt;
 static uint64_t outageMs;
 static bool startedOffline;
 
@@ -36,10 +36,12 @@ void tick() {
         notifyAdd(startedOffline ? NT_POWER_BOOT_UP : NT_POWER_UP, (outageMs - elapsed) / 1000);
         outageMs = 0;
     }
+    confirmedAt = candidateAt;
     state = candidate;
 }
 
 bool known() { return state != unknown; }
+uint32_t changedAt() { return confirmedAt; }
 bool onBattery() { return state == offline; }
 unsigned long outageMinutes() { return outageMs / 60000; }
 }
