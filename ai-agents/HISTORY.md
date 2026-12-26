@@ -1,5 +1,11 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: EEPROM, журнал питания и RTC-история (T-056, A09, 4.11.7-dev)
+
+- `firmware/asm/storage.S`: эмуляция EEPROM в секторе `0x405FB000` (900 байт, чтение/запись/коммит через ROM-флеш), API `ee_open/ee_opened/ee_end/ee_commit/ee_read_block/ee_write_block`; журнал питания `power_log_observe/power_log_since` (формат `0xB701`, 192 записи по 4 байта с EEPROM[128]); история давления `rtc_hist_load/rtc_hist_save/rtc_hist_push` в RTC user memory (offset 32 слова, 304 байта, magic `0xBA20C10D`, CRC FNV-1a).
+- Форматы и адреса совместимы с прошивкой 4.10.11.
+- Проверено: `pio run -e usb` — сборка успешна; на плате не проверялось.
+
 ## 2026-12-26 — Прошивка: HAL без Arduino core (T-056, A08, 4.11.6-dev)
 
 - `firmware/asm/hal.S`: GPIO/pinmux (таблица MUX для GPIO0–16, output/input/write/read/pullup), UART0 (FIFO с ожиданием TX), FRC2-микросекунды, `ets_delay_us`, RTC user memory (`0x60001200`), HSPI (SCK=14/MISO=12/MOSI=13, 40 МГц, `hal_spi_transfer`), обёртки ROM `SPIRead/SPIWrite/SPIEraseSector`.
