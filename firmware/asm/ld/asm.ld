@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 AsianMoscow */
-/* Временный линкерный скрипт этапа A02. Раскладка 4 МБ D1 mini сохранена:
+/* Линкерный скрипт ассемблерной прошивки ESP8266 (T-056).
+   Раскладка 4 МБ D1 mini сохранена:
    dport0 0x3FF00000, DRAM 0x3FFE8000 (80 КБ), IRAM 0x40100000 (32 КБ),
    IROM0 0x40201010 (0xFEFF0). Загрузчик и разделы уточняются в A11. */
 MEMORY
@@ -10,6 +11,16 @@ MEMORY
   iram1_0_seg  : org = 0x40100000, len = 0x8000
   irom0_0_seg  : org = 0x40201010, len = 0xFEFF0
 }
+
+/* ROM-функции, разрешённые для старта/радио (см. eagle.rom.addr.v6.ld). */
+PROVIDE ( ets_printf = 0x400024cc );
+PROVIDE ( ets_wdt_disable = 0x400030f0 );
+PROVIDE ( ets_wdt_enable = 0x40002fa0 );
+PROVIDE ( ets_delay_us = 0x40002ecc );
+PROVIDE ( ets_bzero = 0x40002ae8 );
+PROVIDE ( ets_memcpy = 0x400018b4 );
+PROVIDE ( ets_memset = 0x400018a4 );
+PROVIDE ( rom_uart_div_modify = 0x400039d8 );
 
 ENTRY(app_entry)
 
@@ -47,6 +58,19 @@ SECTIONS
   .text : ALIGN(4)
   {
     _stext = ABSOLUTE(.);
+    *(.UserEnter.text)
+    . = ALIGN(16);
+    KEEP(*(.DebugExceptionVector.text))
+    . = ALIGN(16);
+    KEEP(*(.NMIExceptionVector.text))
+    . = ALIGN(16);
+    KEEP(*(.KernelExceptionVector.text))
+    . = ALIGN(16);
+    KEEP(*(.UserExceptionVector.text))
+    . = ALIGN(16);
+    KEEP(*(.DoubleExceptionVector.text))
+    . = ALIGN(16);
+    *(.text.app_entry*)
     *(.text)
     *(.text.*)
     *(.literal)

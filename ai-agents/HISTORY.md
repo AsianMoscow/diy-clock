@@ -1,5 +1,12 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: минимальный ассемблерный старт (T-056, A03, 4.11.1-dev)
+
+- `firmware/asm/main.S`: точка входа `app_entry` ставит временный стек в ROM BSS (`0x3FFFEB30`), обнуляет `.bss`, отключает WDT через ROM `ets_wdt_disable`, настраивает UART0 на 74880 бод через `rom_uart_div_modify` и печатает приветствие через ROM `ets_printf`.
+- Добавлены векторы исключений (`Debug/NMI/Kernel/User/Double`) в IRAM с переходом в `exception_halt`; в линкерный скрипт добавлены ROM-адреса функций и порядок векторов.
+- `firmware/tools/asm_build.py`: возвращён `-mtext-section-literals`; литералы размещены в `.literal_position` перед кодом.
+- Проверено: `pio run -e usb` — сборка успешна, RAM 78 Б, Flash 266 Б; по дизассемблеру векторы на `0x40100000..0x40100040`, `app_entry` с `0x40100070`. На реальной плате запуск ещё не проверялся.
+
 ## 2026-12-26 — Сборка: каркас ассемблерной прошивки (T-056, A02, 4.11.0-dev)
 
 - `firmware/platformio.ini` переведён на `src_dir = asm`: собираются только `.S`-файлы, без `framework = arduino`, `lib_deps`, Arduino core и C/C++-исходников.
