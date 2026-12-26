@@ -84,6 +84,14 @@ LOW_BALANCE = float(os.environ.get("LOW_BALANCE", 100))
 
 HOST = os.environ.get("HOST", "0.0.0.0")   # на роутере — LAN-адрес
 PORT = int(os.environ.get("PORT", 8080))
+# Необязательный локальный SSH-туннель к сборщику на Raspberry Pi.
+PI_SOURCE_URL = os.environ.get("PI_SOURCE_URL", "").rstrip("/")
+if PI_SOURCE_URL:
+    from urllib.parse import urlsplit
+    relay_url = urlsplit(PI_SOURCE_URL)
+    if (relay_url.scheme != "http" or relay_url.hostname not in ("127.0.0.1", "::1", "localhost")
+            or relay_url.path or relay_url.query or relay_url.fragment or relay_url.username):
+        raise SystemExit("PI_SOURCE_URL должен указывать на локальный HTTP-туннель")
 
 # Интервалы обновления источников, сек
 INTERVALS = {
@@ -393,7 +401,14 @@ def load_sources():
 async def run_source(src: Source, session):
     while True:
         try:
-            result = await src.fetch(session)
+            if PI_SOURCE_URL and src.name in ("weather", "losses"):
+                async with session.get(f"{PI_SOURCE_URL}/{src.name}") as response:
+                    response.raise_for_status()
+                    result = await response.json()
+                if not isinstance(result, dict) or not result:
+                    raise ValueError("сборщик вернул пустые или неверные данные")
+            else:
+                result = await src.fetch(session)
             if src.merge and isinstance(src.data, dict):
                 result = {**src.data, **result}
             src.data, src.updated, src.error = result, time.time(), None
