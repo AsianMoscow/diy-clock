@@ -4,6 +4,18 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-26 — Бинарный протокол: сеть, скорость, состояние и действия (T-051, атом 5, 4.9.9-dev)
+
+- Добавлены `NET_INFO`/`NET_CHECK` (`GET /api/v2/net?force=1`), `SPEED`
+  (`GET/POST /api/v2/speed`), `OOKLA` (`GET/POST /api/v2/ookla`), `STATUS`
+  (`GET /api/v2/status`), приём датчиков `POST /api/v2/sensors` кадром
+  `SENSORS_REQUEST` (лимит тела 500 байт, строгая проверка) и `POST /api/v2/reboot`
+  с токеном `X-Token`. В `clock_protocol.py` выделена `value_payload()`.
+- В `server.py` перезагрузка вынесена в `schedule_reboot()`; старые `/api/v1`
+  временно сохранены. Задача T-051 закрыта.
+- Проверено: `server/test_binary_actions.py` (13 тестов: точные байты, отсутствия,
+  UTF-8, HTTP-действия и ошибки 400/403/413) и полный набор `56 tests` OK.
+
 ## 2026-12-26 — Бинарный протокол: списки и текст (T-051, атом 4, 4.9.8-dev)
 
 - Добавлены `HISTORY_META`/`HISTORY_POINTS` (`GET /api/v2/history`, строгие

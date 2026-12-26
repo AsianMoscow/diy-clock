@@ -9,9 +9,12 @@
 """
 from __future__ import annotations
 
+import asyncio
+import hmac
 import logging
 import random
 import struct
+import subprocess
 from datetime import date
 from functools import wraps
 from typing import Callable
@@ -524,6 +527,170 @@ def _parse_history_fields(raw) -> list[str]:
     return [name for name in HISTORY_FIELDS if name in set(tokens)]
 
 
+# ---------- Сеть, скорость, состояние и действия (T-051, атом 5) ----------
+NET_INFO_SIZE = 16
+NET_CHECK_HEAD_SIZE = 8
+NET_CHECK_MAX = 8
+SPEED_BASE_SIZE = 20
+OOKLA_BASE_SIZE = 32
+STATUS_BASE_SIZE = 8
+SENSORS_REQUEST_SIZE = 12
+OOKLA_PHASE_CODES = {
+    "": 0, "start": 1, "ping": 2, "download": 3, "upload": 4, "done": 5,
+}
+_NET_INFO = struct.Struct("<BBBBiii")
+_NET_CHECK = struct.Struct("<BBBBhBB")
+_SPEED_HEAD = struct.Struct("<BBiiiiBB")
+_OOKLA_HEAD = struct.Struct("<BBHiiiiiHHBBBB")
+_STATUS = struct.Struct("<BBBBI")
+_SENSORS = struct.Struct("<BBhHIH")
+assert (_NET_INFO.size, _NET_CHECK.size, _SPEED_HEAD.size, _OOKLA_HEAD.size,
+        _STATUS.size, _SENSORS.size) == (16, 8, 20, 32, 8, 12)
+
+
+def _state_code(value) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 3:
+        return value
+    return NET_STATE_CODES.get(str(value or ""), 0)
+
+
+def encode_net_info(summary, host) -> bytes:
+    """NET_INFO (16 байт): итог проверки сети и аптайм/нагрузка хоста."""
+    summary = summary if isinstance(summary, dict) else {}
+    host = host if isinstance(host, dict) else {}
+    age = summary.get("age")
+    uptime = host.get("uptime")
+    load = host.get("load")
+    buf = bytearray(NET_INFO_SIZE)
+    _NET_INFO.pack_into(
+        buf, 0,
+        _state_code(summary.get("state")),
+        _u8(summary.get("ok")),
+        _u8(summary.get("total")),
+        0,
+        proto.sized_i32(age, 1, missing=-1),
+        proto.sized_i32(uptime, 1, missing=-1),
+        proto.sized_i32(load, 100, missing=-1),
+    )
+    return bytes(buf)
+
+
+def encode_net_check(index: int, count: int, check) -> bytes:
+    """NET_CHECK: одна контрольная точка; строки обрезаются по UTF-8."""
+    index, count = int(index), int(count)
+    if not 1 <= count <= NET_CHECK_MAX or not 0 <= index < count:
+        raise ValueError("недопустимый номер/количество точек сети")
+    check = check if isinstance(check, dict) else {}
+    name = proto.truncate_utf8_bytes(str(check.get("name") or ""), 39)
+    err = proto.truncate_utf8_bytes(str(check.get("err") or ""), 31)
+    raw_ms = check.get("ms")
+    has_ms = (isinstance(raw_ms, (int, float)) and not isinstance(raw_ms, bool))
+    ms = proto.sized_i16(raw_ms) if has_ms else proto.NO_VAL_I16
+    flags = (1 if check.get("ok") else 0) | (2 if has_ms else 0)
+    head = _NET_CHECK.pack(index, count, flags, len(name), ms, len(err), 0)
+    return head + bytes(name) + bytes(err)
+
+
+def encode_speed(state) -> bytes:
+    """SPEED: состояние быстрого теста скорости, скорости в *10."""
+    state = state if isinstance(state, dict) else {}
+    flags = (1 if state.get("running") else 0) | (2 if state.get("done") else 0)
+    err = proto.truncate_utf8_bytes(str(state.get("err") or ""), 79)
+    head = _SPEED_HEAD.pack(
+        flags, 0,
+        proto.sized_i32(state.get("cur"), 10),
+        proto.sized_i32(state.get("avg"), 10),
+        proto.sized_i32(state.get("mb"), 10),
+        proto.sized_i32(state.get("sec"), 10),
+        len(err), 0,
+    )
+    return head + bytes(err)
+
+
+def _ookla_phase(value) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5:
+        return value
+    return OOKLA_PHASE_CODES.get(str(value or ""), 0)
+
+
+def _progress_u16(value) -> int:
+    try:
+        return max(0, min(10000, int(round(float(value) * 10000))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def encode_ookla(state) -> bytes:
+    """OOKLA: состояние теста Ookla; пять величин *10, прогресс 0…10000."""
+    state = state if isinstance(state, dict) else {}
+    flags = (1 if state.get("running") else 0) | (2 if state.get("done") else 0)
+    server = proto.truncate_utf8_bytes(str(state.get("server") or ""), 63)
+    isp = proto.truncate_utf8_bytes(str(state.get("isp") or ""), 47)
+    err = proto.truncate_utf8_bytes(str(state.get("err") or ""), 79)
+    head = _OOKLA_HEAD.pack(
+        flags, _ookla_phase(state.get("phase")), 0,
+        proto.sized_i32(state.get("ping"), 10),
+        proto.sized_i32(state.get("jitter"), 10),
+        proto.sized_i32(state.get("dl"), 10),
+        proto.sized_i32(state.get("ul"), 10),
+        proto.sized_i32(state.get("loss"), 10),
+        _progress_u16(state.get("progress")), 0,
+        len(server), len(isp), len(err), 0,
+    )
+    return head + bytes(server) + bytes(isp) + bytes(err)
+
+
+def encode_status(version, uptime: int) -> bytes:
+    """STATUS: версия сервера (до 63 байт UTF-8) и аптайм."""
+    raw = proto.truncate_utf8_bytes(str(version or ""), 63)
+    return _STATUS.pack(1, 0, len(raw), 0, _u32(uptime)) + bytes(raw)
+
+
+def decode_sensors_request(payload: bytes) -> dict:
+    """Проверяет payload SENSORS_REQUEST и возвращает показания в единицах датчиков."""
+    if not isinstance(payload, (bytes, bytearray, memoryview)) or len(payload) != SENSORS_REQUEST_SIZE:
+        raise ValueError("неверная длина SENSORS_REQUEST")
+    mask, _pad, t_raw, h_raw, p_raw, _pad2 = _SENSORS.unpack(payload)
+    if not mask or mask & ~0x07:
+        raise ValueError("недопустимая маска датчиков")
+    rec = {}
+    if mask & 1:
+        if not -4000 <= t_raw <= 8000:
+            raise ValueError("температура вне диапазона")
+        rec["t"] = t_raw / 100.0
+    if mask & 2:
+        if not 0 <= h_raw <= 1000:
+            raise ValueError("влажность вне диапазона")
+        rec["h"] = h_raw / 10.0
+    if mask & 4:
+        if not 30000 <= p_raw <= 120000:
+            raise ValueError("давление вне диапазона")
+        rec["p"] = p_raw / 100.0
+    return rec
+
+
+async def _read_body_limited(request: web.Request, limit: int) -> bytes:
+    """Читает тело не больше limit байт; превышение — TOO_LARGE (413)."""
+    chunks = []
+    total = 0
+    while True:
+        chunk = await request.content.read(min(4096, limit + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise BinaryHttpError(ErrorCode.TOO_LARGE)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _result_plan() -> "BinaryPlan":
+    return BinaryResponse(0).add(
+        proto.FrameType.RESULT,
+        proto.value_payload(ErrorCode.OK, 0),
+    ).build()
+
+
 def register_routes(app: web.Application, backend) -> None:
     """Регистрирует реализованные бинарные маршруты /api/v2 для бэкенда (модуля server)."""
 
@@ -665,12 +832,99 @@ def register_routes(app: web.Application, backend) -> None:
             response.add(proto.FrameType.BLOB_CHUNK, _BLOB.pack(0, 0, 0))
         return await stream_binary(request, response.build())
 
+    @binary_endpoint
+    async def net_v2(request):
+        backend.note_client(request)
+        now = backend.time.time()
+        if request.query.get("force") == "1" and now - backend.NetState.updated > 5:
+            await backend.net_refresh(request.app.get("session"))
+            now = backend.time.time()
+        summary = backend.net_summary()
+        host = backend.host_info()
+        response = BinaryResponse(_u32(now)).add(
+            proto.FrameType.NET_INFO, encode_net_info(summary, host))
+        results = backend.NetState.results
+        checks = list(results)[:NET_CHECK_MAX] if isinstance(results, (list, tuple)) else []
+        for index, check in enumerate(checks):
+            payload = encode_net_check(index, len(checks), check)
+            response.add(proto.FrameType.NET_CHECK, payload)
+        return await stream_binary(request, response.build())
+
+    @binary_endpoint
+    async def speed_v2(request):
+        backend.note_client(request)
+        if request.method == "POST" and not backend.Speed.running:
+            backend.Speed.running = True
+            backend.Speed.task = asyncio.create_task(
+                backend.speed_run(request.app.get("session")))
+        plan = BinaryResponse(_u32(backend.time.time())).add(
+            proto.FrameType.SPEED, encode_speed(backend.speed_state())).build()
+        return await stream_binary(request, plan)
+
+    @binary_endpoint
+    async def ookla_v2(request):
+        backend.note_client(request)
+        if request.method == "POST" and not backend.Ookla.running:
+            backend.Ookla.running = True
+            backend.Ookla.task = asyncio.create_task(backend.ookla_run())
+        plan = BinaryResponse(_u32(backend.time.time())).add(
+            proto.FrameType.OOKLA, encode_ookla(backend.ookla_state())).build()
+        return await stream_binary(request, plan)
+
+    @binary_endpoint
+    async def status_v2(request):
+        now = backend.time.time()
+        payload = encode_status(backend.__version__, max(0, int(now - backend.STARTED)))
+        plan = BinaryResponse(_u32(now)).add(proto.FrameType.STATUS, payload).build()
+        return await stream_binary(request, plan)
+
+    @binary_endpoint
+    async def sensors_v2(request):
+        backend.note_client(request)
+        body = await _read_body_limited(request, proto.MAX_FRAME_SIZE)
+        try:
+            frame = proto.parse_frame(body)
+        except proto.FrameError:
+            raise BinaryHttpError(ErrorCode.BAD_REQUEST)
+        if (frame.frame_type != proto.FrameType.SENSORS_REQUEST or frame.seq != 0
+                or frame.revision != 0 or not frame.last):
+            raise BinaryHttpError(ErrorCode.BAD_REQUEST)
+        try:
+            rec = decode_sensors_request(frame.payload)
+        except ValueError:
+            raise BinaryHttpError(ErrorCode.BAD_REQUEST)
+        backend.SENSORS[int(backend.time.time() // 60)] = rec
+        return await stream_binary(request, _result_plan())
+
+    @binary_endpoint
+    async def reboot_v2(request):
+        backend.note_client(request)
+        token = backend.REBOOT_TOKEN
+        if not token:
+            raise BinaryHttpError(ErrorCode.DISABLED)
+        supplied = request.headers.get("X-Token", "").encode("utf-8", "replace")
+        if not hmac.compare_digest(supplied, token.encode("utf-8")):
+            log.warning("перезагрузка: неверный токен от %s", request.remote)
+            raise BinaryHttpError(ErrorCode.BAD_TOKEN)
+        log.warning("перезагрузка роутера по запросу %s (%s)", request.remote,
+                    request.headers.get("User-Agent", "?"))
+        backend.schedule_reboot()
+        return await stream_binary(request, _result_plan())
+
     app.router.add_get("/api/v2/clock", clock_v2)
     app.router.add_get("/api/v2/forecast", forecast_v2)
     app.router.add_get("/api/v2/history", history_v2)
     app.router.add_get("/api/v2/week", week_v2)
     app.router.add_get("/api/v2/quote", quote_v2)
     app.router.add_get("/api/v2/day", day_v2)
+    app.router.add_get("/api/v2/net", net_v2)
+    app.router.add_get("/api/v2/speed", speed_v2)
+    app.router.add_post("/api/v2/speed", speed_v2)
+    app.router.add_get("/api/v2/ookla", ookla_v2)
+    app.router.add_post("/api/v2/ookla", ookla_v2)
+    app.router.add_get("/api/v2/status", status_v2)
+    app.router.add_post("/api/v2/sensors", sensors_v2)
+    app.router.add_post("/api/v2/reboot", reboot_v2)
 
 
 async def stream_binary(request: web.Request, plan: BinaryPlan) -> web.StreamResponse:

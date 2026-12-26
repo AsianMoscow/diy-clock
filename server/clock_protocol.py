@@ -105,12 +105,16 @@ def pack_frame(frame_type: int, payload: bytes, *, seq: int = 0,
     return prefix + _CRC.pack(crc) + payload
 
 
-def pack_value(frame_type: int, code: int, detail: int = 0, **kwargs) -> bytes:
-    """ERROR или RESULT с числовым кодом и деталью."""
+def value_payload(code: int, detail: int = 0) -> bytes:
+    """Payload ERROR/RESULT: code u16 и detail u16."""
     if not 0 <= int(code) <= 0xFFFF or not 0 <= int(detail) <= 0xFFFF:
         raise FrameError("код результата вне u16")
-    payload = _VALUE.pack(int(code), int(detail))
-    return pack_frame(frame_type, payload, **kwargs)
+    return _VALUE.pack(int(code), int(detail))
+
+
+def pack_value(frame_type: int, code: int, detail: int = 0, **kwargs) -> bytes:
+    """ERROR или RESULT с числовым кодом и деталью."""
+    return pack_frame(frame_type, value_payload(code, detail), **kwargs)
 
 
 def unpack_value(payload: bytes) -> tuple[int, int]:

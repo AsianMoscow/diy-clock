@@ -175,17 +175,19 @@ Payload: `count u32`, `index u32`, `text_len u16`, `author_len u8` (не бол�
 
 ### `NET_INFO` (`0x70`) и `NET_CHECK` (`0x71`)
 
-`NET_INFO` — 16 байт: `state u8`, `ok u8`, `total u8`, резерв, `age i32` (`-1`),
-`uptime i32` (`-1`), `load i32 *100` (`-1` нет). Затем по одному кадру на точку:
-`index u8`, `count u8`, `flags u8` (бит 0 `ok`, бит 1 есть `ms`), `name_len u8`,
-`ms i16`, `err_len u8`, резерв `u8`, `name[name_len]`, `err[err_len]`. Строки
-обрезаются по UTF-8: имя до 39, ошибка до 31 байта; точек не больше 8.
+`NET_INFO` — 16 байт: `state u8` (0 unknown, 1 ok, 2 partial, 3 down), `ok u8`,
+`total u8`, резерв, `age i32` (`-1` нет проверки), `uptime i32` (`-1` нет),
+`load i32 *100` (`-1` нет). Затем по одному кадру на точку:
+`index u8`, `count u8` (`1…8`), `flags u8` (бит 0 `ok`, бит 1 есть `ms`),
+`name_len u8`, `ms i16` (при отсутствии `NO_VAL_I16` и `has_ms = 0`), `err_len u8`,
+резерв `u8`, `name[name_len]`, `err[err_len]`. Строки обрезаются по UTF-8: имя
+до 39, ошибка до 31 байта; точек не больше 8.
 
 ### `SPEED` (`0x72`)
 
 Payload: `flags u8` (бит 0 running, бит 1 done), резерв, `cur i32 *10`,
-`avg i32 *10`, `mb i32 *10`, `sec i32 *10`, `err_len u8`, резерв `u8`, `err[err_len]`
-(до 79 байт UTF-8).
+`avg i32 *10`, `mb i32 *10`, `sec i32 *10` (отсутствие `NO_VALUE_I32`),
+`err_len u8`, резерв `u8`, `err[err_len]` (до 79 байт UTF-8).
 
 ### `OOKLA` (`0x73`)
 
@@ -205,7 +207,8 @@ Payload: `protocol u8 = 1`, резерв, `version_len u8`, резерв, `uptim
 - `POST /api/v2/sensors` — тело: один кадр `SENSORS_REQUEST` (`seq = 0`,
   `revision = 0`, `LAST`), payload 12 байт: `mask u8` (бит 0 `t`, бит 1 `h`,
   бит 2 `p`), резерв, `t i16 *100`, `h u16 *10`, `p u32 *100`, резерв `u16`.
-  Нулевой `mask` или значения вне диапазонов (`t -40…80`, `h 0…100`,
+  Тело не больше 500 байт (иначе `413 TOO_LARGE`). Нулевой `mask`, неизвестные
+  биты, неверный тип/кадр или значения вне диапазонов (`t -40…80`, `h 0…100`,
   `p 300…1200` гПа) — `400 BAD_REQUEST`. Успех — `200 RESULT`.
 - `POST /api/v2/reboot` с `X-Token`: успех — `200 RESULT`; без `REBOOT_TOKEN` —
   `403 DISABLED`; неверный токен — `403 BAD_TOKEN`.

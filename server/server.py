@@ -1371,6 +1371,11 @@ async def ookla_handler(request):
     return web.json_response(ookla_state())
 
 
+def schedule_reboot():
+    """Перезагрузка хоста через 2 секунды: ответ часам успевает уйти."""
+    asyncio.get_running_loop().call_later(2, lambda: subprocess.Popen(REBOOT_CMD.split()))
+
+
 async def reboot_handler(request):
     """Перезагрузка роутера с часов. Только POST с заголовком X-Token = REBOOT_TOKEN из server.conf;
     без REBOOT_TOKEN перезагрузка выключена (иначе её мог бы дёрнуть любой гость в сети)."""
@@ -1384,7 +1389,7 @@ async def reboot_handler(request):
     log.warning("перезагрузка роутера по запросу %s (%s)", request.remote,
                 request.headers.get("User-Agent", "?"))
     # ответить часам и только потом перезагрузиться
-    asyncio.get_running_loop().call_later(2, lambda: subprocess.Popen(REBOOT_CMD.split()))
+    schedule_reboot()
     return web.json_response({"ok": True})
 
 
