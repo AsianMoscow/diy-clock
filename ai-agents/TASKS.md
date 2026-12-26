@@ -11,7 +11,7 @@
 | --- | --- |
 | T-049 | [Сбор погоды и потерь на Raspberry Pi](tasks/T-049-pi-sources.md) — в работе |
 | T-050 | [Диагностика ресурсов на устройстве](tasks/T-050-device-diagnostics.md) — в работе |
-| T-055 | [Переключение часов на Raspberry Pi](tasks/T-055-switch-clocks.md) — запланировано |
+| T-055 | [Переключение часов на Raspberry Pi](tasks/T-055-switch-clocks.md) — в работе (атом 1 готов) |
 
 ## Запланировано
 

@@ -4,6 +4,18 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-27 — Передача владения данными RPi (T-055, атом 1, 4.9.26-dev)
+
+- Резервные копии: VPS `/root/diy-clock-backups/handover-20261227` (данные,
+  `server.conf` с секретами, код и состояние недели), RPi
+  `/var/backups/diy-clock/handover-20261227` (данные, `/etc/diy-clock`, сервер),
+  права 600.
+- На VPS остановлены и выключены только `diy-clock-server.service` и
+  `diy-clock-week.service`; `diy-clock-hook.service` (webhook/сборка/OTA) остался
+  активен. История датчиков объединена: 951 запись VPS + 952 RPi → 953 без
+  потерь, файл на RPi обновлён, `diy-clock-pi.service` перезапущена и активна;
+  `/api/v2/clock` и `/api/v2/history` отвечают 200.
+
 ## 2026-12-26 — Удаление ArduinoJson и старых маршрутов RPi (T-054, атом 8, 4.9.25-dev)
 
 - Прошивка: удалены `ArduinoJson` (`platformio.ini`), `JsonDocument`/`JsonVariant`,
