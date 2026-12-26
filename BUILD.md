@@ -4,6 +4,7 @@
 
 | Время | Ветка | Версия | Коммит | Итог | Режим | RAM | Flash | Примечание |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-26 15:22:02 | dev | 4.10.0-dev | d9756f038dac | успешно | только сборка | [========  ]  83.4% (used 68324 bytes from 81920 bytes) | [========= ]  93.6% (used 977617 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
 | 2026-12-26 15:03:14 | dev | 4.9.1-dev | efabddd36f74 | успешно | только сборка | [========  ]  83.0% (used 68028 bytes from 81920 bytes) | [========= ]  93.2% (used 973273 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
 | 2026-12-26 06:43:45 | dev | 4.8.6-dev | f44d76147bb5 | успешно | только сборка | [========  ]  83.0% (used 67960 bytes from 81920 bytes) | [========= ]  93.2% (used 973181 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
 | 2026-12-26 05:39:51 | dev | 4.8.4-dev | 2edf22b666ea | успешно | только сборка | [========  ]  83.0% (used 67960 bytes from 81920 bytes) | [========= ]  93.2% (used 973181 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
