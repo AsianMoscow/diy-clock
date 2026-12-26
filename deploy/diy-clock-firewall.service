@@ -1,0 +1,16 @@
+[Unit]
+Description=DIY clock LAN firewall rule for port 8080
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/sbin/nft delete table inet diy_clock
+ExecStart=/usr/sbin/nft -f /etc/diy-clock/diy-clock.nft
+ExecReload=-/usr/sbin/nft delete table inet diy_clock
+ExecReload=/usr/sbin/nft -f /etc/diy-clock/diy-clock.nft
+ExecStop=-/usr/sbin/nft delete table inet diy_clock
+
+[Install]
+WantedBy=multi-user.target

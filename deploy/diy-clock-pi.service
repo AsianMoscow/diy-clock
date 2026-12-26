@@ -1,0 +1,29 @@
+[Unit]
+Description=DIY clock API on Raspberry Pi
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=diyclock
+Group=diyclock
+WorkingDirectory=/opt/diy-clock-pi/server
+EnvironmentFile=/etc/diy-clock/diy-clock.conf
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/var/lib/diy-clock
+ExecStart=/opt/diy-clock-pi/venv/bin/python /opt/diy-clock-pi/server/pi_server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/diy-clock
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -214,6 +214,35 @@ curl -fsS https://clock.example.com/api/v1/status
   `ss -tlnp | grep 8080`.
 - Чужие сайты живы: `curl -I https://site2.example.com/`, `curl -I https://site1.example.com/`.
 
+## Raspberry Pi: локальный API и данные
+
+Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — владелец данных и действий
+часов; VPS до завершения переключения остаётся сборщиком OTA и старым API.
+
+- **Служба:** `diy-clock-pi.service` (`deploy/diy-clock-pi.service`) запускает
+  `server/pi_server.py` из `/opt/diy-clock-pi/server` от пользователя `diyclock`.
+  Слушает LAN `192.168.1.200:8080` (часы в домашней сети) и loopback
+  `127.0.0.1:18181` (для обратного SSH-туннеля VPS). Не путать с чужим
+  `whisper-server` на `127.0.0.1:8080` — его не трогать.
+- **Конфиг:** `/etc/diy-clock/diy-clock.conf` (`root:diyclock`, `0640`, не в git):
+  `HOST=192.168.1.200`, `PORT=8080`, `DATA_DIR=/var/lib/diy-clock`,
+  `LEGACY_HOST=127.0.0.1`, `LEGACY_PORT=18181`. Секреты не выводить в логи.
+- **Данные:** `/var/lib/diy-clock` (`diyclock:diyclock`, `0750`): `history.json`,
+  `sources_cache.json`, `quotes.txt`, `quotes-guberman.txt`, `week.json`, `facts/`.
+  Недельный сборщик работает внутри процесса API RPi (один писатель), запись
+  атомарная; ошибка источника сохраняет последний успешный кэш.
+- **Сеть:** статический адрес `192.168.1.200/24`, шлюз `192.168.1.1` настроен
+  через NetworkManager. Порт 8080 закрыт для всех, кроме loopback и LAN
+  `192.168.1.0/24`, отдельной nftables-таблицей `inet diy_clock`
+  (`deploy/diy-clock-firewall.nft`, служба `diy-clock-firewall.service`); чужие
+  правила, Docker и `diy-clock-ota.timer` не затрагиваются.
+- **Проверка:** `curl -fsS http://192.168.1.200:8080/api/v2/status`,
+  `systemctl status diy-clock-pi.service --no-pager`,
+  `journalctl -u diy-clock-pi.service -n 50 --no-pager`,
+  `sudo /usr/sbin/nft list table inet diy_clock`.
+- **Старая служба** `diy-clock-pi-sources.service` выключена и заменена; обратный
+  туннель `rpi-reverse-tunnel.service` оставлен для `PI_SOURCE_URL` VPS до T-055.
+
 ## Перепрошивка часов на VPS
 
 Делается с компьютера владельца в домашней сети (часы в ней же, OTA идёт на `192.168.10.64`):

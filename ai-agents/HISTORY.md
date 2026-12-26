@@ -4,6 +4,21 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-26 — Служба RPi, LAN-адрес и firewall (T-052, атом 3, 4.9.12-dev)
+
+- Добавлены `deploy/diy-clock-pi.service`, `deploy/diy-clock-firewall.nft` и
+  `deploy/diy-clock-firewall.service`: API RPi работает от `diyclock` с
+  ограниченными правами, слушает `192.168.1.200:8080` и `127.0.0.1:18181`,
+  данные пишет в `/var/lib/diy-clock`; порт 8080 разрешён только loopback и LAN
+  `192.168.1.0/24`, остальные правила и Docker не меняются.
+- На RPi скопирован новый код, перенесён конфиг `/etc/diy-clock/diy-clock.conf`
+  (root:diyclock, 0640), wlan0 переведён на статический адрес NetworkManager.
+  Старая `diy-clock-pi-sources.service` выключена, включена `diy-clock-pi.service`;
+  обратный туннель и OTA-службы не тронуты.
+- Проверено: endpoint-ы `/api/v2` и loopback `/weather`, `/losses` отвечают 200;
+  VPS получает источники через туннель и его API отвечает 200; таблица `inet diy_clock`
+  загружена, службы RPi активны.
+
 ## 2026-12-26 — Хранилище данных RPi и перенос кэшей (T-052, атом 2, 4.9.11-dev)
 
 - В `server/server.py` добавлен `DATA_DIR` (по умолчанию каталог `server.py`):
