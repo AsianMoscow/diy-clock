@@ -1,5 +1,10 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: собственный рантайм на ассемблере (T-056, A04, 4.11.2-dev)
+
+- `firmware/asm/runtime.S`: реализованы `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`, `strcpy`, `strncpy`, `__mulsi3`, `__udivsi3`, `__umodsi3`, `__divsi3`, `__modsi3` и FNV-1a 32 (`fnv1a32`, `fnv1a32_seed`) — без `libgcc`/newlib.
+- Проверено: `pio run -e usb` — ассемблирование и линковка успешны; неиспользуемые секции пока убираются `--gc-sections`, рантайм подключится по мере вызовов.
+
 ## 2026-12-26 — Прошивка: минимальный ассемблерный старт (T-056, A03, 4.11.1-dev)
 
 - `firmware/asm/main.S`: точка входа `app_entry` ставит временный стек в ROM BSS (`0x3FFFEB30`), обнуляет `.bss`, отключает WDT через ROM `ets_wdt_disable`, настраивает UART0 на 74880 бод через `rom_uart_div_modify` и печатает приветствие через ROM `ets_printf`.
