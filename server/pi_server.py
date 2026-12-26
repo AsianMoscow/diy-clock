@@ -46,8 +46,35 @@ def add_legacy_routes(app, backend=None):
     return app
 
 
+def add_week_worker(app, backend=None):
+    """Один писатель week.json в DATA_DIR: сборщик недели живёт в процессе API RPi."""
+    backend = backend or server
+
+    def is_worker(cb):
+        return getattr(cb, "__name__", "") == "start_week_worker"
+
+    if any(is_worker(cb) for cb in app.on_startup):
+        return app
+
+    async def start_week_worker(_app):
+        import week
+        from aiohttp import ClientSession, ClientTimeout
+
+        path = backend.WEEK_FILE
+        cache = week.load_cache(path)
+
+        async def loop():
+            async with ClientSession(timeout=ClientTimeout(total=15)) as session:
+                await week.update(session, cache, path)
+
+        _app.setdefault("tasks", []).append(asyncio.create_task(loop()))
+
+    app.on_startup.append(start_week_worker)
+    return app
+
+
 def build_app():
-    return add_legacy_routes(server.app, server)
+    return add_week_worker(add_legacy_routes(server.app, server), server)
 
 
 def bindings():

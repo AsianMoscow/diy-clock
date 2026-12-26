@@ -70,6 +70,18 @@ def file_version(default):
 __version__ = file_version(__version__)
 
 # ---------- Настройки (через переменные окружения, см. server.conf) ----------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Каталог данных и кэшей (на RPi — /var/lib/diy-clock). Пути можно переопределить отдельно.
+DATA_DIR = os.environ.get("DATA_DIR", BASE_DIR)
+
+
+def ensure_data_dir():
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+    except OSError as e:
+        log.warning("каталог данных %s не создан: %s", DATA_DIR, e)
+
+
 def required_env(name):
     value = os.environ.get(name)
     if not value:
@@ -374,12 +386,14 @@ SOURCES = {
 
 # Последние удачные данные всех источников — на диск: после перезапуска сервера или роутера
 # часы сразу получают их (с честным возрастом), а не пустоту до первого удачного запроса.
-SOURCES_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources_cache.json")
+SOURCES_CACHE = os.environ.get("SOURCES_CACHE", os.path.join(DATA_DIR, "sources_cache.json"))
 
 
 def save_sources():
     snap = {n: {"data": s.data, "updated": s.updated} for n, s in SOURCES.items() if s.data is not None}
     try:
+        ensure_data_dir()
+        os.makedirs(os.path.dirname(os.path.abspath(SOURCES_CACHE)), exist_ok=True)
         tmp = SOURCES_CACHE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(snap, f, ensure_ascii=False)
@@ -804,14 +818,14 @@ def net_summary():
 
 
 # ---------- Цитаты ----------
-# Файл quotes.txt рядом с server.py (или путь в QUOTES_FILE). Формат:
+# Файл quotes.txt в DATA_DIR (или путь в QUOTES_FILE). Формат:
 #   # комментарий
 #   @author Имя Автора        — автор для следующих цитат (можно менять по ходу файла)
 #   текст цитаты, можно в несколько строк (стихи)
 #   <пустая строка>           — разделитель цитат
 #   — Другой автор            — строка с тире в конце цитаты задаёт автора только ей
 # Файл перечитывается автоматически, если изменился.
-QUOTES_FILE = os.environ.get("QUOTES_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "quotes.txt"))
+QUOTES_FILE = os.environ.get("QUOTES_FILE", os.path.join(DATA_DIR, "quotes.txt"))
 QUOTE_MAX = 900                       # байт текста одной цитаты — с запасом для часов
 _quotes = {"mtime": None, "items": []}
 
@@ -886,8 +900,8 @@ def load_quotes():
 # Роутер берёт статью «13 октября» из русской Википедии (разделы «Праздники и памятные дни»,
 # «События», «Родились», «Приметы»), чистит вики-разметку, отбирает самое интересное и
 # кэширует на диск: facts/MM-DD.json рядом с server.py. Часы спрашивают /api/v1/day?m=10&d=13.
-FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts"))
-WEEK_FILE = os.environ.get("WEEK_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "week.json"))
+FACTS_DIR = os.environ.get("FACTS_DIR", os.path.join(DATA_DIR, "facts"))
+WEEK_FILE = os.environ.get("WEEK_FILE", os.path.join(DATA_DIR, "week.json"))
 FACTS_MAX_AGE = 60 * 86400                 # раз в два месяца освежать кэш
 FACTS_VER = 2                              # меняется формат/порядок — старый кэш пересобирается
 FACTS_LIMIT = 4600                         # байт текста на день — столько часы держат в памяти
@@ -1160,7 +1174,7 @@ async def quote_handler(request):
 # раз в 10 минут и при остановке сохраняем в файл (не в /tmp — там оперативная память).
 # Формат v2: {"version": 2, "samples": {...}}. Старый плоский словарь минут читается и
 # переписывается в v2 при загрузке.
-HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json"))
+HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(DATA_DIR, "history.json"))
 HISTORY_VERSION = 2
 HISTORY_KEEP_MIN = 35 * 24 * 60
 HISTORY_SAVE_SEC = 600
@@ -1226,6 +1240,8 @@ def history_load():
 def history_save():
     tmp = HISTORY_FILE + ".tmp"
     try:
+        ensure_data_dir()
+        os.makedirs(os.path.dirname(os.path.abspath(HISTORY_FILE)), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"version": HISTORY_VERSION, "samples": SENSORS}, f, separators=(",", ":"))
         os.replace(tmp, HISTORY_FILE)   # атомарно: файл не испортится при сбое питания
@@ -1418,6 +1434,7 @@ async def legacy_handler(request):
 
 
 async def on_startup(app):
+    ensure_data_dir()
     load_sources()
     app["session"] = aiohttp.ClientSession(
         headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=15)
