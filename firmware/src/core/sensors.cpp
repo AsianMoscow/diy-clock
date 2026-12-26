@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/history_request.h"
 #include "core/notifications.h"
+#include "core/diagnostics.h"
 
 static_assert(sizeof(PressureHistory) % 4 == 0, "RTC history size must be 4-byte aligned");
 static_assert(RTC_OFFSET * 4 + sizeof(PressureHistory) <= 512, "RTC history does not fit");
@@ -102,6 +103,7 @@ bool pressureTrend(float& d3h) {
 }
 
 void baroBegin() {
+    DiagScope diag("FW-02", "bmp-init");
 #if !BMP_USE_SPI
     Wire.begin(BMP_SDA_PIN, BMP_SCL_PIN);
 #endif
@@ -119,6 +121,7 @@ void baroBegin() {
 }
 
 void readBaro() {
+    DiagScope diag("FW-02", "bmp-read");
     if (!baro.present) return;
     float pa = bmp.readPressure();
     bool ok = !isnan(pa) && pa > 30000 && pa < 120000;
@@ -149,6 +152,7 @@ Forecast pressureForecast() {
 }
 
 void readIndoor() {
+    DiagScope diag("FW-02", "dht-read");
     TempAndHumidity th = dht.getTempAndHumidity();
     bool ok = dht.getStatus() == DHTesp::ERROR_NONE && !isnan(th.temperature) && !isnan(th.humidity);
     static bool wasOk = true;

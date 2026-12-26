@@ -48,6 +48,7 @@ WeatherIcon parseIcon(const char* s) {
 }
 
 bool fetchData() {
+    DiagScope diag("FW-03", "fetch");
     diagSample("сеть: старт");
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(linkErr, "Нет Wi-Fi", sizeof(linkErr));
@@ -74,6 +75,7 @@ bool fetchData() {
 
     http.setUserAgent("DIYClock/" FW_FULL);
     int code = http.GET();
+    diagPoint("FW-03", "http-response");
     if (code != HTTP_CODE_OK) {
         if (code < 0) strlcpy(linkErr, "Сервер недоступен", sizeof(linkErr));
         else snprintf(linkErr, sizeof(linkErr), "HTTP %d", code);
@@ -87,6 +89,7 @@ bool fetchData() {
     // чтобы не тратить heap на дерево фильтра и не фрагментировать его.
     JsonDocument doc;
     DeserializationError err = deserializeJson(doc, http.getStream());
+    diagPoint("FW-03", "json-parsed");
     http.end();
     if (err) {
         snprintf(linkErr, sizeof(linkErr), "Ошибка JSON: %s", err.c_str());

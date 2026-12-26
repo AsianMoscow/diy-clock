@@ -26,16 +26,22 @@ void appSetup() {
     logoBegin();
     baroBegin();
 
-    dht.setup(DHT_PIN, DHTesp::DHT22);
+    {
+        DiagScope diag("FW-02", "dht-init");
+        dht.setup(DHT_PIN, DHTesp::DHT22);
+    }
 
     logoStage(0, "Подключение к Wi-Fi…");
-    WiFi.mode(WIFI_STA);
-    WiFi.persistent(false);
-    WiFi.setSleepMode(WIFI_NONE_SLEEP);   // без засыпания радио: приглашение OTA не теряется
-    WiFi.setAutoReconnect(true);
-    WiFi.hostname(OTA_HOSTNAME);
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
-    waitWhile([] { return WiFi.status() != WL_CONNECTED; }, 20000UL);
+    {
+        DiagScope diag("FW-03", "wifi-init");
+        WiFi.mode(WIFI_STA);
+        WiFi.persistent(false);
+        WiFi.setSleepMode(WIFI_NONE_SLEEP);   // без засыпания радио: приглашение OTA не теряется
+        WiFi.setAutoReconnect(true);
+        WiFi.hostname(OTA_HOSTNAME);
+        WiFi.begin(WIFI_SSID, WIFI_PASS);
+        waitWhile([] { return WiFi.status() != WL_CONNECTED; }, 20000UL);
+    }
 
     configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK);
     logoStage(1, WiFi.status() == WL_CONNECTED ? "Синхронизация времени…" : "Нет Wi-Fi, ждём время…");

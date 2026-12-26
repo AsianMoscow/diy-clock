@@ -6,6 +6,30 @@
 
 static HeapDiag hd = {0, 0xFFFFFFFFu, 0, 0xFFFFFFFFu, 0, 0, 0xFFFFFFFFu, 0, 0, "старт"};
 
+void diagPoint(const char* module, const char* operation) {
+    uint32_t heap = ESP.getFreeHeap();
+    uint32_t block = ESP.getMaxFreeBlockSize();
+    uint32_t frag = ESP.getHeapFragmentation();
+    uint32_t stack = ESP.getFreeContStack();
+    Serial.printf("[DIAG] id=%s op=%s heap=%u block=%u frag=%u%% stack=%u\n",
+                  module, operation, (unsigned)heap, (unsigned)block,
+                  (unsigned)frag, (unsigned)stack);
+}
+
+DiagScope::DiagScope(const char* module, const char* operation)
+    : module_(module), operation_(operation), heap_(ESP.getFreeHeap()), started_(micros()) {
+    diagPoint(module_, operation_);
+}
+
+DiagScope::~DiagScope() {
+    uint32_t elapsed = micros() - started_;
+    uint32_t heap = ESP.getFreeHeap();
+    Serial.printf("[DIAG] id=%s op=%s done us=%u heap=%u delta=%ld block=%u frag=%u%% stack=%u\n",
+                  module_, operation_, (unsigned)elapsed, (unsigned)heap,
+                  (long)heap - (long)heap_, (unsigned)ESP.getMaxFreeBlockSize(),
+                  (unsigned)ESP.getHeapFragmentation(), (unsigned)ESP.getFreeContStack());
+}
+
 void diagBegin() {
     hd.minFree = 0xFFFFFFFFu;
     hd.minBlock = 0xFFFFFFFFu;
