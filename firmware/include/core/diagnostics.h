@@ -28,6 +28,7 @@ struct HeapDiag {
 
 void diagBegin();
 void diagSample(const char* op);
+void diagStage(const char* op);
 const HeapDiag& diagNow();
 bool memAvailable(size_t bytes, MemOp op = MO_NONE);
 const char* memOpName(uint8_t op);

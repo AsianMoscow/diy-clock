@@ -10,6 +10,8 @@
 void appSetup() {
     Serial.begin(74880);
     Serial.printf("\nDIY Clock %s (git %s, %s)\n", FW_FULL, FW_GIT, FW_DATE);
+    diagBegin();
+    diagStage("старт");
     Power::begin();
 
 #if BMP_USE_SPI
@@ -19,16 +21,18 @@ void appSetup() {
     tft.init();
     tft.setRotation(1);
     tft.setTouch(touchCal);
+    diagStage("дисплей");
     loadTheme();          // тема из EEPROM
     loadLanguage();       // язык интерфейса из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
-    diagBegin();
+    diagStage("EEPROM и настройки");
     notifyBegin();
     inetStateBegin();
     logoBegin();
     baroBegin();
 
     dht.setup(DHT_PIN, DHTesp::DHT22);
+    diagStage("датчики");
 
     logoStage(0, "Подключение к Wi-Fi…");
     WiFi.mode(WIFI_STA);
@@ -38,28 +42,34 @@ void appSetup() {
     WiFi.hostname(OTA_HOSTNAME);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     waitWhile([] { return WiFi.status() != WL_CONNECTED; }, 20000UL);
+    diagStage("Wi-Fi");
 
     configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK);
     logoStage(1, WiFi.status() == WL_CONNECTED ? "Синхронизация времени…" : "Нет Wi-Fi, ждём время…");
     waitWhile([] { return !timeValid(); }, 15000UL);
+    diagStage("время");
 
     logoStage(2, "Загружаю данные…");
     readIndoor();
     readBaro();
     linkHealthBegin();
     bool ok = fetchData();
+    diagStage("данные сервера");
     linkOk = linkHealthOk();
     if (ok) lastSuccess = millis();
     lastFetchAttempt = millis();
     nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
     dataVersion++;
+    diagStage("до истории");
     if (!fetchHistory()) Serial.printf("History: %s\n", hist24.err);
+    diagStage("история датчиков");
 
     logoStage(3, linkOk ? "Готово" : linkErr);
     if (timeValid()) {
         logoFinish();
         current = homeScreen();
         drawCurrent(true);
+        diagStage("главный экран");
     }
 }
 
@@ -95,9 +105,11 @@ void appLoop() {
     static bool postDue = true;
     if (!dv.open && timeValid() && WiFi.status() == WL_CONNECTED &&
         (postDue || millis() - lastPost >= nextPostDelay)) {
+        const bool firstPost = postDue;
         postDue = false;
         lastPost = millis();
         nextPostDelay = postSensors() ? SENSORS_POST_MS : SENSORS_RETRY_MS;
+        if (firstPost) diagStage("первые показания датчиков");
         netDone = true;
     }
 

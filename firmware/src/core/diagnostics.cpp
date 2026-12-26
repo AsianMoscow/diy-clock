@@ -41,6 +41,13 @@ void diagSample(const char* op) {
     }
 }
 
+void diagStage(const char* op) {
+    diagSample(op);
+    Serial.printf("[RAM] %s: свободно %u, блок %u, фрагм. %u%%, стек %u\n", op,
+                  (unsigned)hd.freeNow, (unsigned)hd.maxBlock, (unsigned)hd.frag,
+                  (unsigned)ESP.getFreeContStack());
+}
+
 const HeapDiag& diagNow() { return hd; }
 
 const char* memOpName(uint8_t op) {
