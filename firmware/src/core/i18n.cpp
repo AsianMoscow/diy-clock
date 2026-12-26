@@ -2,6 +2,7 @@
 // Copyright (C) 2026 AsianMoscow
 #include "app/app.h"
 #include "core/i18n_table.h"
+#include "core/storage.h"
 
 Lang langIdx = LANG_RU;
 
@@ -54,15 +55,13 @@ void setLanguage(Lang l) {
 }
 
 void loadLanguage() {
-    uint8_t v = EEPROM.read(EE_MAGIC_ADDR) == EE_MAGIC ? EEPROM.read(EE_LANG_ADDR) : 0;
+    uint8_t b[3] = {0, 0, 0};
+    uint8_t v = eeReadBlock(0, b, sizeof(b)) && b[EE_MAGIC_ADDR] == EE_MAGIC ? b[EE_LANG_ADDR] : 0;
     if (v >= LANG_COUNT) v = 0;
     setLanguage((Lang)v);
 }
 
 void saveLanguage() {
-    EEPROM.begin(EE_SIZE);
-    EEPROM.write(EE_MAGIC_ADDR, EE_MAGIC);
-    EEPROM.write(EE_THEME_ADDR, themeIdx);
-    EEPROM.write(EE_LANG_ADDR, (uint8_t)langIdx);
-    EEPROM.commit();
+    const uint8_t b[3] = {EE_MAGIC, (uint8_t)themeIdx, (uint8_t)langIdx};
+    eeWriteBlock(0, b, sizeof(b));
 }

@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "core/power.h"
 #include "core/power_log.h"
+#include "core/storage.h"
 
 namespace PowerLog {
 static_assert(EE_LOSS_ADDR + sizeof(LossCache) <= base && bytes <= 4096,
@@ -26,7 +27,11 @@ void tick() {
         pending[count++] = Power::changedAt();
     }
     if (count && timeValid()) {
-        if (!loaded) journal.load();
+        if (!eeOpened()) {
+            if (!eeOpen()) return;
+            journal.load();
+            loaded = true;
+        }
         while (count) {
             const uint32_t at = time(nullptr) - (ms - pending[0]) / 1000;
             dirty |= journal.observe(at, battery ^ ((count - 1) & 1), !loaded);
@@ -34,13 +39,35 @@ void tick() {
             --count;
             memmove(pending, pending + 1, count * sizeof(uint32_t));
         }
+        if (!dirty) {
+            eeEnd();          // только чтение: буфер сразу возвращается
+            loaded = false;
+        }
     }
     if (dirty && (changed || int32_t(ms - retry) >= 0)) {
-        dirty = !EEPROM.commit();
+        if (!eeOpened()) {
+            if (!eeOpen()) {
+                retry = ms + 60000;
+                return;
+            }
+            journal.load();
+            loaded = true;
+        }
+        dirty = !eeCommit();  // при ошибке буфер остаётся до повтора
         retry = ms + 60000;
+        if (!dirty) loaded = false;
     }
 }
 
 uint32_t since() { return journal.since(); }
-Totals range(uint32_t from, uint32_t to, uint32_t now) { return journal.range(from, to, now); }
+Totals range(uint32_t from, uint32_t to, uint32_t now) {
+    if (!eeOpened()) {
+        if (!eeOpen()) return {};
+        journal.load();
+        const Totals result = journal.range(from, to, now);
+        eeEnd();
+        return result;
+    }
+    return journal.range(from, to, now);
+}
 }

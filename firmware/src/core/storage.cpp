@@ -1,23 +1,62 @@
 #include "app/app.h"
+#include "core/storage.h"
+
+bool eeOpened() { return EEPROM.length() != 0; }
+
+bool eeOpen() {
+    if (eeOpened()) return EEPROM.getConstDataPtr() != nullptr;
+    EEPROM.begin(EE_SIZE);
+    if (!eeOpened() || EEPROM.length() < EE_SIZE || !EEPROM.getConstDataPtr()) {
+        eeEnd();
+        return false;
+    }
+    return true;
+}
+
+void eeEnd() {
+    if (eeOpened()) EEPROM.end();
+}
+
+bool eeCommit() {
+    if (!eeOpened()) return false;
+    if (!EEPROM.commit()) return false;
+    eeEnd();
+    return true;
+}
+
+bool eeReadBlock(int addr, void* out, size_t len) {
+    if (addr < 0 || !out || (size_t)addr + len > EE_SIZE) return false;
+    if (!eeOpen()) return false;
+    memcpy(out, EEPROM.getConstDataPtr() + addr, len);
+    eeEnd();
+    return true;
+}
+
+bool eeWriteBlock(int addr, const void* data, size_t len) {
+    if (addr < 0 || !data || (size_t)addr + len > EE_SIZE) return false;
+    if (!eeOpen()) return false;
+    memcpy(EEPROM.getDataPtr() + addr, data, len);
+    return eeCommit();
+}
 
 void loadTheme() {
-    EEPROM.begin(EE_SIZE);
-    applyTheme(EEPROM.read(EE_MAGIC_ADDR) == EE_MAGIC ? EEPROM.read(EE_THEME_ADDR) : 0);
+    uint8_t b[3] = {0, 0, 0};
+    if (eeReadBlock(0, b, sizeof(b)) && b[EE_MAGIC_ADDR] == EE_MAGIC)
+        applyTheme(b[EE_THEME_ADDR]);
+    else
+        applyTheme(0);
 }
 
 void saveTheme() {
-    EEPROM.begin(EE_SIZE);
-    EEPROM.write(EE_MAGIC_ADDR, EE_MAGIC);
-    EEPROM.write(EE_THEME_ADDR, themeIdx);
-    EEPROM.write(EE_LANG_ADDR, (uint8_t)langIdx);
-    EEPROM.commit();
+    const uint8_t b[3] = {EE_MAGIC, (uint8_t)themeIdx, (uint8_t)langIdx};
+    eeWriteBlock(0, b, sizeof(b));
 }
 
 void saveLossCache() {
     LossCache c;
-    EEPROM.get(EE_LOSS_ADDR, c);
+    if (!eeReadBlock(EE_LOSS_ADDR, &c, sizeof(c))) return;
     if (c.magic == EE_LOSS_MAGIC && c.day == M.day && c.l[0].total == M.personnel.total &&
-        c.l[0].inc == M.personnel.inc) return;                 // то же самое — флеш не трогаем
+        c.l[0].inc == M.personnel.inc) return;
     c.magic = EE_LOSS_MAGIC;
     c.at = M.lossesS.at;
     c.day = M.day;
@@ -26,16 +65,15 @@ void saveLossCache() {
     c.l[2] = M.apv;
     c.l[3] = M.artillery;
     c.l[4] = M.uav;
-    EEPROM.put(EE_LOSS_ADDR, c);
-    EEPROM.commit();
+    eeWriteBlock(EE_LOSS_ADDR, &c, sizeof(c));
 }
 
 void loadLossCache() {
     LossCache c;
-    EEPROM.get(EE_LOSS_ADDR, c);
+    if (!eeReadBlock(EE_LOSS_ADDR, &c, sizeof(c))) return;
     if (c.magic != EE_LOSS_MAGIC || c.day <= 0) return;
     M.lossesS.has = true;
-    M.lossesS.ok = false;                    // пока сервер не подтвердит — «устарели»
+    M.lossesS.ok = false;
     M.lossesS.at = c.at;
     M.day = c.day;
     M.personnel = c.l[0];
@@ -44,4 +82,3 @@ void loadLossCache() {
     M.artillery = c.l[3];
     M.uav = c.l[4];
 }
-
