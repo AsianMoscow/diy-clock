@@ -328,6 +328,21 @@ BinaryTransport::~BinaryTransport() {
 
 TransportStatus BinaryTransport::begin(const char* host, uint16_t port,
                                        const char* path, uint32_t timeout_ms) {
+  return begin_impl(host, port, path, false, nullptr, 0, nullptr, timeout_ms);
+}
+
+TransportStatus BinaryTransport::begin_post(const char* host, uint16_t port,
+                                            const char* path, const uint8_t* body,
+                                            size_t body_len, const char* token,
+                                            uint32_t timeout_ms) {
+  if (body_len > MAX_FRAME_SIZE || (body_len > 0 && !body)) return TS_ARGUMENT;
+  return begin_impl(host, port, path, true, body, body_len, token, timeout_ms);
+}
+
+TransportStatus BinaryTransport::begin_impl(const char* host, uint16_t port,
+                                            const char* path, bool post,
+                                            const uint8_t* body, size_t body_len,
+                                            const char* token, uint32_t timeout_ms) {
   if (!host || !*host || !path || !*path || port == 0) return TS_ARGUMENT;
   if (active_ || (current_ && current_ != this)) return TS_BUSY;
   if (current_ == this) current_ = nullptr;
@@ -340,20 +355,48 @@ TransportStatus BinaryTransport::begin(const char* host, uint16_t port,
     if (current_ == this) current_ = nullptr;
     return TS_NETWORK;
   }
-  char request[256];
-  int length = snprintf(request, sizeof(request),
-                        "GET %s HTTP/1.0\r\n"
-                        "Host: %s:%u\r\n"
-                        "User-Agent: DIYClock/%s\r\n"
-                        "Accept: application/vnd.diyclock.binary\r\n"
-                        "Connection: close\r\n\r\n",
-                        path, host, (unsigned)port, FW_FULL);
+  char request[384];
+  char token_line[96] = "";
+  int length;
+  if (post) {
+    if (token && *token) {
+      int n = snprintf(token_line, sizeof(token_line), "X-Token: %s\r\n", token);
+      if (n <= 0 || (size_t)n >= sizeof(token_line)) {
+        stream_.stop();
+        if (current_ == this) current_ = nullptr;
+        return TS_ARGUMENT;
+      }
+    }
+    length = snprintf(request, sizeof(request),
+                      "POST %s HTTP/1.0\r\n"
+                      "Host: %s:%u\r\n"
+                      "User-Agent: DIYClock/%s\r\n"
+                      "Accept: application/vnd.diyclock.binary\r\n"
+                      "Content-Type: application/vnd.diyclock.binary\r\n"
+                      "Content-Length: %u\r\n"
+                      "%sConnection: close\r\n\r\n",
+                      path, host, (unsigned)port, FW_FULL, (unsigned)body_len, token_line);
+  } else {
+    length = snprintf(request, sizeof(request),
+                      "GET %s HTTP/1.0\r\n"
+                      "Host: %s:%u\r\n"
+                      "User-Agent: DIYClock/%s\r\n"
+                      "Accept: application/vnd.diyclock.binary\r\n"
+                      "Connection: close\r\n\r\n",
+                      path, host, (unsigned)port, FW_FULL);
+  }
   if (length <= 0 || (size_t)length >= sizeof(request)) {
     stream_.stop();
     if (current_ == this) current_ = nullptr;
     return TS_ARGUMENT;
   }
   if (!stream_.write_all((const uint8_t*)request, (size_t)length, timeout_ms)) {
+    stream_.stop();
+    if (current_ == this) current_ = nullptr;
+    return TS_NETWORK;
+  }
+  if (body_len > 0 &&
+      !stream_.write_all(body, body_len, timeout_ms)) {
     stream_.stop();
     if (current_ == this) current_ = nullptr;
     return TS_NETWORK;

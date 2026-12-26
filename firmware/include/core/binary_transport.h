@@ -119,13 +119,17 @@ class WiFiByteStream : public BinaryByteStream {
     void* client_;
 };
 
-// Один активный HTTP-запрос GET на сокете; кадры читаются по одному через next().
+// Один активный HTTP-запрос GET/POST на сокете; кадры читаются по одному через next().
 class BinaryTransport {
    public:
     BinaryTransport();
     ~BinaryTransport();
     TransportStatus begin(const char* host, uint16_t port, const char* path,
                           uint32_t timeout_ms);
+    // POST с телом (до 500 байт) и необязательным заголовком X-Token.
+    TransportStatus begin_post(const char* host, uint16_t port, const char* path,
+                               const uint8_t* body, size_t body_len,
+                               const char* token, uint32_t timeout_ms);
     TransportStatus next(FrameInfo& out);
     void close();
     bool active() const { return active_; }
@@ -134,6 +138,9 @@ class BinaryTransport {
     uint32_t frames_read() const { return reader_.frames_read(); }
 
    private:
+    TransportStatus begin_impl(const char* host, uint16_t port, const char* path,
+                               bool post, const uint8_t* body, size_t body_len,
+                               const char* token, uint32_t timeout_ms);
     WiFiByteStream stream_;
     HttpHeadParser head_;
     StreamFrameReader reader_;

@@ -5,7 +5,33 @@
 
 namespace binproto {
 
+void HttpFrameSource::setPost(const uint8_t* body, size_t body_len, const char* token) {
+  post_pending_ = true;
+  post_body_ = body;
+  post_len_ = body_len;
+  post_token_ = token;
+}
+
+void HttpFrameSource::clearPost() {
+  post_pending_ = false;
+  post_body_ = nullptr;
+  post_len_ = 0;
+  post_token_ = nullptr;
+}
+
 TransportStatus HttpFrameSource::begin(const char* path, uint32_t timeout_ms) {
+  const bool post = post_pending_;
+  const uint8_t* body = post_body_;
+  const size_t body_len = post_len_;
+  const char* token = post_token_;
+  post_pending_ = false;
+  post_body_ = nullptr;
+  post_len_ = 0;
+  post_token_ = nullptr;
+  if (post) {
+    return transport_.begin_post(SERVER_HOST, SERVER_PORT, path, body, body_len,
+                                 token, timeout_ms);
+  }
   return transport_.begin(SERVER_HOST, SERVER_PORT, path, timeout_ms);
 }
 

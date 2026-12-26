@@ -26,7 +26,7 @@
 | 3 | Прогноз и погодные окна | Готово | optimization |
 | 4 | Цитата и факты дня, RU/EN/ES | Готово | optimization |
 | 5 | Неделя из семи записей | Готово | optimization |
-| 6 | Сеть, скорость, состояние и перезагрузка | Запланировано | — |
+| 6 | Сеть, скорость, состояние и перезагрузка | Готово | optimization |
 | 7 | Отправка датчиков бинарно | Запланировано | — |
 | 8 | Удаление JSON, ArduinoJson и старых маршрутов | Запланировано | — |
 
@@ -50,7 +50,15 @@
   с ограничением -1…99999, temp сентинел → `NO_VAL`, код иконки), `fetchWeek()`
   переведён на `/api/v2/week`. Host-тест `week_data_host.cpp` OK; сборка `usb`:
   RAM 72 720/81 920 (88,8 %), Flash 973 237/1 044 464 (93,2 %).
+- Атом 6: `core/net_data.h/.cpp` (`NET_INFO`, `NET_CHECK`, `STATUS`),
+  `core/speed_data.h/.cpp` (`SPEED`, `OOKLA`), `core/result_data.h/.cpp`
+  (`RESULT`/`ERROR`); транспорт получил POST с телом и `X-Token`. `fetchNet`
+  и `postReboot` переведены на `/api/v2/net`, `/api/v2/status` и
+  `/api/v2/reboot`; `speedRequest`/`ooklaRequest` — на `/api/v2/speed` и
+  `/api/v2/ookla` (GET-опрос, POST-запуск), ошибки и счётчик неудачных опросов
+  сохранены. Host-тесты `net_data`, `speed_data`, `result_data` OK; сборка `usb`:
+  RAM 74 156/81 920 (90,5 %), Flash 963 361/1 044 464 (92,2 %).
 
 ## Итог
 
-- В работе: атомы 1–5 готовы; далее сеть/скорость, датчики и удаление JSON.
+- В работе: атомы 1–6 готовы; далее датчики и удаление JSON.

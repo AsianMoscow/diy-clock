@@ -4,6 +4,20 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-26 — Бинарные сеть, скорость, состояние и перезагрузка (T-054, атом 6, 4.9.23-dev)
+
+- Добавлены чистые разборы `core/net_data.h/.cpp` (`NET_INFO`, `NET_CHECK`,
+  `STATUS`), `core/speed_data.h/.cpp` (`SPEED`, `OOKLA`) и
+  `core/result_data.h/.cpp` (коды `RESULT`/`ERROR`).
+- `BinaryTransport` получил POST с телом и необязательным `X-Token`;
+  `HttpFrameSource` умеет следующий запрос выполнить как POST.
+- `fetchNet`/`postReboot` переведены на `/api/v2/net`, `/api/v2/status` и
+  `/api/v2/reboot`; скорость и Ookla — на `/api/v2/speed` и `/api/v2/ookla`
+  (GET-опрос, POST-запуск) с прежними ошибками и повторами.
+- Проверено: host-тесты `net_data`, `speed_data`, `result_data`, transport и
+  loader на RPi OK; сборка `usb`: RAM 74 156/81 920 (90,5 %), Flash
+  963 361/1 044 464 (92,2 %); `git diff --check`.
+
 ## 2026-12-26 — Бинарная неделя (T-054, атом 5, 4.9.22-dev)
 
 - Добавлены `core/week_data.h/.cpp` (разбор `WEEK`, 86 байт, 7 записей) и
