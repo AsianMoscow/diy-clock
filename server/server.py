@@ -29,9 +29,12 @@ import subprocess
 import ipaddress
 import asyncio
 import logging
+import sys
 
 import aiohttp
 from aiohttp import web
+
+import binary_api
 
 __version__ = "3.5.0"   # запасной вариант, если рядом нет firmware/VERSION (например, sparse checkout на роутере)
 
@@ -1307,23 +1310,6 @@ async def clock_handler(request):
     })
 
 
-async def clock_v2_handler(request):
-    """Компактный ответ для часов: та же схема, что v1, без пробелов JSON."""
-    note_client(request)
-    payload = {
-        "ts": int(time.time()),
-        "balance": section("balance", lambda b: {"val": b, "low": b < LOW_BALANCE}),
-        "weather": section("weather", lambda w: {k: w[k] for k in CLOCK_WEATHER_KEYS if k in w}),
-        "rates": section("rates"),
-        "commodities": section("commodities"),
-        "crypto": section("crypto"),
-        "losses": section("losses"),
-        "net": net_summary(),
-    }
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    return web.Response(text=body, content_type="application/json")
-
-
 def host_info():
     """Аптайм и нагрузка роутера, на котором работает сервер."""
     info = {"uptime": None, "load": None}
@@ -1428,7 +1414,6 @@ async def on_cleanup(app):
 
 app = web.Application()
 app.router.add_get("/api/v1/clock", clock_handler)
-app.router.add_get("/api/v2/clock", clock_v2_handler)
 app.router.add_get("/api/v1/status", status_handler)
 app.router.add_get("/api/balance", legacy_handler)
 app.router.add_get("/api/v1/quote", quote_handler)
@@ -1442,6 +1427,7 @@ app.router.add_get("/api/v1/ookla", ookla_handler)
 app.router.add_get("/api/v1/day", day_handler)
 app.router.add_get("/api/v1/forecast", forecast_handler)
 app.router.add_post("/api/v1/ookla", ookla_handler)
+binary_api.register_routes(app, sys.modules[__name__])
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 
