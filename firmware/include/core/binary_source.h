@@ -19,6 +19,8 @@ class HttpFrameSource : public FrameSource {
   BinaryTransport transport_;
 };
 
+HttpFrameSource& httpSource();
+
 }  // namespace binproto
 
 #endif

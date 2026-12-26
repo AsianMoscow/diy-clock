@@ -25,6 +25,11 @@ uint32_t HttpFrameSource::contentLength() const {
   return transport_.content_length();
 }
 
+HttpFrameSource& httpSource() {
+  static HttpFrameSource source;
+  return source;
+}
+
 }  // namespace binproto
 
 #endif
