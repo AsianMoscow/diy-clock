@@ -236,10 +236,18 @@ Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — владелец да�
   `192.168.1.0/24`, отдельной nftables-таблицей `inet diy_clock`
   (`deploy/diy-clock-firewall.nft`, служба `diy-clock-firewall.service`); чужие
   правила, Docker и `diy-clock-ota.timer` не затрагиваются.
+- **Время:** `chrony` (вместо `systemd-timesyncd`), `/etc/chrony/conf.d/diy-clock.conf`
+  разрешает NTP только LAN `192.168.1.0/24`; UDP 123 в firewall открыт только LAN
+  и loopback. Часы получают время с `NTP_PRIMARY SERVER_HOST` — адреса RPi.
+- **Скорость:** официальный Ookla CLI 1.2.0 установлен в `/usr/bin/speedtest`,
+  работают быстрый тест (`/api/v2/speed`) и `/api/v2/ookla`; службе задан
+  `HOME=/var/lib/diy-clock`.
+- **Перезагрузка:** RPi не роутер, `REBOOT_TOKEN` в конфиге RPi пуст;
+  `POST /api/v2/reboot` отвечает `403 DISABLED`. Не включать локальный `reboot`.
 - **Проверка:** `curl -fsS http://192.168.1.200:8080/api/v2/status`,
   `systemctl status diy-clock-pi.service --no-pager`,
   `journalctl -u diy-clock-pi.service -n 50 --no-pager`,
-  `sudo /usr/sbin/nft list table inet diy_clock`.
+  `chronyc tracking`, `sudo /usr/sbin/nft list table inet diy_clock`.
 - **Старая служба** `diy-clock-pi-sources.service` выключена и заменена; обратный
   туннель `rpi-reverse-tunnel.service` оставлен для `PI_SOURCE_URL` VPS до T-055.
 
@@ -268,8 +276,9 @@ Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — владелец да�
    `curl -m 5 http://203.0.113.10:8080/api/v1/status` с ноутбука, и что часы действительно
    перешиты (в `clients` пусто — значит, запросы не доходят).
 
-NTP: на роутере время часам раздавал роутер; на VPS NTP-сервер не поднимается, прошивка
-использует запасной `pool.ntp.org` (см. `NTP_FALLBACK` в `firmware/include/config.h`).
+NTP: на роутере время часам раздавал роутер; на VPS NTP-сервер не поднимается (сейчас
+NTP для часов раздаёт RPi через `chrony`, см. раздел выше), запасной сервер —
+`pool.ntp.org` (см. `NTP_FALLBACK` в `firmware/include/config.h`).
 
 ## OTA-конвейер: GitHub → VPS → RPi → часы
 

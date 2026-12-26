@@ -4,6 +4,17 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-26 — Время, speedtest и проверка действий RPi (T-052, атом 4, 4.9.13-dev)
+
+- На RPi установлен `chrony` вместо `systemd-timesyncd`, разрешена выдача NTP
+  только LAN `192.168.1.0/24`; в `deploy/diy-clock-firewall.nft` добавлено правило
+  UDP 123 только для LAN и loopback. Проверено ответом NTP (stratum 3).
+- Установлен официальный Ookla CLI 1.2.0 в `/usr/bin/speedtest`; проверены
+  `POST/GET /api/v2/speed` и `/api/v2/ookla` (реальные тесты завершились).
+- Перезагрузка на RPi не включается (это не роутер): пустой `REBOOT_TOKEN`
+  проверенно даёт `POST /api/v2/reboot` — `403 DISABLED` кадром `ERROR`.
+- Задача T-052 закрыта: атомы 1–4 готовы.
+
 ## 2026-12-26 — Служба RPi, LAN-адрес и firewall (T-052, атом 3, 4.9.12-dev)
 
 - Добавлены `deploy/diy-clock-pi.service`, `deploy/diy-clock-firewall.nft` и

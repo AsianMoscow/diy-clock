@@ -4,5 +4,7 @@ table inet diy_clock {
 		iifname "lo" accept
 		ip saddr 192.168.1.0/24 tcp dport 8080 accept
 		tcp dport 8080 drop
+		ip saddr 192.168.1.0/24 udp dport 123 accept
+		udp dport 123 drop
 	}
 }
