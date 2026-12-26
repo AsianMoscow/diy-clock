@@ -60,9 +60,6 @@ void appSetup() {
     lastFetchAttempt = millis();
     nextFetchDelay = ok ? FETCH_INTERVAL_MS : FETCH_RETRY_MS;
     dataVersion++;
-    diagStage("до истории");
-    if (!fetchHistory()) Serial.printf("History: %s\n", hist24.err);
-    diagStage("история датчиков");
 
     logoStage(3, linkOk ? "Готово" : linkErr);
     if (timeValid()) {
@@ -110,6 +107,20 @@ void appLoop() {
         lastPost = millis();
         nextPostDelay = postSensors() ? SENSORS_POST_MS : SENSORS_RETRY_MS;
         if (firstPost) diagStage("первые показания датчиков");
+        netDone = true;
+    }
+
+    // История датчиков больше не задерживает первый экран: грузим в фоне по одному запросу.
+    static bool bootHistory = true;
+    static bool historyAttempted = false;
+    if (!netDone && bootHistory && timeValid() && !logo.shown && !dv.open &&
+        WiFi.status() == WL_CONNECTED) {
+        if (!historyAttempted) diagStage("до фоновой истории");
+        historyAttempted = true;
+        const bool ok = fetchHistory();
+        bootHistory = false;
+        diagStage("фоновая история датчиков");
+        if (!ok) Serial.printf("History: %s\n", hist24.err);
         netDone = true;
     }
 
