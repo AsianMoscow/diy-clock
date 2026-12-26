@@ -70,4 +70,19 @@ Totals range(uint32_t from, uint32_t to, uint32_t now) {
     }
     return journal.range(from, to, now);
 }
+bool hours(uint32_t from, int count, uint32_t now, HourTotals* out) {
+    if (!out || count <= 0) return false;
+    if (!eeOpened()) {
+        if (!eeOpen()) {
+            memset(out, 0, sizeof(HourTotals) * count);
+            return false;
+        }
+        journal.load();
+        journal.hours(from, count, now, out);
+        eeEnd();
+        return true;
+    }
+    journal.hours(from, count, now, out);
+    return true;
+}
 }

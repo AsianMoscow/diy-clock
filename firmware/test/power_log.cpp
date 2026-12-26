@@ -48,4 +48,12 @@ int main() {
     log.load();
     auto ring = log.range(t, t + 4500, t + 4500);
     assert(ring.on == 96 && ring.off == 96 && ring.outages == 96);
+    // Несколько часов одним проходом должны совпасть с отдельными range().
+    PowerLog::HourTotals hours[4];
+    const uint32_t from = t + 3600;
+    reboot.hours(from, 4, t + 5000, hours);
+    for (int i = 0; i < 4; ++i) {
+        const auto r = reboot.range(from + i * 3600, from + (i + 1) * 3600, t + 5000);
+        assert(hours[i].on == r.on && hours[i].off == r.off && hours[i].outages == r.outages);
+    }
 }
