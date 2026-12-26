@@ -13,6 +13,7 @@ MEMORY
 }
 
 /* ROM-функции, разрешённые для старта/радио (см. eagle.rom.addr.v6.ld). */
+PROVIDE ( Cache_Read_Enable = 0x40004678 );
 PROVIDE ( ets_printf = 0x400024cc );
 PROVIDE ( ets_wdt_disable = 0x400030f0 );
 PROVIDE ( ets_wdt_enable = 0x40002fa0 );
@@ -95,7 +96,13 @@ SECTIONS
   .irom0.text : ALIGN(4)
   {
     _irom0_text_start = ABSOLUTE(.);
+    /* 8 байт под CRC образа: elf2bin пишет их по смещению 0x1010/0x1014. */
+    __crc_len = ABSOLUTE(.);
+    LONG(0);
+    __crc_val = ABSOLUTE(.);
+    LONG(0);
     *(.irom0.text)
+    KEEP(*(.irom0.text.generated))
     *(.irom0.text.*)
     LONG(0)
     _irom0_text_end = ABSOLUTE(.);

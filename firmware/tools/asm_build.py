@@ -48,6 +48,10 @@ def _elf2bin(target, source, env):
 env.Append(BUILDERS={"ElfToBin": Builder(action=_elf2bin, suffix=".bin")})
 PROJECT_DIR = env.subst("$PROJECT_DIR")
 subprocess.run([sys.executable, os.path.join(PROJECT_DIR, "tools", "make_asm_data.py")], check=True)
+# data.o зависит от .incbin-файлов, которых SCons не видит: пересобираем всегда.
+_data_o = os.path.join(env.subst("$BUILD_DIR"), "src", "data.o")
+if os.path.exists(_data_o):
+    os.remove(_data_o)
 
 env.Append(ASFLAGS=["-mlongcalls", "-mtext-section-literals", "-I" + os.path.join(PROJECT_DIR, "asm"), "-Wa,-I" + os.path.join(PROJECT_DIR, "asm")])
 env.Append(LINKFLAGS=[

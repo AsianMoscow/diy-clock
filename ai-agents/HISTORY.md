@@ -1,5 +1,13 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: исправления запуска на реальной плате (T-056, A03–A07, 4.11.8-dev)
+
+- `firmware/asm/ld/asm.ld`: зарезервированы 8 байт под заголовок CRC образа в начале `.irom0.text` (`__crc_len`/`__crc_val`), секция `.irom0.text.generated` удерживается `KEEP`.
+- `firmware/asm/main.S` и `diag.S`: приветствие и диагностика памяти выводятся собственным UART-драйвером и `fmt_u32` вместо ROM `ets_printf`; `fmt_u32` сохраняет курсор на стеке перед `call0 __udivsi3` и передаёт делитель в `a3`.
+- `firmware/tools/asm_build.py`: устаревший `data.o` удаляется перед сборкой, чтобы обновлённые `.incbin`-данные всегда попадали в образ.
+- Проверено на реальной Wemos D1 mini (подключена к Raspberry Pi): `esptool write-flash 0x0 firmware.bin`, UART 74880 — `DIY Clock asm boot OK (T-056)` и `RAM static used=116 free=89996`; `pio run -e usb` успешно.
+- Осталось: проверка на плате станет постоянным HIL-этапом (A12).
+
 ## 2026-12-26 — Прошивка: EEPROM, журнал питания и RTC-история (T-056, A09, 4.11.7-dev)
 
 - `firmware/asm/storage.S`: эмуляция EEPROM в секторе `0x405FB000` (900 байт, чтение/запись/коммит через ROM-флеш), API `ee_open/ee_opened/ee_end/ee_commit/ee_read_block/ee_write_block`; журнал питания `power_log_observe/power_log_since` (формат `0xB701`, 192 записи по 4 байта с EEPROM[128]); история давления `rtc_hist_load/rtc_hist_save/rtc_hist_push` в RTC user memory (offset 32 слова, 304 байта, magic `0xBA20C10D`, CRC FNV-1a).

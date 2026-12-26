@@ -13,31 +13,36 @@ fmt_u32:
     s32i    a0, a1, 0
     s32i    a2, a1, 4           /* out */
     s32i    a3, a1, 8           /* v */
-    addi    a6, a1, 32          /* конец локального буфера (a1+20..a1+32) */
-    mov.n   a5, a6
+    addi    a5, a1, 32          /* конец локального буфера (a1+20..a1+32) */
+    s32i    a5, a1, 12          /* курсор: его нужно сохранять через call0 */
     bnez    a3, .Lfu_digits
     addi.n  a5, a5, -1
     movi    a7, 48              /* '0' */
     s8i     a7, a5, 0
+    s32i    a5, a1, 12
     j       .Lfu_copy
 .Lfu_digits:
     l32i    a3, a1, 8
     beqz    a3, .Lfu_copy
     mov.n   a2, a3
-    movi    a4, 10
+    movi    a3, 10
     call0   __udivsi3
     l32i    a10, a1, 8          /* исходное v */
     movi    a4, 10
     mull    a4, a2, a4          /* q * 10 */
     sub     a4, a10, a4         /* remainder */
+    l32i    a5, a1, 12
     addi    a5, a5, -1
     addi    a4, a4, 48          /* '0' */
     s8i     a4, a5, 0
+    s32i    a5, a1, 12
     s32i    a2, a1, 8           /* v = quotient */
     j       .Lfu_digits
 .Lfu_copy:
     l32i    a2, a1, 4
     mov.n   a4, a2
+    l32i    a5, a1, 12
+    addi    a6, a1, 32
 .Lfu_copy_loop:
     bgeu    a5, a6, .Lfu_copy_done
     l8ui    a7, a5, 0

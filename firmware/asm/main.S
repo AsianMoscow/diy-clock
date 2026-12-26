@@ -4,10 +4,8 @@
    - временный стек в области ROM BSS (как в Arduino core);
    - обнуление .bss;
    - отключение WDT до появления полноценного таймера (A08);
-   - инициализация UART0 на 74880 и приветствие через ROM ets_printf.
+   - приветствие через собственный UART-драйвер (74880 бод от загрузчика).
    Полноценный SDK-старт и пользовательский цикл появятся на этапах A08-A10. */
-
-    .equ UART_DIV_74880, 0x42C
 
     .section .DebugExceptionVector.text, "ax", @progbits
     .global _DebugExceptionVector
@@ -40,9 +38,8 @@ _DoubleExceptionVector:
     .literal .Lbss_start, _bss_start
     .literal .Lbss_end, _bss_end
     .literal .Lboot_msg, boot_msg
-    .literal .Lfw_full, fw_full_str
     .literal .Lexc_msg, exc_msg
-    .literal .Ldiag_mem, diag_print_mem
+    .literal .Luart_puts, hal_uart_puts
     .global app_entry
     .type app_entry, @function
 app_entry:
@@ -62,32 +59,23 @@ app_entry:
     /* До появления драйвера таймеров WDT выключен (A08 включит и будет кормить). */
     call0   ets_wdt_disable
 
-    /* UART0: 74880 бод, как в исходной прошивке. */
-    movi.n  a2, 0
-    movi    a3, UART_DIV_74880
-    call0   rom_uart_div_modify
-
-    l32r    a3, .Lfw_full
+    /* Приветствие: UART уже настроен загрузчиком на 74880 бод. */
     l32r    a2, .Lboot_msg
-    call0   ets_printf
-    l32r    a0, .Ldiag_mem
-    callx0  a0
+    call0   hal_uart_puts
+    call0   diag_print_mem
 
 .Lidle:
     j       .Lidle
     .size app_entry, .-app_entry
 
 exception_halt:
-    movi.n  a2, 0
-    movi    a3, UART_DIV_74880
-    call0   rom_uart_div_modify
     l32r    a2, .Lexc_msg
-    call0   ets_printf
+    call0   hal_uart_puts
 .Lexc_loop:
     j       .Lexc_loop
 
     .section .rodata.app_entry, "a"
 boot_msg:
-    .asciz "DIY Clock %s asm boot OK (T-056)\n"
+    .asciz "DIY Clock asm boot OK (T-056)\n"
 exc_msg:
     .asciz "DIY Clock: exception, halted\n"
