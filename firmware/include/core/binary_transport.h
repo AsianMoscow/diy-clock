@@ -139,6 +139,8 @@ class BinaryTransport {
     StreamFrameReader reader_;
     bool active_;
     bool diag_closed_;
+  uint32_t heap_before_;
+  uint32_t block_before_;
     static BinaryTransport* current_;
     BinaryTransport(const BinaryTransport&) = delete;
     BinaryTransport& operator=(const BinaryTransport&) = delete;

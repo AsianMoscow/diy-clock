@@ -16,6 +16,17 @@ void diagPoint(const char* module, const char* operation) {
                   (unsigned)frag, (unsigned)stack);
 }
 
+void diagStream(const char* module, const char* operation, uint32_t frames,
+                uint32_t bytes, uint32_t heap_before, uint32_t block_before) {
+  const uint32_t heap = ESP.getFreeHeap();
+  const uint32_t block = ESP.getMaxFreeBlockSize();
+  Serial.printf("[DIAG] id=%s op=%s frames=%u bytes=%u heap=%u delta=%ld block=%u block_delta=%ld frag=%u%% stack=%u\n",
+                module, operation, frames, bytes, heap,
+                (long)(heap - heap_before), block,
+                (long)(block - block_before), ESP.getHeapFragmentation(),
+                ESP.getFreeContStack());
+}
+
 DiagScope::DiagScope(const char* module, const char* operation)
     : module_(module), operation_(operation), heap_(ESP.getFreeHeap()), started_(micros()) {
     diagPoint(module_, operation_);

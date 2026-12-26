@@ -320,7 +320,7 @@ void WiFiByteStream::delayMs(uint32_t ms) {
 
 BinaryTransport* BinaryTransport::current_ = nullptr;
 
-BinaryTransport::BinaryTransport() : active_(false), diag_closed_(true) {}
+BinaryTransport::BinaryTransport() : active_(false), diag_closed_(true), heap_before_(0), block_before_(0) {}
 
 BinaryTransport::~BinaryTransport() {
   close();
@@ -333,6 +333,8 @@ TransportStatus BinaryTransport::begin(const char* host, uint16_t port,
   if (current_ == this) current_ = nullptr;
 
   current_ = this;
+  heap_before_ = ESP.getFreeHeap();
+  block_before_ = ESP.getMaxFreeBlockSize();
   DiagScope scope("FW-03", "bin-request");
   if (!stream_.connect(host, port, timeout_ms)) {
     if (current_ == this) current_ = nullptr;
@@ -375,7 +377,7 @@ TransportStatus BinaryTransport::next(FrameInfo& out) {
   TransportStatus st = reader_.next(out);
   if (st != TS_OK) {
     if (!diag_closed_) {
-      diagPoint("FW-03", "bin-done");
+      diagStream("FW-03", "bin-done", reader_.frames_read(), reader_.bytes_read(), heap_before_, block_before_);
       diag_closed_ = true;
     }
     stream_.stop();
@@ -388,7 +390,7 @@ TransportStatus BinaryTransport::next(FrameInfo& out) {
 void BinaryTransport::close() {
   if (active_ || !diag_closed_) {
     if (!diag_closed_) {
-      diagPoint("FW-03", "bin-done");
+      diagStream("FW-03", "bin-done", reader_.frames_read(), reader_.bytes_read(), heap_before_, block_before_);
       diag_closed_ = true;
     }
     stream_.stop();

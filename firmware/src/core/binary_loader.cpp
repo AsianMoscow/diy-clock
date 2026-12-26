@@ -1,4 +1,8 @@
 #include "core/binary_loader.h"
+#ifdef ARDUINO
+#include <Arduino.h>
+#include "core/diagnostics.h"
+#endif
 
 #include <string.h>
 
@@ -63,6 +67,9 @@ void SectionLoader::releaseActive() {
 }
 
 TransportStatus SectionLoader::beginRequest() {
+#ifdef ARDUINO
+  diagPoint("FW-03", "load-start");
+#endif
   if (!source_ || !sink_) return TS_ARGUMENT;
   if (active_ != nullptr) return TS_BUSY;
     sink_->reset();
@@ -71,12 +78,7 @@ TransportStatus SectionLoader::beginRequest() {
   retryable_ = false;
   TransportStatus status = source_->begin(path_, timeout_ms_);
   if (status != TS_OK) {
-    source_->close();
-    sink_->discard();
-    state_ = LoadState::Error;
-    last_error_ = status;
-    retryable_ = transport_retryable(status);
-    return status;
+    return fail(status, transport_retryable(status));
   }
   state_ = LoadState::Loading;
   active_ = this;
@@ -98,6 +100,9 @@ TransportStatus SectionLoader::start(FrameSource& source, SectionSink& sink,
 TransportStatus SectionLoader::fail(TransportStatus status, bool retryable) {
   if (source_) source_->close();
   if (sink_) sink_->discard();
+#ifdef ARDUINO
+  diagPoint("FW-03", "load-error");
+#endif
   if (sink_ != nullptr) has_data_ = sink_->hasData();
   releaseActive();
   state_ = LoadState::Error;
@@ -121,6 +126,9 @@ TransportStatus SectionLoader::pump() {
     releaseActive();
     source_->close();
     state_ = LoadState::Ready;
+#ifdef ARDUINO
+    diagPoint("FW-03", "load-ready");
+#endif
     has_data_ = true;
     last_error_ = TS_OK;
     retryable_ = false;
@@ -145,6 +153,9 @@ void SectionLoader::cancel() {
   retryable_ = false;
   frames_ = 0;
   state_ = has_data_ ? LoadState::Ready : LoadState::Idle;
+#ifdef ARDUINO
+  diagPoint("FW-03", "load-cancel");
+#endif
 }
 
 }  // namespace binproto

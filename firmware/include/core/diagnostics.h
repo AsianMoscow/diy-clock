@@ -25,6 +25,8 @@ bool memAvailable(size_t bytes);
 
 // Снимки показывают только наблюдаемые точки, а не все кратковременные пики.
 void diagPoint(const char* module, const char* operation);
+void diagStream(const char* module, const char* operation, uint32_t frames,
+                uint32_t bytes, uint32_t heap_before, uint32_t block_before);
 
 class DiagScope {
 public:
