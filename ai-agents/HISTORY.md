@@ -4,6 +4,16 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-27 — Прошивка: бинарная основа главного экрана (T-054, атом 1, 4.9.18-dev)
+
+- Добавлены `core/binary_source.h/.cpp` (`HttpFrameSource` поверх `BinaryTransport`)
+  и `core/clock_data.h/.cpp` (строгий разбор CLOCK 336 байт по смещениям протокола).
+- `core/server_data.cpp` переведён с JSON `/api/v1/clock` на `/api/v2/clock` через
+  `SectionLoader`/`ClockSink`; `parseNetLevel`/`parseIcon` сохранены для экранов;
+  `app/loop.cpp` больше не загружает историю при старте.
+- Проверено: host-тест `clock_data_host.cpp` на RPi g++ (`-Wall -Wextra -Werror`)
+  OK; сборка `usb`: RAM 69 444/81 920 (84.8%), Flash 975 777/1 044 464 (93.4%).
+
 ## 2026-12-26 — Прошивка: диагностика памяти бинарного потока (T-053, атом 4, 4.9.17-dev)
 
 - В `core/diagnostics` добавлена `diagStream`; `BinaryTransport` печатает в
