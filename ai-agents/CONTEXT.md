@@ -19,6 +19,10 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 
 ## Текущее состояние
 
+- **[T-055](tasks/T-055-ota-dev-default.md), `4.10.11-dev`:** push в `dev` собирает прошивку
+  и автоматически публикует её для OTA; `main` также публикует OTA. Нужно развернуть
+  обновлённый `diy-clock-hook` на VPS.
+
 - **[T-053](tasks/T-053-memory-optimization.md), `4.10.9-dev`:** EEPROM открывается только на
   операцию, история датчиков грузится после первого экрана с повторами, график питания считает
   часы одним проходом; уведомление о памяти появляется после трёх отказов. Нужна проверка на устройстве.
@@ -95,11 +99,12 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   ставит `deploy/windows/release.ps1` или CI на `main` по этому файлу; номеров сборки и `+N` больше нет.
 - **T-005 (2026-12-19):** в Internet checker часов добавлена строка «Свой хост» — часы сами
   запрашивают `/api/v1/status` на `SERVER_HOST:SERVER_PORT`.
-- **T-007 (2026-12-19):** OTA-конвейер GitHub → VPS → RPi → часы работает: webhook
-  `https://clock.example.com/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
-  служба `diy-clock-hook` (:8099). С T-034 push в `dev` только собирает прошивку, push в `main`
-  собирает и публикует `/var/lib/diy-clock/firmware/` для RPi-таймера `diy-clock-ota.timer`
-  (токен `/etc/diy-clock/ota.token`); результаты сборок — в `BUILD.md`. Пароль OTA не задан.
+- **T-007 (2026-12-19), T-055 (2026-12-26):** OTA-конвейер GitHub → VPS → RPi → часы работает:
+  webhook `https://clock.example.com/hooks/dev` (секрет `/etc/diy-clock/webhook.secret`),
+  служба `diy-clock-hook` (:8099). С T-055 push в `dev` и `main` собирает и публикует
+  `/var/lib/diy-clock/firmware/` для RPi-таймера `diy-clock-ota.timer`
+  (токен `/etc/diy-clock/ota.token`): рабочая ветка `dev` прошивает часы автоматически;
+  результаты сборок — в `BUILD.md`. Пароль OTA не задан.
 - **T-008 (2026-12-20, `3.9.11-test`):** тема «Графит», округлые цифры, двухцветные иконки,
   меню 4×2 или 3×3 в праздник, подсветка кнопок и выбор при отпускании. Рисунки генерирует
   `firmware/tools/make_art.py`, превью — `preview.png`. Сборка из отдельной ветки `test`;
@@ -138,7 +143,7 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 - `deploy/` — деплой: `diy-clock-server.service` (systemd, бэкенд :8080), `Caddyfile`
   (HTTPS, `/hooks/dev` и `/ota/*` → хук :8099, остальное → бэкенд), `diy-clock-hook.service`
   и `hook_server.py` (webhook GitHub для `dev`/`main` + выдача OTA-сборок), `build-firmware.sh`
-  (отдельная сборка веток, OTA только из `main`), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
+  (отдельная сборка веток с публикацией для OTA), `ota-update.sh` + `diy-clock-ota.{service,timer}` (RPi:
   раз в минуту забирает сборку и шьёт `ESP8266-Clock-Display.lan`).
 - `VPS.md` — шпаргалка VPS; `README.md` (EN), `README.ru.md` (RU) и `README.es.md` (ES) —
   обзоры и оглавление документации; `assets/diagrams/` — схемы устройства;

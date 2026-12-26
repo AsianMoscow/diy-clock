@@ -22,18 +22,19 @@
   часы берут время из `pool.ntp.org` (запасной вариант в прошивке).
 - **Секреты** (`BILL_LOGIN`, `BILL_PASSWORD`) живут только в `/opt/diy-clock/server/server.conf`
   на VPS (`chmod 600`), в git и в сообщения не попадают.
-- **OTA-конвейер (T-007, T-034):** push в `dev` → GitHub webhook
+- **OTA-конвейер (T-007, T-034, T-055):** push в `dev` или `main` → GitHub webhook
   `https://clock.example.com/hooks/dev` → служба `diy-clock-hook`
   (`deploy/hook_server.py`, `127.0.0.1:8099`, секрет `/etc/diy-clock/webhook.secret`) →
-  `deploy/build-firmware.sh <ветка>`. Push в `dev` только собирает прошивку
-  (артефакты в `/var/lib/diy-clock/builds/dev/artifact/`, OTA не запускается). Push в `main`
-  собирает прошивку и атомарно публикует её в `/var/lib/diy-clock/firmware/` (`firmware.bin`,
-  `espota.py`, `version`, `sha`) → RPi `ota-relay` таймером `diy-clock-ota.timer` раз в
-  минуту забирает сборку по токену `/etc/diy-clock/ota.token` и шьёт
-  `ESP8266-Clock-Display.lan:8266` через `espota.py` (`deploy/ota-update.sh`, состояние в
-  `/var/lib/diy-clock-ota/sha`). Результаты всех автоматических сборок пишутся в корневой
-  `BUILD.md` ветки `dev` служебным коммитом `[skip build]`. Пароль OTA не задан.
-  Секреты и токены не коммитить и не выводить в чат/логи.
+  `deploy/build-firmware.sh <ветка>`. Сборка любой из веток `dev`/`main` после проверки
+  атомарно публикуется в `/var/lib/diy-clock/firmware/` (`firmware.bin`, `espota.py`,
+  `version`, `sha`), а её копия остаётся в `/var/lib/diy-clock/builds/<ветка>/artifact/`.
+  RPi `ota-relay` таймером `diy-clock-ota.timer` раз в минуту забирает последнюю сборку по
+  токену `/etc/diy-clock/ota.token` и шьёт `ESP8266-Clock-Display.lan:8266` через
+  `espota.py` (`deploy/ota-update.sh`, состояние в `/var/lib/diy-clock-ota/sha`). Push в
+  рабочую ветку `dev` по умолчанию сразу запускает автоматическую OTA. Результаты всех
+  автоматических сборок пишутся в корневой `BUILD.md` ветки `dev` служебным коммитом
+  `[skip build]`. Пароль OTA не задан. Секреты и токены не коммитить и не выводить в
+  чат/логи.
 - **Root-команды на VPS в этом окружении** выполняются через постоянное SSH-соединение:
   `ssh -F ~/.ssh/config clock-vps` (ключ смонтирован, известный хост закреплён).
   Не отключай проверку ключа хоста и не создавай новых ключей без нужды.
@@ -287,10 +288,11 @@ curl -fsS http://127.0.0.1:8098/api/v1/week
 3. Сборка на VPS (x86_64) идёт в отдельной рабочей копии ветки
    `/var/lib/diy-clock/builds/<ветка>/src` (production-репозиторий не меняется), с
    `firmware/include/secrets.h` из `/opt/diy-clock/firmware/include/secrets.h`.
-   `dev` сохраняет артефакты в `/var/lib/diy-clock/builds/dev/artifact/` и не трогает OTA.
-   `main` после проверки SHA/версии атомарно публикует артефакты в `/var/lib/diy-clock/firmware/`:
-   `firmware.bin`, `espota.py`, `version`, `sha` (sha — последним). Если во время `pio run`
-   дерево изменилось, сборка не публикуется и считается ошибкой. Лог PlatformIO —
+   После проверки SHA/версии сборка любой ветки (`dev` или `main`) атомарно публикует
+   артефакты в `/var/lib/diy-clock/firmware/`: `firmware.bin`, `espota.py`, `version`, `sha`
+   (sha — последним) и сохраняет копию в `/var/lib/diy-clock/builds/<ветка>/artifact/`.
+   В `version` для `dev` записывается суффикс `-dev`. Если во время `pio run` дерево
+   изменилось, сборка не публикуется и считается ошибкой. Лог PlatformIO —
    `/var/lib/diy-clock/pio-dev.log` или `/var/lib/diy-clock/pio-main.log`, журнал хаба —
    `/var/lib/diy-clock/hook.log`. Результат строкой дописывается в `BUILD.md` (коммит в `dev`
    с `[skip build]`).
@@ -299,8 +301,9 @@ curl -fsS http://127.0.0.1:8098/api/v1/week
    с токеном `/etc/diy-clock/ota.token`, при новом SHA скачивает `firmware.bin` и `espota.py`
    и шьёт `ESP8266-Clock-Display.lan:8266`. Успешный SHA пишется в `/var/lib/diy-clock-ota/sha`,
    повторно та же сборка не шьётся. Журнал: `journalctl -u diy-clock-ota.service`,
-   лог espota: `/var/lib/diy-clock-ota/ota.log`. В `/var/lib/diy-clock/firmware/` попадают
-   только сборки `main`, поэтому `dev` не прошивает часы автоматически.
+   лог espota: `/var/lib/diy-clock-ota/ota.log`. В `/var/lib/diy-clock/firmware/` попадает
+   последняя успешная сборка `dev` или `main`, поэтому push в `dev` автоматически прошивает
+   часы по OTA.
 
 Секреты (вне git, в чат и логи не выводить):
 
@@ -323,7 +326,7 @@ Webhook в GitHub: Settings → Webhooks → Add webhook. Payload URL
 Проверка и ручной запуск:
 
 ```sh
-# собрать ветку dev (без OTA) или main (с публикацией для OTA) вручную
+# собрать ветку dev или main вручную (обе публикуют сборку для OTA)
 /opt/diy-clock/deploy/build-firmware.sh dev
 /opt/diy-clock/deploy/build-firmware.sh main
 # состояние хаба и последней сборки
@@ -345,7 +348,9 @@ cat /var/lib/diy-clock-ota/sha
 
 - Пароль OTA не задан (решение владельца): любой в сети часов может залить прошивку.
   `upload_flags = --auth=…` в `platformio.ini` включается вместе с `OTA_PASSWORD` в `secrets.h`.
-- Сборка идёт из ветки `dev`; `main` в конвейер не попадает.
+- OTA публикует последняя успешная сборка `dev` или `main`; после push в `dev` часы
+  обновляются автоматически, поэтому отдельного подтверждения OTA нет. Для отката
+  используйте `git revert` (или откат OTA-каталога вручную).
 - Если сборка упала (нет `secrets.h`, ошибка компиляции), старая сборка в
   `/var/lib/diy-clock/firmware/` остаётся, RPi её повторно не шьёт (SHA тот же).
 - `deploy/hook_server.py` использует venv бэкенда (`server/venv`, aiohttp).

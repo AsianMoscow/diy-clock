@@ -7,7 +7,7 @@
                             X-Hub-Signature-256, запуск deploy/build-firmware.sh <ветка>
                             в фоне (одна сборка за раз; push во время сборки ждёт очереди).
   POST /hooks/main        — псевдоним того же webhook для новых настроек GitHub.
-                            dev собирается только, main собирается и публикуется для OTA.
+                            dev и main собираются и публикуются для OTA.
   GET  /ota/latest        — {sha, version, size} последней сборки (нужен X-OTA-Token).
   GET  /ota/firmware.bin  — прошивка (нужен X-OTA-Token).
   GET  /ota/espota.py     — скрипт espota для RPi (нужен X-OTA-Token).
@@ -143,8 +143,7 @@ async def hook_handler(request):
         log(f"webhook: служебный коммит в {branch} ({SKIP_MARK}) — пропускаю")
         return web.json_response({"ok": True, "ignored": "skip"})
     after = str(data.get("after", ""))[:12]
-    mode = "сборка и OTA" if branch == "main" else "только сборка"
-    log(f"webhook: push в {branch} ({after}), {mode}")
+    log(f"webhook: push в {branch} ({after}), сборка и OTA")
     builder.trigger(f"push {after}", branch)
     return web.json_response({"ok": True, "building": True, "branch": branch})
 
