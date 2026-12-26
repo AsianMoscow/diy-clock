@@ -1,5 +1,11 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: fixed-point математика и форматирование (T-056, A05, 4.11.3-dev)
+
+- `firmware/asm/math.S`: Q16.16 `fix_mul`, `fix_div`, `fix_from_int`, `fix_to_int` на целочисленных инструкциях Xtensa (`mull`, `mulsh`, `muluh` не понадобился).
+- `firmware/asm/fmt.S`: `fmt_u32`, `fmt_i32`, `fmt_hex32` — запись в буфер без `snprintf`; возвращают указатель на завершающий NUL.
+- Проверено: `pio run -e usb` — сборка успешна.
+
 ## 2026-12-26 — Прошивка: собственный рантайм на ассемблере (T-056, A04, 4.11.2-dev)
 
 - `firmware/asm/runtime.S`: реализованы `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`, `strcpy`, `strncpy`, `__mulsi3`, `__udivsi3`, `__umodsi3`, `__divsi3`, `__modsi3` и FNV-1a 32 (`fnv1a32`, `fnv1a32_seed`) — без `libgcc`/newlib.
