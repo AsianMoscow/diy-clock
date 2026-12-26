@@ -285,7 +285,7 @@ void openDayView() {
     if (!cal.sel) return;
     if (!dv.buf) {                    // один блок: меньше риск фрагментации heap
         const size_t need = DV_BUF + sizeof(DvLine) * DV_LINES;
-        if (!memAvailable(need)) return;
+        if (!memAvailable(need, MO_DAYVIEW)) return;
         dv.buf = (char*)malloc(need);
         if (!dv.buf) return;          // памяти не хватило — остаёмся в календаре
         dv.lines = (DvLine*)(dv.buf + DV_BUF);

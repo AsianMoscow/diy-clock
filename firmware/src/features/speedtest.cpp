@@ -18,7 +18,7 @@ bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocumen
         strlcpy(err, "Нет Wi-Fi", errN);
         return false;
     }
-    if (!memAvailable(3072)) {
+    if (!memAvailable(3072, MO_SPEED)) {
         strlcpy(err, "Мало памяти", errN);
         return false;
     }

@@ -20,7 +20,7 @@ bool fetchForecast() {
         strlcpy(fcd.err, "Нет Wi-Fi", sizeof(fcd.err));
         return false;
     }
-    if (!memAvailable(4096)) {
+    if (!memAvailable(4096, MO_FORECAST)) {
         strlcpy(fcd.err, "Мало памяти", sizeof(fcd.err));
         return false;
     }
@@ -188,7 +188,7 @@ void drawWeatherPopup() {
 
 bool fetchWeek() {
     if (WiFi.status() != WL_CONNECTED) return false;
-    if (!memAvailable(4096)) return false;
+    if (!memAvailable(4096, MO_WEEK)) return false;
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);

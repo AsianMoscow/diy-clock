@@ -22,7 +22,7 @@ bool requestHistory(int hours, int points) {
         strlcpy(hist24.err, "Нет Wi-Fi", sizeof(hist24.err));
         return false;
     }
-    if (!memAvailable(3072)) {
+    if (!memAvailable(3072, MO_HISTORY)) {
         strlcpy(hist24.err, "Мало памяти", sizeof(hist24.err));
         return false;
     }

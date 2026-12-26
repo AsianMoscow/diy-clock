@@ -54,7 +54,7 @@ bool fetchData() {
         linkHealthReport(false, LF_WIFI);
         return false;
     }
-    if (!memAvailable(2560)) {
+    if (!memAvailable(2560, MO_DATA)) {
         strlcpy(linkErr, "Мало памяти", sizeof(linkErr));
         diagSample("сеть: память");
         linkHealthReport(false, LF_MEMORY);

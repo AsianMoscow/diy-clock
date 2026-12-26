@@ -11,7 +11,7 @@ bool fetchNet(bool force, bool reportErrors) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
         return false;
     }
-    if (!memAvailable(4096)) {
+    if (!memAvailable(4096, MO_NET)) {
         strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
         return false;
     }
@@ -223,7 +223,7 @@ bool postReboot() {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
         return false;
     }
-    if (!memAvailable(1024)) {
+    if (!memAvailable(1024, MO_NET)) {
         strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
         return false;
     }

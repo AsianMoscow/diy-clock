@@ -9,7 +9,7 @@ bool fetchQuote(bool rnd, int idx) {
         strlcpy(qs.err, "Нет Wi-Fi", sizeof(qs.err));
         return false;
     }
-    if (!memAvailable(3072)) {
+    if (!memAvailable(3072, MO_QUOTES)) {
         strlcpy(qs.err, "Мало памяти", sizeof(qs.err));
         return false;
     }
