@@ -4,6 +4,7 @@
 #include "core/link_health.h"
 #include "core/notifications.h"
 #include "core/power.h"
+#include "app/history_request.h"
 #include "features/net_check.h"
 #include "features/notifications_screen.h"
 
@@ -113,14 +114,26 @@ void appLoop() {
     // История датчиков больше не задерживает первый экран: грузим в фоне по одному запросу.
     static bool bootHistory = true;
     static bool historyAttempted = false;
+    static uint8_t historyFails = 0;
+    static uint32_t historyRetryAt = 0;
+    if (bootHistory && historyMatches(HISTORY_DAY_HOURS, HISTORY_DAY_POINTS))
+        bootHistory = false;
     if (!netDone && bootHistory && timeValid() && !logo.shown && !dv.open &&
-        WiFi.status() == WL_CONNECTED) {
+        WiFi.status() == WL_CONNECTED && (int32_t)(millis() - historyRetryAt) >= 0) {
         if (!historyAttempted) diagStage("до фоновой истории");
         historyAttempted = true;
         const bool ok = fetchHistory();
-        bootHistory = false;
         diagStage("фоновая история датчиков");
-        if (!ok) Serial.printf("History: %s\n", hist24.err);
+        if (ok) {
+            bootHistory = false;
+            historyFails = 0;
+        } else {
+            static const uint16_t retry[] = {2000, 5000, 15000, 60000};
+            const uint8_t idx = historyFails < 4 ? historyFails : 3;
+            if (historyFails < 255) ++historyFails;
+            historyRetryAt = millis() + retry[idx];
+            Serial.printf("History: %s, повтор через %u мс\n", hist24.err, retry[idx]);
+        }
         netDone = true;
     }
 

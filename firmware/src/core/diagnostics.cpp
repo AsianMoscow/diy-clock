@@ -64,9 +64,14 @@ const char* memOpName(uint8_t op) {
     }
 }
 
+static uint8_t memFails[MO_COUNT];
+
 bool memAvailable(size_t bytes, MemOp op) {
     const uint32_t f = ESP.getFreeHeap(), b = ESP.getMaxFreeBlockSize();
-    if (b > bytes && f > bytes + 2048) return true;
+    if (b > bytes && f > bytes + 2048) {
+        if (op < MO_COUNT) memFails[op] = 0;
+        return true;
+    }
     hd.oomBlocked++;
     hd.oomHeap = f;
     hd.oomBlock = b;
@@ -76,6 +81,7 @@ bool memAvailable(size_t bytes, MemOp op) {
     Serial.printf("RAM: отказ %s: нужно %u, heap %u, block %u, причина %u\n",
                   memOpName(op), (unsigned)bytes, (unsigned)f, (unsigned)b,
                   (unsigned)hd.oomReason);
-    notifyAdd(NT_MEMORY, 0, op);
+    // Кратковременная нехватка после запуска не должна сразу пугать уведомлением.
+    if (op < MO_COUNT && ++memFails[op] >= 3) notifyAdd(NT_MEMORY, 0, op);
     return false;
 }
