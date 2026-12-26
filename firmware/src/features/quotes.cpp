@@ -1,59 +1,114 @@
 #include "app/app.h"
+#include "core/binary_loader.h"
+#include "core/binary_source.h"
+#include "core/blob_data.h"
 #include "core/diagnostics.h"
 #include "core/notifications.h"
 
 QuoteState qs;
 
-bool fetchQuote(bool rnd, int idx) {
-    if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(qs.err, "Нет Wi-Fi", sizeof(qs.err));
-        return false;
+class QuoteSink : public binproto::SectionSink {
+ public:
+  binproto::QuoteMetaPayload meta{};
+  bool got_meta=false, got_blob=false;
+  uint16_t next_offset=0, staged_len=0;
+  char staged_text[912]={};
+  char staged_author[80]={};
+  char error[40]={};
+
+  void reset() override {
+    got_meta=got_blob=false;
+    next_offset=staged_len=0;
+    staged_text[0]=staged_author[0]=error[0]='\0';
+  }
+  bool fail(const char* msg) {
+    if (!error[0]) strlcpy(error, msg, sizeof(error));
+    return false;
+  }
+  bool accept(const binproto::FrameInfo& frame) override {
+    binproto::PayloadView view(frame.payload, frame.header.payload_len);
+    if (!got_meta) {
+      if (frame.header.type != binproto::FT_QUOTE_META) return fail("Ошибка ответа сервера");
+      if (!binproto::parse_quote_meta(view, meta)) return fail("Ошибка ответа сервера");
+      got_meta=true;
+      if (meta.author_len >= sizeof(staged_author)) return fail("Ошибка ответа сервера");
+      if (meta.author_len) memcpy(staged_author, meta.author, meta.author_len);
+      staged_author[meta.author_len]='\0';
+      return true;
     }
-    if (!memAvailable(3072)) {
-        strlcpy(qs.err, "Мало памяти", sizeof(qs.err));
-        return false;
+    if (frame.header.type != binproto::FT_BLOB_CHUNK) return fail("Ошибка ответа сервера");
+    if (meta.count == 0) return fail("Ошибка ответа сервера");
+    binproto::BlobChunkPayload chunk{};
+    if (!binproto::parse_blob_chunk(view, chunk)) return fail("Ошибка ответа сервера");
+    if (chunk.total != meta.text_len) return fail("Ошибка ответа сервера");
+    if (!got_blob && chunk.offset != 0) return fail("Ошибка ответа сервера");
+    if (chunk.offset != next_offset) return fail("Ошибка ответа сервера");
+    got_blob=true;
+    for (uint16_t i=0; i<chunk.length;) {
+      uint8_t c=chunk.data[i];
+      uint16_t need=1;
+      if ((c & 0xE0)==0xC0) need=2;
+      else if ((c & 0xF0)==0xE0) need=3;
+      else if ((c & 0xF8)==0xF0) need=4;
+      if (i+need > chunk.length) break;
+      if (staged_len+need < sizeof(staged_text)) {
+        memcpy(staged_text+staged_len, chunk.data+i, need);
+        staged_len += need;
+      }
+      i += need;
     }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    http.useHTTP10(true);
-    char path[48];
-    if (rnd) snprintf(path, sizeof(path), "/api/v1/quote?random=1");
-    else snprintf(path, sizeof(path), "/api/v1/quote?i=%d", idx);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
-        strlcpy(qs.err, "Неверный адрес", sizeof(qs.err));
-        notifyAdd(NT_QUOTES);
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code = http.GET();
-    if (code != HTTP_CODE_OK) {
-        if (code < 0) strlcpy(qs.err, "Сервер недоступен", sizeof(qs.err));
-        else snprintf(qs.err, sizeof(qs.err), tr("Ошибка сервера: HTTP %d"), code);
-        http.end();
-        notifyAdd(NT_QUOTES);
-        return false;
-    }
-    JsonDocument filter;
-    filter["count"] = true;
-    filter["i"] = true;
-    filter["text"] = true;
-    filter["author"] = true;
-    JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream(),
-                                             DeserializationOption::Filter(filter));
-    http.end();
-    if (e) {
-        strlcpy(qs.err, "Ошибка ответа сервера", sizeof(qs.err));
-        notifyAdd(NT_QUOTES);
-        return false;
-    }
-    qs.count = doc["count"] | 0;
-    qs.i = doc["i"] | 0;
-    strlcpy(qs.text, doc["text"] | "", sizeof(qs.text));
-    strlcpy(qs.author, doc["author"] | "", sizeof(qs.author));
-    qs.err[0] = '\0';
+    next_offset = chunk.offset + chunk.length;
     return true;
+  }
+  bool commit() override {
+    if (!got_meta) return fail("Ошибка ответа сервера");
+    if (meta.text_len > 0) {
+      if (!got_blob || next_offset != meta.text_len) return fail("Ошибка ответа сервера");
+    } else if (next_offset != 0) {
+      return fail("Ошибка ответа сервера");
+    }
+    staged_text[staged_len]='\0';
+    qs.count=(int)meta.count;
+    qs.i=(int)meta.index;
+    strlcpy(qs.text, staged_text, sizeof(qs.text));
+    strlcpy(qs.author, staged_author, sizeof(qs.author));
+    qs.err[0]='\0';
+    return true;
+  }
+  void discard() override { got_blob=false; next_offset=0; }
+  bool hasData() const override { return qs.text[0] != '\0' || qs.count > 0; }
+};
+
+QuoteSink& quoteSink() { static QuoteSink sink; return sink; }
+binproto::SectionLoader& quoteLoader() { static binproto::SectionLoader loader; return loader; }
+
+bool fetchQuote(bool rnd, int idx) {
+  if (WiFi.status()!=WL_CONNECTED) { strlcpy(qs.err,"Нет Wi-Fi",sizeof(qs.err)); return false; }
+  if (!memAvailable(1024)) { strlcpy(qs.err,"Мало памяти",sizeof(qs.err)); return false; }
+  char path[48];
+  if (rnd) snprintf(path,sizeof(path),"/api/v2/quote?random=1");
+  else snprintf(path,sizeof(path),"/api/v2/quote?i=%d",idx);
+  QuoteSink& sink=quoteSink();
+  binproto::SectionLoader& loader=quoteLoader();
+  binproto::HttpFrameSource& source=binproto::httpSource();
+  binproto::TransportStatus st=loader.start(source,sink,path,HTTP_TIMEOUT_MS);
+  while (st==binproto::TS_OK) st=loader.pump();
+  if (st==binproto::TS_END) return true;
+  if (sink.error[0]) {
+    strlcpy(qs.err,sink.error,sizeof(qs.err));
+  } else if (st==binproto::TS_HTTP_STATUS) {
+    int code=source.httpStatus();
+    if (code>0) snprintf(qs.err,sizeof(qs.err),tr("Ошибка сервера: HTTP %d"),code);
+    else strlcpy(qs.err,"Сервер недоступен",sizeof(qs.err));
+  } else if (st==binproto::TS_ARGUMENT) {
+    strlcpy(qs.err,"Неверный адрес",sizeof(qs.err));
+  } else if (st==binproto::TS_NETWORK || st==binproto::TS_TIMEOUT || st==binproto::TS_BUSY) {
+    strlcpy(qs.err,"Сервер недоступен",sizeof(qs.err));
+  } else {
+    strlcpy(qs.err,"Ошибка ответа сервера",sizeof(qs.err));
+  }
+  notifyAdd(NT_QUOTES);
+  return false;
 }
 
 void buildQuoteLines(FontId f, uint8_t lh) {

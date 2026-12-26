@@ -4,6 +4,16 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-26 — Бинарные цитата и факты дня (T-054, атом 4, 4.9.21-dev)
+
+- Добавлены `core/blob_data.h/.cpp` (разбор `QUOTE_META` и `BLOB_CHUNK`).
+- `features/quotes.cpp` переведён на `/api/v2/quote`: `QUOTE_META` + `BLOB_CHUNK`,
+  staging до commit, автор до 79 байт, текст UTF-8 до 911 байт.
+- `features/dayview.cpp` переведён на `/api/v2/day`: только `BLOB_CHUNK`,
+  накопление в `dv.buf`, разбор строк сохранён.
+- Проверено: host-тест `blob_data_host.cpp` OK; сборка `usb` RAM 72 556/81 920,
+  Flash 974 473/1 044 464; `git diff --check`.
+
 ## 2026-12-26 — Бинарный прогноз (T-054, атом 3, 4.9.20-dev)
 
 - Добавлены `core/forecast_data.h/.cpp`: разбор `FORECAST` (152 байта) и

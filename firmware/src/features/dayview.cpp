@@ -1,4 +1,7 @@
 #include "app/app.h"
+#include "core/binary_loader.h"
+#include "core/binary_source.h"
+#include "core/blob_data.h"
 #include "core/diagnostics.h"
 
 DvSwipe dsw;
@@ -77,70 +80,101 @@ bool dvIsYearItem(const char* p, const char* end) {   // «1961 — …»
     return q > p && q - p <= 4 && end - q > 4 && !strncmp(q, " — ", 5);
 }
 
-bool dvFetch(int m, int d) {
-    if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(dv.err, "Нет Wi-Fi", sizeof(dv.err));
-        return false;
-    }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(15000);           // первый запрос дня сервер ходит в Википедию
-    http.useHTTP10(true);
-    char path[48];
-    snprintf(path, sizeof(path), "/api/v1/day?m=%d&d=%d&fmt=txt", m, d);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
-        strlcpy(dv.err, "Неверный адрес", sizeof(dv.err));
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code = http.GET();
-    if (code != HTTP_CODE_OK) {
-        if (code == 404) strlcpy(dv.err, "Обновите сервер", sizeof(dv.err));
-        else if (code < 0) strlcpy(dv.err, "Сервер недоступен", sizeof(dv.err));
-        else snprintf(dv.err, sizeof(dv.err), tr("Ошибка сервера: HTTP %d"), code);
-        http.end();
-        return false;
-    }
-    const int start = dv.used;
-    WiFiClient& s = http.getStream();
-    unsigned long t0 = millis();
-    while (dv.used < DV_BUF - 1 && millis() - t0 < 15000) {
-        int a = s.available();
-        if (a > 0) {
-            dv.used += s.readBytes(dv.buf + dv.used, min(a, DV_BUF - 1 - dv.used));
-            t0 = millis();
-        } else if (!s.connected()) {
-            break;
-        } else {
-            service();
-        }
-    }
-    http.end();
+class DaySink : public binproto::SectionSink {
+ public:
+  int start=0;
+  uint16_t total=0, next_offset=0;
+  bool got_chunk=false;
+  char error[40]={};
 
-    // Разбор по строкам
-    int p = start;
-    const int end = dv.used;
-    while (p < end) {
-        int e = p;
-        while (e < end && dv.buf[e] != '\n') e++;
-        int len = e - p;
-        if (len && dv.buf[e - 1] == '\r') len--;
-        if (len > 0) {
-            const char* s0 = dv.buf + p;
-            if (*s0 == '!') {                                  // сервер: ошибка
-                int k = min(len - 1, (int)sizeof(dv.err) - 1);
-                memcpy(dv.err, s0 + 1, k);
-                dv.err[k] = '\0';
-            } else if (len > 2 && s0[0] == '#' && s0[1] == ' ') {
-                dvWrap(p + 2, len - 2, DK_HEAD, DK_HEAD);
-            } else {
-                if (dv.count && dv.lines[dv.count - 1].kind != DK_HEAD) dvAddLine(p, 0, DK_GAP);
-                dvWrap(p, len, dvIsYearItem(s0, s0 + len) ? DK_YEAR : DK_TEXT, DK_TEXT);
-            }
-        }
-        p = e + 1;
+  void reset() override { total=0; next_offset=0; got_chunk=false; error[0]='\0'; }
+  bool fail(const char* msg) { if (!error[0]) strlcpy(error,msg,sizeof(error)); return false; }
+  bool accept(const binproto::FrameInfo& frame) override {
+    if (frame.header.type != binproto::FT_BLOB_CHUNK) return fail("Ошибка ответа сервера");
+    binproto::BlobChunkPayload chunk{};
+    if (!binproto::parse_blob_chunk(binproto::PayloadView(frame.payload,frame.header.payload_len),chunk))
+      return fail("Ошибка ответа сервера");
+    if (!got_chunk) {
+      if (chunk.offset != 0) return fail("Ошибка ответа сервера");
+      total=chunk.total;
+      got_chunk=true;
+    } else if (chunk.total != total) {
+      return fail("Ошибка ответа сервера");
     }
-    return !dv.err[0];
+    if (chunk.offset != next_offset) return fail("Ошибка ответа сервера");
+    int dest=start + (int)chunk.offset;
+    int cap=DV_BUF-1-dest;
+    if (cap > 0) {
+      int n=chunk.length < cap ? chunk.length : cap;
+      memcpy(dv.buf+dest,chunk.data,(size_t)n);
+    }
+    next_offset = chunk.offset + chunk.length;
+    return true;
+  }
+  bool commit() override {
+    if (!got_chunk) return fail("Ошибка ответа сервера");
+    if (next_offset != total) return fail("Ошибка ответа сервера");
+    int end=start+(int)total;
+    if (end > DV_BUF-1) end=DV_BUF-1;
+    dv.used=end;
+    return true;
+  }
+  void discard() override { got_chunk=false; total=0; next_offset=0; }
+  bool hasData() const override { return start < dv.used; }
+};
+
+DaySink& daySink() { static DaySink sink; return sink; }
+binproto::SectionLoader& dayLoader() { static binproto::SectionLoader loader; return loader; }
+
+bool dvFetch(int m, int d) {
+  dv.err[0]='\0';
+  if (WiFi.status()!=WL_CONNECTED) { strlcpy(dv.err,"Нет Wi-Fi",sizeof(dv.err)); return false; }
+  char path[48];
+  snprintf(path,sizeof(path),"/api/v2/day?m=%d&d=%d",m,d);
+  DaySink& sink=daySink();
+  sink.start=dv.used;
+  binproto::SectionLoader& loader=dayLoader();
+  binproto::HttpFrameSource& source=binproto::httpSource();
+  binproto::TransportStatus st=loader.start(source,sink,path,15000);
+  while (st==binproto::TS_OK) st=loader.pump();
+  if (st != binproto::TS_END) {
+    if (sink.error[0]) {
+      strlcpy(dv.err,sink.error,sizeof(dv.err));
+    } else if (st==binproto::TS_HTTP_STATUS) {
+      int code=source.httpStatus();
+      if (code==404) strlcpy(dv.err,"Обновите сервер",sizeof(dv.err));
+      else if (code<0) strlcpy(dv.err,"Сервер недоступен",sizeof(dv.err));
+      else snprintf(dv.err,sizeof(dv.err),tr("Ошибка сервера: HTTP %d"),code);
+    } else if (st==binproto::TS_NETWORK || st==binproto::TS_TIMEOUT || st==binproto::TS_BUSY) {
+      strlcpy(dv.err,"Сервер недоступен",sizeof(dv.err));
+    } else if (st==binproto::TS_ARGUMENT) {
+      strlcpy(dv.err,"Неверный адрес",sizeof(dv.err));
+    } else {
+      strlcpy(dv.err,"Ошибка ответа сервера",sizeof(dv.err));
+    }
+    return false;
+  }
+  const int start=dv.used;  // не используется: оставлено для парсинга ниже
+  (void)start;
+  int p=sink.start; const int end=dv.used;
+  while (p<end) {
+    int e=p; while (e<end && dv.buf[e]!='\n') e++;
+    int len=e-p; if (len && dv.buf[e-1]=='\r') len--;
+    if (len>0) {
+      const char* s0=dv.buf+p;
+      if (*s0=='!') {
+        int k=min(len-1,(int)sizeof(dv.err)-1);
+        memcpy(dv.err,s0+1,(size_t)k); dv.err[k]='\0';
+      } else if (len>2 && s0[0]=='#' && s0[1]==' ') {
+        dvWrap(p+2,len-2,DK_HEAD,DK_HEAD);
+      } else {
+        if (dv.count && dv.lines[dv.count-1].kind!=DK_HEAD) dvAddLine(p,0,DK_GAP);
+        dvWrap(p,len,dvIsYearItem(s0,s0+len)?DK_YEAR:DK_TEXT,DK_TEXT);
+      }
+    }
+    p=e+1;
+  }
+  return !dv.err[0];
 }
 
 void dvBuild() {
