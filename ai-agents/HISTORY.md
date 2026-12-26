@@ -1,5 +1,12 @@
 # История изменений
 
+## 2026-12-26 — Прошивка: статическая модель памяти и диагностика (T-056, A06, 4.11.4-dev)
+
+- `firmware/asm/ld/asm.ld`: определены границы `_dram_start/_dram_end/_stack_top`, сохранена раскладка DRAM до `0x3FFFE000`.
+- `firmware/asm/diag.S`: `diag_used_dram`, `diag_free_dram`, `diag_print_mem` (вывод через ROM `ets_printf`); вызов добавлен в старт после приветствия.
+- Во всех ассемблерных секциях с литералами добавлено выравнивание `.align 4` (исправляет `l32r: misaligned literal target`).
+- Проверено: `pio run -e usb` — сборка успешна, RAM 106 Б, Flash 390 Б.
+
 ## 2026-12-26 — Прошивка: fixed-point математика и форматирование (T-056, A05, 4.11.3-dev)
 
 - `firmware/asm/math.S`: Q16.16 `fix_mul`, `fix_div`, `fix_from_int`, `fix_to_int` на целочисленных инструкциях Xtensa (`mull`, `mulsh`, `muluh` не понадобился).

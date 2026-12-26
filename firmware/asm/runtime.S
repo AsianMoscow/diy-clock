@@ -5,6 +5,7 @@
    а также FNV-1a 32 (им же считается CRC истории давления в RTC). */
 
     .section .text.runtime, "ax", @progbits
+    .align 4
     .literal_position
     .literal .Lfnv_basis, 0x811c9dc5
     .literal .Lfnv_prime, 0x01000193

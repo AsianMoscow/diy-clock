@@ -35,11 +35,13 @@ _DoubleExceptionVector:
     j exception_halt
 
     .section .text.app_entry, "ax", @progbits
+    .align 4
     .literal_position
     .literal .Lbss_start, _bss_start
     .literal .Lbss_end, _bss_end
     .literal .Lboot_msg, boot_msg
     .literal .Lexc_msg, exc_msg
+    .literal .Ldiag_mem, diag_print_mem
     .global app_entry
     .type app_entry, @function
 app_entry:
@@ -66,6 +68,8 @@ app_entry:
 
     l32r    a2, .Lboot_msg
     call0   ets_printf
+    l32r    a0, .Ldiag_mem
+    callx0  a0
 
 .Lidle:
     j       .Lidle

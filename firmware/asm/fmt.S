@@ -3,6 +3,7 @@
 /* Этап A05: целочисленное форматирование в буфер (десятичное, знаковое, hex). */
 
     .section .text.fmt, "ax", @progbits
+    .align 4
     .literal_position
 
 /* char* fmt_u32(char* out, uint32_t v) — возвращает указатель на NUL */

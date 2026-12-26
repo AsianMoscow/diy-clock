@@ -26,6 +26,10 @@ ENTRY(app_entry)
 
 SECTIONS
 {
+  _dram_start = 0x3FFE8000;
+  _dram_end = 0x3FFFE000;
+  _stack_top = 0x3FFFEB30;
+
   .data : ALIGN(4)
   {
     _data_start = ABSOLUTE(.);

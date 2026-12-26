@@ -3,6 +3,7 @@
 /* Этап A05: целочисленная fixed-point математика Q16.16 без libm/soft-float. */
 
     .section .text.math, "ax", @progbits
+    .align 4
     .literal_position
 
 /* int32_t fix_mul(int32_t a, int32_t b) — (a*b) >> 16 */
