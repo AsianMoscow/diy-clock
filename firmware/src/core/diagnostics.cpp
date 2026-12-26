@@ -76,6 +76,6 @@ bool memAvailable(size_t bytes, MemOp op) {
     Serial.printf("RAM: отказ %s: нужно %u, heap %u, block %u, причина %u\n",
                   memOpName(op), (unsigned)bytes, (unsigned)f, (unsigned)b,
                   (unsigned)hd.oomReason);
-    notifyAdd(NT_MEMORY);
+    notifyAdd(NT_MEMORY, 0, op);
     return false;
 }

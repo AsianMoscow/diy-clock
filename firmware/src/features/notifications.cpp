@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/diagnostics.h"
 #include "app/clock_actions.h"
 #include "core/inet_state.h"
 #include "core/notifications.h"
@@ -91,6 +92,9 @@ static void drawList() {
         tft.fillSmoothCircle(NTC_LIST_X + 8, ry + 23, 6, noticeColor(n.type), C_CARD);
         char title[48];
         noticeTitle(n.type, title, sizeof(title));
+        if (n.type == NT_MEMORY && notifyReasonAt(idx))
+            snprintf(title, sizeof(title), "%s: %s", tr("Мало памяти"),
+                     tr(memOpName(notifyReasonAt(idx))));
         trimTo(title, F_S, NTC_TEXT_W);
         txt(title, NTC_TEXT_X, ry + 1, F_S, C_TEXT, C_CARD, TL_DATUM);
         char meta[96];

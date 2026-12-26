@@ -669,3 +669,12 @@ RAM/стек	RAM/stack	RAM/pila
 Запуск без света	Started without mains	Inicio sin suministro
  · без света %02lu:%02lu	 · outage %02lu:%02lu	 · sin luz %02lu:%02lu
  · с запуска %02lu:%02lu	 · since boot %02lu:%02lu	 · desde inicio %02lu:%02lu
+Мало памяти	Low memory	Poca memoria
+данные сервера	server data	datos del servidor
+история датчиков	sensor history	historial de sensores
+цитаты	quotes	citas
+прогноз погоды	weather forecast	previsión del tiempo
+календарь природы	nature calendar	calendario de la naturaleza
+проверка сети	network check	verificación de red
+тест скорости	speed test	prueba de velocidad
+карточка дня	day card	ficha del día

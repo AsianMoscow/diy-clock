@@ -41,8 +41,9 @@ static_assert(sizeof(Notice) == 12, "Notice must stay compact");
 static_assert(sizeof(Notice) * NOTICE_MAX <= 512, "Notifications must fit 512 bytes RAM");
 
 void notifyBegin();
-void notifyAdd(NoticeType type, uint32_t durSec = 0);
+void notifyAdd(NoticeType type, uint32_t durSec = 0, uint8_t reason = 0);
 void notifyClear();
+uint8_t notifyReasonAt(uint8_t i);
 void notifyMarkRead();
 uint8_t notifyCount();
 const Notice& notifyAt(uint8_t i);
