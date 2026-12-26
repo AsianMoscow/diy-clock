@@ -190,7 +190,7 @@ void notificationsTouch(int x, int y) {
 
 void drawBellButton() {
     bool unread = notifyUnread();
-    int x = tmr.running ? ClockActions::bellRunX : ClockActions::bellX;
+    int x = ClockActions::bellRunX;
     if (drawnAlready(x, NET_BTN_Y, hashMix(0xBE11u, unread ? 1u : 0u))) return;
     tft.fillRect(x - 1, NET_BTN_Y - 1, ClockActions::bellW + 2, NET_BTN_H + 2, C_BG);
     panel(x, NET_BTN_Y, ClockActions::bellW, NET_BTN_H);

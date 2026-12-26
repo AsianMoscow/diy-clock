@@ -3,12 +3,14 @@
 #include "core/inet_state.h"
 #include "core/link_health.h"
 #include "core/notifications.h"
+#include "core/power.h"
 #include "features/net_check.h"
 #include "features/notifications_screen.h"
 
 void appSetup() {
     Serial.begin(74880);
     Serial.printf("\nDIY Clock %s (git %s, %s)\n", FW_FULL, FW_GIT, FW_DATE);
+    Power::begin();
 
 #if BMP_USE_SPI
     pinMode(BMP_CS_PIN, OUTPUT);       // BMP280 не должен слушать обмен с дисплеем
@@ -62,6 +64,7 @@ void appSetup() {
 }
 
 void appLoop() {
+    Power::tick();
     static unsigned long lastInteraction = 0;
     static unsigned long lastDht = 0;
     static unsigned long lastBaro = 0;

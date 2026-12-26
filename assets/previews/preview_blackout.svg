@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="100" viewBox="0 0 420 100">
+  <rect width="420" height="100" fill="#EDF2F7"/>
+  <text x="12" y="18" font-family="sans-serif" font-size="14" fill="#52647A">Схема индикатора: сеть / питание от АКБ</text>
+  <rect x="12" y="33" width="84" height="36" rx="12" fill="#FFFFFF"/>
+  <path d="M30 43 L23 53 L29 53 L25 62 L37 50 L31 50 Z" fill="#087D55"/>
+  <rect x="120" y="33" width="84" height="36" rx="12" fill="#FFFFFF"/>
+  <rect x="128" y="46" width="21" height="12" rx="2" fill="none" stroke="#182536"/>
+  <rect x="149" y="50" width="2" height="4" fill="#182536"/>
+  <rect x="130" y="48" width="10" height="8" fill="#087D55"/>
+  <text x="153" y="57" font-family="sans-serif" font-size="14" fill="#182536">1h22m</text>
+</svg>
