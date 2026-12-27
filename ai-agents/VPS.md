@@ -1,13 +1,22 @@
 # Сервер часов на VPS
 
+> **Текущее состояние (2026-12-27, T-055):** API и данные часов перенесены на Raspberry Pi
+> (`192.168.1.200:8080`). На VPS `diy-clock-server` и `diy-clock-week` остановлены и
+> выключены; активен только `diy-clock-hook` (webhook, сборка, OTA-конвейер). Разделы про
+> установку и обслуживание старого API VPS ниже оставлены для истории и отката.
+
+
 ## Правила эксплуатации для агентов
 
-- **VPS (production):** `203.0.113.10` (hostname `clock-vps`), проект в `/opt/diy-clock`.
-  Сервер работает из ветки `dev` под пользователем `diyclock`.
-- **Служба:** `diy-clock-server` (исходник `deploy/diy-clock-server.service`, установленная копия
-  `/etc/systemd/system/diy-clock-server.service`), слушает `0.0.0.0:8080` напрямую.
-- **Часы** ходят на `http://203.0.113.10:8080` (прошивка умеет только HTTP, без TLS);
-  порт `8080/tcp` открыт в ufw. Caddy для часов не используется.
+- **VPS (только OTA-инфраструктура):** `203.0.113.10` (hostname `clock-vps`), проект в
+  `/opt/diy-clock`. Активна служба `diy-clock-hook` (webhook, сборка, OTA). Старые
+  `diy-clock-server` и `diy-clock-week` остановлены и выключены.
+- **Старая служба API** `diy-clock-server` (`deploy/diy-clock-server.service`) больше не
+  запускается; использовать RPi `diy-clock-pi.service` (раздел ниже). Порт `8080/tcp` на
+  VPS для часов не нужен.
+- **Часы** ходят по локальной сети на RPi `http://192.168.1.200:8080` (только HTTP, бинарный
+  `/api/v2`); порт закрыт firewall'ом RPi для всех, кроме LAN `192.168.1.0/24`. Caddy на VPS
+  обслуживает только `/hooks/dev` и `/ota/*` → `diy-clock-hook` (`:8099`).
 - **Caddy** обслуживает только HTTPS для браузера и `/api/v1/status`:
   `https://clock.example.com` (`:443`) → `127.0.0.1:8080`. Блок — `deploy/Caddyfile`,
   установленная копия — `/etc/caddy/Caddyfile`. Порт 8080 Caddy не занимает.
@@ -20,8 +29,10 @@
 - **Роутерные функции на VPS отключены:** в `server.conf` нет `@awg3pl` в `NET_CHECKS`,
   нет `REBOOT_TOKEN`, нет `OOKLA_*` (бинарника speedtest на VPS нет). NTP на VPS не поднимаем:
   часы берут время из `pool.ntp.org` (запасной вариант в прошивке).
-- **Секреты** (`BILL_LOGIN`, `BILL_PASSWORD`) живут только в `/opt/diy-clock/server/server.conf`
-  на VPS (`chmod 600`), в git и в сообщения не попадают.
+- **Секреты** (`BILL_LOGIN`, `BILL_PASSWORD`) живут в `/etc/diy-clock/diy-clock.conf` на RPi
+  (`root:diyclock`, `0640`) и в резервной копии `/root/diy-clock-backups/handover-20261227`;
+  в git и в сообщения не попадают. Копия прежнего `/opt/diy-clock/server/server.conf` на VPS —
+  только для отката.
 - **OTA-конвейер (T-007, T-034):** push в `dev` → GitHub webhook
   `https://clock.example.com/hooks/dev` → служба `diy-clock-hook`
   (`deploy/hook_server.py`, `127.0.0.1:8099`, секрет `/etc/diy-clock/webhook.secret`) →
@@ -40,14 +51,17 @@
 - После изменения сервера или unit-файла: `systemctl restart diy-clock-server`.
   После изменения `deploy/Caddyfile`: синхронизируй блок в `/etc/caddy/Caddyfile`,
   `caddy validate --config /etc/caddy/Caddyfile`, `systemctl reload caddy`.
-- **Проверка после деплоя:**
+- **Проверка после деплоя (OTA/хук):**
 
 ```sh
-systemctl status diy-clock-server --no-pager
-journalctl -u diy-clock-server -n 50 --no-pager
-curl -fsS https://clock.example.com/api/v1/status
-curl -fsS http://203.0.113.10:8080/api/v1/status
+systemctl status diy-clock-hook --no-pager
+curl -s https://clock.example.com/ota/health
+# API часов проверяется на RPi (см. раздел Raspberry Pi)
+curl -fsS http://192.168.1.200:8080/api/v2/status
 ```
+
+- **Проверка старого API VPS (выключен):** `systemctl status diy-clock-server` и
+  `systemctl status diy-clock-week` должны показывать `inactive (dead)` и `disabled`.
 
 - Часы после переезда нужно перешить: `SERVER_HOST "203.0.113.10"` (или
   `"clock.example.com"`) в `firmware/include/secrets.h`, затем
@@ -61,16 +75,15 @@ curl -fsS http://203.0.113.10:8080/api/v1/status
 
 | Что | Где |
 | --- | --- |
-| VPS | `203.0.113.10` (hostname `clock-vps`), Debian/Ubuntu, Python 3.12 |
-| Проект на VPS | `/opt/diy-clock` (ветка `dev`) |
-| Служба | `diy-clock-server` (`deploy/diy-clock-server.service`) |
-| Бэкенд слушает | `0.0.0.0:8080` — напрямую, без прокси (часы ходят на `http://203.0.113.10:8080`) |
-| HTTPS для браузера | `https://clock.example.com` (`:443`, Caddy → `127.0.0.1:8080`) |
-| Файрвол | ufw: открыты `22`, `80`, `443`, `8080` |
-| Конфиг с секретами | `/opt/diy-clock/server/server.conf` (`chmod 600`, не в git) |
-| Данные | `server/history.json`, `server/sources_cache.json`, `server/facts/` (не в git) |
-| Логи | `journalctl -u diy-clock-server -n 50 --no-pager` |
-| Caddy | `/etc/caddy/Caddyfile`, блок проекта — `deploy/Caddyfile` |
+| RPi (API часов) | `voice-assistant`, LAN `192.168.1.200`, Debian 13, aarch64 |
+| Проект на RPi | `/opt/diy-clock-pi/server`, конфиг `/etc/diy-clock/diy-clock.conf` |
+| Служба RPi | `diy-clock-pi.service` (`deploy/diy-clock-pi.service`), порт `192.168.1.200:8080` |
+| Данные часов | `/var/lib/diy-clock` (`history.json`, `sources_cache.json`, `quotes*.txt`, `week.json`, `facts/`) |
+| Логи RPi | `journalctl -u diy-clock-pi.service -n 50 --no-pager` |
+| VPS | `203.0.113.10` (`clock-vps`), `/opt/diy-clock`; активна только `diy-clock-hook` |
+| Старый API VPS | `diy-clock-server`, `diy-clock-week` — остановлены и выключены |
+| OTA Caddy | `https://clock.example.com/hooks/dev` и `/ota/*` → `127.0.0.1:8099` |
+| Резервные копии T-055 | VPS `/root/diy-clock-backups/handover-20261227`, RPi `/var/backups/diy-clock/handover-20261227` |
 
 Почему так:
 
@@ -216,8 +229,8 @@ curl -fsS https://clock.example.com/api/v1/status
 
 ## Raspberry Pi: локальный API и данные
 
-Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — владелец данных и действий
-часов; VPS до завершения переключения остаётся сборщиком OTA и старым API.
+Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — единственный владелец данных и
+действий часов; VPS обслуживает только webhook, сборку и OTA-конвейер.
 
 - **Служба:** `diy-clock-pi.service` (`deploy/diy-clock-pi.service`) запускает
   `server/pi_server.py` из `/opt/diy-clock-pi/server` от пользователя `diyclock`.
@@ -249,11 +262,17 @@ Raspberry Pi (`voice-assistant`, LAN `192.168.1.200`) — владелец да�
   `journalctl -u diy-clock-pi.service -n 50 --no-pager`,
   `chronyc tracking`, `sudo /usr/sbin/nft list table inet diy_clock`.
 - **Маршруты:** RPi обслуживает только `/api/v2`, `/weather` и `/losses`;
-  временные JSON-маршруты `/api/v1` на RPi отключены (`pi_server.build_app` собирает
-  приложение через `server.make_app(legacy_json=False)`), запрос `/api/v1/clock`
-  к RPi отвечает 404. На VPS старые `/api/v1` пока остаются до T-055.
-- **Старая служба** `diy-clock-pi-sources.service` выключена и заменена; обратный
-  туннель `rpi-reverse-tunnel.service` оставлен для `PI_SOURCE_URL` VPS до T-055.
+  JSON-маршруты `/api/v1` на RPi отключены (`pi_server.build_app` собирает приложение
+  через `server.make_app(legacy_json=False)`), запрос `/api/v1/clock` отвечает 404.
+  Старые `/api/v1` VPS недоступны: службы `diy-clock-server` и `diy-clock-week`
+  остановлены и выключены.
+- **Старая служба** `diy-clock-pi-sources.service` выключена и заменена на
+  `diy-clock-pi.service`. Обратный туннель `rpi-reverse-tunnel.service` оставлен
+  для доступа к RPi (`:2222`) и loopback `:18181`; порт 8080 в интернет не публикуется.
+- **Итоговая память прошивки 4.9.27–4.9.29:** `usb` RAM 70 292/81 920 Б (85,8 %),
+  Flash 956 649/1 044 464 Б (91,6 %); `display_test` RAM 29 608, Flash 327 815;
+  `touch_cal` RAM 28 692, Flash 327 239. Для сравнения 4.9.3-dev `usb`: RAM 68 248,
+  Flash 973 205 (RAM +2 044 Б, Flash −16 556 Б).
 
 ## Перепрошивка часов на VPS
 
@@ -292,9 +311,10 @@ NTP для часов раздаёт RPi через `chrony`, см. раздел
 Версию часов после перезагрузки смотрим в `clients` на `/api/v1/status`: ожидается
 `DIYClock/3.9.15-test`. Следующая новая сборка из `dev` автоматически заменит тестовую.
 
-### Недельная сводка (T-012)
+### Недельная сводка (T-012, историческая служба VPS — выключена)
 
-Отдельный публичный HTTP-сервис только для чтения. Работает из копии `test`, не обновляется
+Служба `diy-clock-week` на VPS остановлена и выключена; сводку отдаёт RPi
+(`/api/v2/week`, сборщик внутри `diy-clock-pi.service`). Раздел оставлен для отката. Работает из копии `test`, не обновляется
 вебхуком `dev`. После объединения веток исходник доступен в `dev`. Из корня проекта
 от root (Python 3.10+, python3-venv, tzdata):
 
@@ -394,14 +414,18 @@ cat /var/lib/diy-clock-ota/sha
 
 ## Обновление сервера
 
+API часов обновляется на RPi: скопировать изменённые файлы `server/` в
+`/opt/diy-clock-pi/server` и выполнить `sudo systemctl restart diy-clock-pi.service`.
+На VPS обновляется только инфраструктура webhook/сборки/OTA (`diy-clock-hook`):
+
 ```sh
 cd /opt/diy-clock
 git switch dev && git pull --ff-only
-# если менялся requirements.txt:
-sudo -u diyclock server/install.sh
-# если менялся server/ или unit-файл:
-systemctl restart diy-clock-server
+# если менялся deploy/hook_server.py или unit hook:
+systemctl restart diy-clock-hook
 ```
+
+Старый API VPS (`diy-clock-server`) больше не запускается.
 
 Автообновление `update.sh` и cron с роутера на VPS не переносятся: сервер обновляется вручную
 после `git push origin dev`. `server.py` берёт версию из git-тегов (перед проверкой можно сделать
@@ -432,7 +456,15 @@ systemctl restart diy-clock-server
 
 ## Откат
 
-Быстрый откат кода — вернуть предыдущий коммит в `dev` и перезапустить службу:
+Полный откат переключения T-055: прошить на часы резервную копию Flash
+`~/.local/state/diy-clock-backup/before-switch-4.9.26-20261227-015346.bin` на RPi
+(`esptool --port /dev/ttyUSB0 --baud 460800 write_flash 0x0 <файл>`), затем при
+необходимости включить старые службы VPS `diy-clock-server` и `diy-clock-week` и
+восстановить данные/конфиг из резервных копий `handover-20261227`. Актуальные
+резервные копии: VPS `/root/diy-clock-backups/handover-20261227`, RPi
+`/var/backups/diy-clock/handover-20261227`.
+
+Исторический быстрый откат кода VPS — вернуть предыдущий коммит в `dev` и перезапустить службу:
 
 ```sh
 cd /opt/diy-clock
