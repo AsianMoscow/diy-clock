@@ -53,6 +53,10 @@ public:
         store.put(base, header);
         return true;
     }
+    void clear() {
+        header = {magic, 0, 0};
+        store.put(base, header);
+    }
     uint32_t since() const { return header.count ? start(read(0)) : 0; }
     // Интервалы полуоткрытые. Начало отключения учитывается ровно в одном часе.
     Totals range(uint32_t from, uint32_t to, uint32_t now) const {
@@ -99,6 +103,7 @@ public:
 };
 
 void tick();
+void clear();
 uint32_t since();
 Totals range(uint32_t from, uint32_t to, uint32_t now);
 bool hours(uint32_t from, int count, uint32_t now, HourTotals* out);

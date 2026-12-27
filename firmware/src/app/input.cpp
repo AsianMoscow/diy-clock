@@ -31,9 +31,11 @@ void mainTap(int tx, int ty) {
     if (weekHit(tx, ty)) return openPopup(POP_WEEK);
     if (current == S_TIMER && tmr.done) return timerTap(tx, ty);
     if (current == S_POWER) {
-        if (ty < 280) return PowerGraph::tap(tx, ty);
-        current = S_CLOCK;
-        return drawCurrent(true);
+        if (ty >= 280 && !PowerGraph::resetHit(tx, ty)) {
+            current = S_CLOCK;
+            return drawCurrent(true);
+        }
+        return PowerGraph::tap(tx, ty);
     }
     if (current == S_CLOCK && ClockActions::powerHit(tx, ty)) {
         PowerGraph::open();
