@@ -67,13 +67,15 @@ is selected with the `RU / EN / ES` buttons in Settings and saved in EEPROM;
 Russian is the default. UI translations live in `firmware/tools/i18n.tsv` and
 are compiled into a PROGMEM lookup table by `firmware/tools/make_i18n.py`.
 
-Libraries: `TFT_eSPI`, DHT sensor library for ESPx, Adafruit BMP280 and a QR
-code library. PlatformIO environments: `usb` and `ota`.
+Libraries: `TFT_eSPI`, `ArduinoJson`, DHT sensor library for ESPx, Adafruit
+BMP280 and a QR code library. PlatformIO environments include `usb`, `ota`,
+`display_test`, `touch_cal` and several display/touch timing variants (`dt_*`).
 
 Runtime schedule: sensors are polled every 10 s, the clock summary is fetched
 every 60 s, and sensor history is uploaded every 30 minutes. The default time
 zone is `MSK-3`; NTP uses the server host first and `pool.ntp.org` as fallback.
-Touch calibration is set with `TOUCH_CALIBRATION` in `firmware/include/config.h`.
+After the first USB flash, `TOUCH_CALIBRATION` can be calibrated with the
+`touch_cal` environment and stored in `firmware/include/config.h`.
 
 ### Python server
 
@@ -169,7 +171,15 @@ Set `WIFI_SSID`, `WIFI_PASS` and `SERVER_HOST` in `include/secrets.h`.
 port, update `SERVER_PORT` in [config.h](firmware/include/config.h). Never
 commit `secrets.h` or `server.conf`.
 
-Connect the board over USB and flash the firmware:
+Connect the board over USB and run the first touch calibration from `firmware/`:
+
+```sh
+pio run -e touch_cal -t upload
+pio device monitor
+```
+
+Touch the on-screen markers, copy `TOUCH_CALIBRATION` from the monitor into
+`include/config.h`, close the monitor and flash the main firmware:
 
 ```sh
 pio run -e usb -t upload

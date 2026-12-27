@@ -2,7 +2,6 @@
 #include "features/balance.h"
 #include "app/clock_actions.h"
 #include "features/notifications_screen.h"
-#include "core/power.h"
 
 void drawTime(struct tm* t, bool full) {
     static int8_t digits[6];
@@ -185,30 +184,10 @@ void drawDateLine(struct tm* t) {
 
 void drawNetButton() {
     uint16_t c = netColor(linkOk ? netSum.level : NL_UNKNOWN);
-    int x = ClockActions::globeX;
-    int w = ClockActions::globeW;
+    int x = tmr.running ? ClockActions::globeX : NET_BTN_X;
+    int w = tmr.running ? ClockActions::globeW : NET_BTN_W;
     if (drawnAlready(x, NET_BTN_Y, c)) return;
     drawGlobe(x + w / 2, NET_BTN_Y + NET_BTN_H / 2, 12, c, C_CARD);
-}
-
-static void drawPower() {
-    using namespace ClockActions;
-    const bool battery = Power::onBattery();
-    constexpr int powerX = bellRunX - 88;
-    const unsigned long minutes = Power::outageMinutes();
-    const uint32_t key = !Power::known() ? 0 : battery ? 2 + minutes : 1;
-    if (drawnAlready(powerX, NET_BTN_Y, key)) return;
-    panel(powerX, NET_BTN_Y, 84, NET_BTN_H);
-    if (!Power::known()) return;
-    const int x = powerX + (battery ? 4 : 33), y = NET_BTN_Y + 9;
-    const uint16_t color = battery ? TFT_YELLOW : C_GOOD;
-    tft.fillTriangle(x + 10, y, x + 3, y + 10, x + 9, y + 10, color);
-    tft.fillTriangle(x + 9, y + 7, x + 15, y + 7, x + 5, y + 19, color);
-    if (battery) {
-        char text[20];
-        snprintf(text, sizeof(text), "%02lu:%02lu", minutes / 60, minutes % 60);
-        txt(text, powerX + 52, NET_BTN_Y + 18, F_S, C_TEXT, C_CARD, MC_DATUM);
-    }
 }
 
 static void drawCountdown() {
@@ -254,9 +233,11 @@ void drawClock(struct tm* t, bool full) {
         drawChrome();
         panel(6, 8, 44, 36);
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_ACCENT, C_CARD);
-        panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
-        if (tmr.running) panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
-        panel(ClockActions::bellRunX, NET_BTN_Y,
+        if (tmr.running) {
+            panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
+            panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
+        } else panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
+        panel(tmr.running ? ClockActions::bellRunX : ClockActions::bellX, NET_BTN_Y,
               ClockActions::bellW, NET_BTN_H);
         tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
         drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
@@ -274,7 +255,6 @@ void drawClock(struct tm* t, bool full) {
 
     drawTime(t, full);
     if (tmr.running) drawCountdown();
-    drawPower();
 
     static uint32_t baroVer = 0;
     static Forecast lastFc = FC_NOBARO;
