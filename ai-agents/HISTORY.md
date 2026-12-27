@@ -4,6 +4,32 @@
 Новые записи добавляй **сверху**. Каждая запись входит в тот же коммит, что и изменение.
 Подробные задачи и решения — в `TASKS.md` и `tasks/`.
 
+## 2026-12-27 — Удаление display_test и touch_cal (T-058, 5.1.1-dev)
+
+- Из `firmware/platformio.ini` удалены окружения `display_test`, `touch_cal`,
+  `display_test_base` и варианты `dt_*`; удалены `firmware/src/display_test.cpp`
+  и `firmware/src/touch_cal.cpp`.
+- В `README.md`/`README.ru.md`/`README.es.md`, `ai-agents/FIRMWARE.md`,
+  `ai-agents/DEVELOPMENT.md` и комментарии `config.h` оставлены только `usb` и
+  `ota`; `TOUCH_CALIBRATION`/`touchCal` рабочей прошивки не тронуты.
+- Проверено: сборка `usb` — RAM 70 404/81 920 (85,9 %), Flash
+  957 817/1 044 464 (91,7 %).
+
+## 2026-12-27 — Перенос контроля питания blackout в 5.x (T-057, 5.1.0-dev)
+
+- Из ветки `blackout` (`4b5096a`) перенесены `core/power.h`, `core/power_config.h`,
+  `core/power.cpp`: контроль внешних 5 В по A0 (пороги 512/672, 3 с/1 с),
+  длительность отключения и события журнала.
+- Главный экран: индикатор молнии/ЧЧ:ММ слева от колокольчика, кнопки сети и
+  колокольчика перестроены под новую раскладку; уведомления `NT_POWER_*` с
+  длительностью; строки RU/EN/ES добавлены в `i18n.tsv` и перегенерирована
+  `i18n_table.h`.
+- Документация: `blackout.md`, `assets/diagrams/ups-pinout.jpg`,
+  `assets/previews/preview_blackout.svg`, карточка T-057, `FIRMWARE.md`,
+  `SCREENS.md`, `CONTEXT.md`; версия `5.1.0`.
+- Проверено: сборка `usb` успешна, RAM 70 400/81 920 (85,9 %), Flash
+  957 821/1 044 464 (91,7 %); `git diff --check`.
+
 ## 2026-12-27 — Релиз 5.0.0
 
 - Ветка `optimization` (бинарный протокол `/api/v2`, RPi как владелец данных, прошивка

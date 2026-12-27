@@ -7,9 +7,9 @@ constexpr int network = 1, bell = 2, timer = 7;
 constexpr int hit(int x, int y, bool running) {
     if (y >= 56) return -1;
     if (running && x >= timerX - 2) return timer;
-    int bx = running ? bellRunX : bellX;
-    int globeHit = running ? globeX - 4 : 424;
+    int bx = bellRunX;
+    int globeHit = globeX - 4;
     if (x >= bx - 4 && x < globeHit) return bell;
-    return x >= globeHit ? network : -1;
+    return x >= globeHit && x < timerX - 2 ? network : -1;
 }
 }
