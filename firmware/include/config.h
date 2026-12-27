@@ -11,7 +11,6 @@
 
 // --- Сервер ---
 #define SERVER_PORT  8080
-#define API_PATH     "/api/v1/clock"
 
 // --- Время ---
 #define TZ_INFO      "MSK-3"
@@ -64,7 +63,6 @@ constexpr float ALTITUDE_M = 30.0f;              // высота над уров
 
 // --- Баланс ---
 constexpr float DAILY_CHARGE_RUB = 29.35f;       // списание каждый день около полуночи
-constexpr uint16_t WEEK_PORT = 8098;             // отдельная служба недельных сводок
 constexpr int BALANCE_WARN_DAYS = 7;             // жёлтый, если хватит на столько дней или меньше
 constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 // Страница входа в кабинет провайдера для QR-кода «Пополнить» на часах.

@@ -4,14 +4,29 @@
 подробности — в [README.md](../README.md) (EN), [README.ru.md](../README.ru.md) (RU),
 [VPS.md](VPS.md) и [AGENTS.md](../AGENTS.md).
 
-_Обновлено: 2026-12-25_
+_Обновлено: 2026-12-27_
+
+T-051…T-055 готовы: часы переведены на бинарные кадры `/api/v2` и работают напрямую
+с RPi по локальной сети. Протокол — `BINARY_API.md`, потоковые ответы и обработчики —
+`server/clock_protocol.py`, `server/binary_api.py`; RPi — единственный владелец
+данных и действий (`server/pi_server.py`, `/api/v2`, `/weather`, `/losses`,
+`/var/lib/diy-clock`, systemd/LAN/firewall, chrony NTP, speedtest/Ookla). Прошивка
+читает все экраны бинарными разделами; ArduinoJson и `/api/v1` удалены из прошивки и
+с RPi. Старые службы API VPS `diy-clock-server` и `diy-clock-week` остановлены и
+выключены; на VPS остались только `diy-clock-hook`, сборка и OTA-конвейер.
+Последняя проверенная прошивка — `4.9.29-dev` (RAM `usb` 70 292/81 920, Flash
+956 649/1 044 464).
+
+T-049: сборщик погоды и потерь объединён с API RPi (`pi_server.py`); числовой API
+и проверка погоды/потерь на часах выполнены.
 
 ## Что это
 
 DIY-часы на ESP8266 (Wemos D1 mini, PlatformIO) с дисплеем MHS-3.5", тачем, BMP280 и DHT22.
-Прошивка в `firmware/` раз в минуту забирает данные у Python-сервера (`server/server.py`, aiohttp),
-который в фоне собирает баланс биллинга, погоду, курсы, товары, крипту и потери и отдаёт их из кэша.
-Часы также шлют показания датчиков на сервер для графиков.
+Прошивка в `firmware/` раз в минуту забирает бинарные разделы у Python-сервера на RPi
+(`server/pi_server.py` и `server/server.py`, aiohttp), который собирает баланс биллинга,
+погоду, курсы, товары, крипту и потери и отдаёт их из кэша. Часы также шлют показания
+датчиков на RPi для графиков.
 
 T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддерживает три периода (день, неделя,
 месяц) на данных истории T-022; T-023 перевёл отправку показаний на 30 минут, T-024
@@ -96,14 +111,13 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
   «Праздник»). Пролистывание нижней полосой и стрелки убраны. Точек-индикаторов больше нет:
   нижняя полоса (касание правее кнопки меню) возвращает на главный экран. Состояние
   `menuOpen`, таймаут 60 с.
-- **Сервер перенесён на VPS (T-003, 2026-12-19).** Роутер часов `192.168.10.10` умер и с VPS
-  недоступен. Теперь сервер работает на VPS `203.0.113.10` из `/opt/diy-clock` (ветка
-  `dev`) под systemd-службой `diy-clock-server` **напрямую на `0.0.0.0:8080`** (порт `8080/tcp`
-  открыт в ufw). Часы ходят на `http://203.0.113.10:8080` (прошивка умеет только HTTP, без TLS).
-  Браузер и статус — по HTTPS через Caddy: `https://clock.example.com` (`:443`) →
-  `127.0.0.1:8080`; Caddy порт 8080 не занимает. Все источники, включая `balance`, работают;
-  секреты `BILL_LOGIN`/`BILL_PASSWORD` владелец вписал в `server/server.conf` на VPS.
-  Подробности и атомы — в [tasks/T-003-vps-migration.md](tasks/T-003-vps-migration.md).
+- **Сервер перенесён на VPS (T-003, 2026-12-19), затем на RPi (T-051…T-055, 2026-12-27).**
+  Исторически VPS `203.0.113.10` обслуживал API на `0.0.0.0:8080` под `diy-clock-server`;
+  теперь `diy-clock-server` и `diy-clock-week` на VPS остановлены и выключены. Единственный
+  владелец данных и API — RPi `192.168.1.200:8080` (LAN `192.168.1.0/24`, служба
+  `diy-clock-pi.service`, данные `/var/lib/diy-clock`, NTP chrony, speedtest/Ookla). На VPS
+  работает только `diy-clock-hook` (webhook, сборка, OTA-конвейер). Подробности — в
+  [VPS.md](VPS.md) и [tasks/T-055-switch-clocks.md](tasks/T-055-switch-clocks.md).
 - **Часы перешиты и выходят на связь:** в `clients` в `/api/v1/status` виден клиент
   `DIYClock/3.5.1+74*`. В `firmware/include/secrets.h` у владельца `SERVER_HOST "203.0.113.10"`.
 - Важно: без `ufw allow 8080/tcp` часы снаружи не достучатся (именно это сначала и было причиной
@@ -113,9 +127,13 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 
 ## Архитектура
 
-- `server/server.py` — бэкенд целиком: источники (`balance`, `weather`, `rates`, `commodities`,
+- `server/server.py` — общий бэкенд: источники (`balance`, `weather`, `rates`, `commodities`,
   `crypto`, `losses`, `day`), кэш `sources_cache.json`, история датчиков `history.json`,
-  цитаты `quotes.txt`, Internet checker, тесты скорости, перезагрузка, API `/api/v1/*`.
+  цитаты `quotes.txt`, Internet checker, тесты скорости, перезагрузка; `binary_api.py` —
+  потоковые `/api/v2/*`, `clock_protocol.py` — кадры и CRC, `pi_server.py` — служба RPi
+  (только `/api/v2`, `/weather`, `/losses`, один сборщик недели), `week.py` — недельная сводка.
+  Старые JSON-маршруты `/api/v1` в `server.py` остались только для локального тестирования
+  (`make_app(legacy_json=True)`) и на RPi отключены.
 - `server/run.sh` — запуск из venv с чтением `server.conf`; `install.sh` — venv и зависимости.
 - `firmware/src/main.cpp` — только `setup()`/`loop()`; логика — в `firmware/src/{app,core,ui,features}`,
   общие объявления — `firmware/include/app/app.h`; локализация — `firmware/src/core/i18n.cpp`,
@@ -148,24 +166,32 @@ T-025: [экран «Дома»](tasks/T-025-home-graph.md) поддержива
 ## Ключевые инварианты
 
 - Коммиты — в `dev`, атомарно, с записью в `HISTORY.md`.
-- Сначала обновляется сервер, потом прошивка; старые часы должны продолжать работать.
+- Сначала обновляется сервер RPi, затем прошивка; прошивка работает только с бинарным
+  `/api/v2`, совместимость старых JSON-часов через VPS не поддерживается (решение владельца).
 - Секреты и данные не в git: `server/server.conf`, `firmware/include/secrets.h`,
   `firmware/include/local.h`, `venv/`, `history.json`, `sources_cache.json`, `facts/`.
 - Caddy на VPS общий: не ломать `site1.example.com`, `site2.example.com`;
   не трогать службу `other-service`, `other-stack`, `vpn-container`.
-- На VPS сервер слушает `0.0.0.0:8080` напрямую; `8080/tcp` открыт в ufw; Caddy обслуживает
-  только `:443` (HTTPS) и проксирует на `127.0.0.1:8080`. Порт 18080 не используется.
+- API часов работает на RPi `192.168.1.200:8080` и доступен только LAN `192.168.1.0/24`;
+  на VPS прежний `diy-clock-server` выключен, Caddy обслуживает webhook и OTA (`diy-clock-hook`).
+  Порт 18080 не используется.
 - Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps`.
 
-## Production (VPS)
+## Production
 
-- Сервер: `203.0.113.10` (`clock-vps`), проект `/opt/diy-clock`, ветка `dev`.
-- Служба: `diy-clock-server`; логи: `journalctl -u diy-clock-server -n 50 --no-pager`.
-- Домен: `clock.example.com` (Let's Encrypt через Caddy); конфиг Caddy:
-  `/etc/caddy/Caddyfile` (бэкап до правки — `/etc/caddy/Caddyfile.bak.diy-clock.*`).
-- Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps`.
-- Проверка: `curl -fsS https://clock.example.com/api/v1/status` и
-  `curl -fsS http://203.0.113.10:8080/api/v1/status`.
+- **RPi (API и данные часов):** `voice-assistant`, LAN `192.168.1.200:8080`, служба
+  `diy-clock-pi.service`, конфиг `/etc/diy-clock/diy-clock.conf`, данные
+  `/var/lib/diy-clock`; OTA-таймер `diy-clock-ota.timer` и обратный туннель
+  `rpi-reverse-tunnel.service` не затрагиваются. Логи:
+  `journalctl -u diy-clock-pi.service -n 50 --no-pager`.
+- **VPS:** `203.0.113.10` (`clock-vps`), проект `/opt/diy-clock`, ветка `dev`; активен
+  только `diy-clock-hook` (webhook, сборка, OTA), `diy-clock-server` и `diy-clock-week`
+  остановлены и выключены. Домен `clock.example.com` (Caddy) обслуживает `/hooks/dev`
+  и `/ota/*`; старые `/api/v1` на VPS недоступны.
+- Root-команды в этом окружении: `ssh -F ~/.ssh/config clock-vps` (фактический ключ
+  `~/.ssh/papa_grande` для `195.181.210.161`).
+- Проверка: `curl -fsS http://192.168.1.200:8080/api/v2/status` (с RPi/LAN),
+  `curl -s https://clock.example.com/ota/health` (OTA-хаб).
 
 ## Команды
 

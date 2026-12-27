@@ -1,0 +1,20 @@
+[Unit]
+Description=DIY clock weather and losses collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=diyclock
+WorkingDirectory=/opt/diy-clock-pi/server
+EnvironmentFile=-/etc/diy-clock/pi-sources.conf
+ExecStart=/opt/diy-clock-pi/venv/bin/python /opt/diy-clock-pi/server/pi_sources.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

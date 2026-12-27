@@ -1,102 +1,272 @@
 #include "app/app.h"
+
+#include <stdlib.h>
+#include "core/binary_loader.h"
+#include "core/binary_source.h"
 #include "core/diagnostics.h"
 #include "core/inet_state.h"
+#include "core/net_data.h"
 #include "core/notifications.h"
+#include "core/result_data.h"
 #include "features/net_check.h"
 
 NetWin nw;
+
+namespace {
+
+void copy_len_nul(char* dst, size_t cap, const char* src, size_t len) {
+    size_t i = 0;
+    if (src != nullptr) {
+        while (i + 1 < cap && i < len && src[i] != '\0') {
+            dst[i] = src[i];
+            ++i;
+        }
+    }
+    if (cap > 0) dst[i] = '\0';
+}
+
+NetLevel netLevelFromCode(uint8_t code) {
+    if (code == 1) return NL_OK;
+    if (code == 2) return NL_PARTIAL;
+    if (code == 3) return NL_DOWN;
+    return NL_UNKNOWN;
+}
+
+struct StagedNetCheck {
+    char name[40];
+    bool ok;
+    int ms;
+    char err[32];
+};
+
+class NetSink : public binproto::SectionSink {
+ public:
+    void reset() override { release(); clear(); }
+
+    bool accept(const binproto::FrameInfo& frame) override {
+        binproto::PayloadView view(frame.payload, frame.header.payload_len);
+        if (frame.header.type == binproto::FT_NET_INFO) {
+            if (frame.header.seq != 0 || has_info_) return false;
+            if (!binproto::parse_net_info(view, info_)) return false;
+            has_info_ = true;
+            return true;
+        }
+        if (frame.header.type == binproto::FT_NET_CHECK) {
+            if (!has_info_) return false;
+            binproto::NetCheckPayload check;
+            if (!binproto::parse_net_check(view, check)) return false;
+            if (!has_expected_) {
+                expected_count_ = check.count;
+                has_expected_ = true;
+            } else if (check.count != expected_count_) {
+                return false;
+            }
+            if (check.index != count_ || count_ >= NET_MAX) return false;
+            if (!checks_) return false;
+            StagedNetCheck& dst = checks_[count_];
+            copy_len_nul(dst.name, sizeof(dst.name), check.name, check.name_len);
+            copy_len_nul(dst.err, sizeof(dst.err), check.err, check.err_len);
+            dst.ok = check.ok();
+            dst.ms = (check.has_ms() && check.ms != binproto::NO_VAL_I16) ? (int)check.ms : -1;
+            ++count_;
+            return true;
+        }
+        return false;
+    }
+
+    bool commit() override {
+        if (!has_info_ || (!checks_ && count_ > 0)) return false;
+        nw.level = netLevelFromCode(info_.state);
+        nw.okCnt = info_.ok;
+        nw.age = info_.age;
+        nw.fetchedAt = millis();
+        nw.uptime = info_.uptime;
+        nw.load = info_.load_x100 == binproto::NO_VALUE_I32
+                      ? -1.0f
+                      : (float)info_.load_x100 / 100.0f;
+        nw.info = false;
+        nw.count = count_;
+        for (int i = 0; i < count_; ++i) {
+            NetCheck& k = nw.checks[i];
+            strlcpy(k.name, checks_[i].name, sizeof(k.name));
+            k.ok = checks_[i].ok;
+            k.ms = checks_[i].ms;
+            strlcpy(k.err, checks_[i].err, sizeof(k.err));
+        }
+        return true;
+    }
+
+    void discard() override { release(); clear(false); }
+    ~NetSink() override { release(); }
+    bool hasData() const override { return has_info_; }
+
+ private:
+    void release() {
+        if (checks_) free(checks_);
+        checks_ = nullptr;
+    }
+
+    void clear(bool alloc_checks = true) {
+        has_info_ = false;
+        has_expected_ = false;
+        expected_count_ = 0;
+        count_ = 0;
+        info_ = binproto::NetInfoPayload();
+        if (alloc_checks) {
+            checks_ = reinterpret_cast<StagedNetCheck*>(
+                malloc(sizeof(StagedNetCheck) * NET_MAX));
+        }
+    }
+
+    bool has_info_ = false;
+    bool has_expected_ = false;
+    uint8_t expected_count_ = 0;
+    uint8_t count_ = 0;
+    binproto::NetInfoPayload info_;
+    StagedNetCheck* checks_ = nullptr;
+};
+
+class StatusSink : public binproto::SectionSink {
+ public:
+    void reset() override { received_ = false; }
+    bool accept(const binproto::FrameInfo& frame) override {
+        if (frame.header.type != binproto::FT_STATUS || frame.header.seq != 0) return false;
+        binproto::StatusPayload payload;
+        received_ = binproto::parse_status(
+            binproto::PayloadView(frame.payload, frame.header.payload_len), payload);
+        return received_;
+    }
+    bool commit() override { return received_; }
+    void discard() override { received_ = false; }
+    bool hasData() const override { return received_; }
+
+ private:
+    bool received_ = false;
+};
+
+class ResultSink : public binproto::SectionSink {
+ public:
+    void reset() override { received_ = false; ok_ = false; }
+    bool accept(const binproto::FrameInfo& frame) override {
+        if (frame.header.type != binproto::FT_RESULT || frame.header.seq != 0) return false;
+        binproto::ResultPayload payload;
+        if (!binproto::parse_result(
+                binproto::PayloadView(frame.payload, frame.header.payload_len), payload)) {
+            return false;
+        }
+        received_ = true;
+        ok_ = payload.code == binproto::EC_OK;
+        return true;
+    }
+    bool commit() override { return received_ && ok_; }
+    void discard() override { received_ = false; }
+    bool hasData() const override { return received_; }
+
+ private:
+    bool received_ = false;
+    bool ok_ = false;
+};
+
+NetSink& netSink() {
+    static NetSink sink;
+    return sink;
+}
+
+binproto::SectionLoader& netLoader() {
+    return binproto::httpLoader();
+}
+
+StatusSink& statusSink() {
+    static StatusSink sink;
+    return sink;
+}
+
+binproto::SectionLoader& statusLoader() {
+    return binproto::httpLoader();
+}
+
+ResultSink& resultSink() {
+    static ResultSink sink;
+    return sink;
+}
+
+binproto::SectionLoader& resultLoader() {
+    return binproto::httpLoader();
+}
+
+void netTransportError(char* err, size_t errN, binproto::TransportStatus st, int httpCode) {
+    if (st == binproto::TS_HTTP_STATUS) {
+        if (httpCode == 404) strlcpy(err, "Сервер старый: обновите его", errN);
+        else if (httpCode > 0) snprintf(err, errN, tr("Ошибка сервера: HTTP %d"), httpCode);
+        else strlcpy(err, "Сервер недоступен", errN);
+    } else if (st == binproto::TS_ARGUMENT) {
+        strlcpy(err, "Неверный адрес", errN);
+    } else if (st == binproto::TS_NETWORK || st == binproto::TS_TIMEOUT || st == binproto::TS_BUSY) {
+        strlcpy(err, "Сервер недоступен", errN);
+    } else {
+        strlcpy(err, "Ошибка ответа сервера", errN);
+    }
+}
+
+}  // namespace
 
 bool fetchNet(bool force, bool reportErrors) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
         return false;
     }
-    if (!memAvailable(4096)) {
+    if (!memAvailable(1024)) {
         strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
         return false;
     }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(force ? (reportErrors ? NET_FORCE_TIMEOUT_MS : NET_AUTO_TIMEOUT_MS) : HTTP_TIMEOUT_MS);
-    http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, force ? "/api/v1/net?force=1" : "/api/v1/net")) {
-        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
+    const bool manual = force && reportErrors;
+    const uint32_t timeout = force ? (reportErrors ? NET_FORCE_TIMEOUT_MS : NET_AUTO_TIMEOUT_MS)
+                                   : HTTP_TIMEOUT_MS;
+    binproto::HttpFrameSource& source = binproto::httpSource();
+    binproto::SectionLoader& loader = netLoader();
+    NetSink& sink = netSink();
+    binproto::TransportStatus st = loader.start(
+        source, sink, force ? "/api/v2/net?force=1" : "/api/v2/net", timeout);
+    while (st == binproto::TS_OK) st = loader.pump();
+    if (st != binproto::TS_END) {
+        char err[88];
+        netTransportError(err, sizeof(err), st, source.httpStatus());
+        strlcpy(nw.err, err, sizeof(nw.err));
         if (reportErrors) notifyAdd(NT_NETCHECK);
         return false;
     }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code = http.GET();
-    if (code != HTTP_CODE_OK) {
-        if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
-        else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
-        else snprintf(nw.err, sizeof(nw.err), tr("Ошибка сервера: HTTP %d"), code);
-        http.end();
-        if (reportErrors) notifyAdd(NT_NETCHECK);
-        return false;
-    }
-    JsonDocument filter;
-    for (const char* k : {"state", "ok", "age"}) filter[k] = true;
-    filter["host"]["uptime"] = true;
-    filter["host"]["load"] = true;
-    for (const char* k : {"name", "ok", "ms", "err"}) filter["checks"][0][k] = true;
-    JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream(),
-                                             DeserializationOption::Filter(filter));
-    http.end();
-    if (e) {
-        strlcpy(nw.err, "Ошибка ответа сервера", sizeof(nw.err));
-        if (reportErrors) notifyAdd(NT_NETCHECK);
-        return false;
-    }
-    const NetLevel inetLevel = parseNetLevel(doc["state"] | "");
-    nw.level = inetLevel;
-    nw.okCnt = doc["ok"] | 0;
-    nw.age = doc["age"].isNull() ? -1L : doc["age"].as<long>();
-    nw.fetchedAt = millis();
-    nw.uptime = doc["host"]["uptime"].isNull() ? -1L : doc["host"]["uptime"].as<long>();
-    nw.load = doc["host"]["load"] | -1.0f;
-    nw.info = false;
-    nw.count = 0;
-    for (JsonVariantConst c : doc["checks"].as<JsonArrayConst>()) {
-        if (nw.count >= NET_MAX) break;
-        NetCheck& k = nw.checks[nw.count++];
-        strlcpy(k.name, c["name"] | "?", sizeof(k.name));
-        k.ok = c["ok"] | false;
-        k.ms = c["ms"].isNull() ? -1 : c["ms"].as<int>();
-        strlcpy(k.err, c["err"] | "", sizeof(k.err));
-    }
+    (void)manual;
+    const NetLevel inetLevel = nw.level;
+
     // Свой хост: часы сами стучат на SERVER_HOST:SERVER_PORT (как их видит домашняя сеть).
-    // Ответ /api/v1/net уже пришёл с сервера; здесь отдельный запрос к /api/v1/status.
     if (nw.count < NET_MAX) {
         NetCheck& k = nw.checks[nw.count++];
         strlcpy(k.name, "Свой хост", sizeof(k.name));
         k.ok = false;
         k.ms = -1;
         k.err[0] = '\0';
-        WiFiClient c2;
-        HTTPClient h2;
-        h2.setTimeout(HTTP_TIMEOUT_MS);
-        h2.useHTTP10(true);
-        if (h2.begin(c2, SERVER_HOST, SERVER_PORT, "/api/v1/status")) {
-            h2.setUserAgent("DIYClock/" FW_FULL);
-            unsigned long t0 = millis();
-            int code = h2.GET();
-            int dt = (int)(millis() - t0);
-            if (code == HTTP_CODE_OK) {
-                k.ok = true;
-                k.ms = dt;
-                nw.okCnt++;
-            } else if (code < 0) {
-                strlcpy(k.err, "недоступен", sizeof(k.err));
-            } else {
-                snprintf(k.err, sizeof(k.err), "HTTP %d", code);
-            }
-            h2.end();
-        } else {
+        StatusSink& ss = statusSink();
+        binproto::SectionLoader& sl = statusLoader();
+        unsigned long t0 = millis();
+        binproto::TransportStatus st2 = sl.start(source, ss, "/api/v2/status", HTTP_TIMEOUT_MS);
+        while (st2 == binproto::TS_OK) st2 = sl.pump();
+        int dt = (int)(millis() - t0);
+        if (st2 == binproto::TS_END) {
+            k.ok = true;
+            k.ms = dt;
+            nw.okCnt++;
+        } else if (st2 == binproto::TS_HTTP_STATUS) {
+            int code = source.httpStatus();
+            if (code > 0) snprintf(k.err, sizeof(k.err), "HTTP %d", code);
+            else strlcpy(k.err, "недоступен", sizeof(k.err));
+        } else if (st2 == binproto::TS_ARGUMENT) {
             strlcpy(k.err, "Неверный адрес", sizeof(k.err));
+        } else {
+            strlcpy(k.err, "недоступен", sizeof(k.err));
         }
         if (!k.ok && nw.level == NL_OK) nw.level = NL_PARTIAL;
     }
+
     // итог на главном экране — сразу свежий, не дожидаясь следующего опроса
     netSum.level = nw.level;
     netSum.ok = nw.okCnt;
@@ -217,37 +387,45 @@ void drawRebootDialog() {
 bool postReboot() {
     if (!REBOOT_TOKEN[0]) {
         strlcpy(nw.err, "Перезагрузка не настроена: задайте REBOOT_TOKEN в secrets.h и server.conf", sizeof(nw.err));
+        nw.info = false;
         return false;
     }
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(nw.err, "Нет Wi-Fi", sizeof(nw.err));
+        nw.info = false;
         return false;
     }
     if (!memAvailable(1024)) {
         strlcpy(nw.err, "Мало памяти", sizeof(nw.err));
+        nw.info = false;
         return false;
     }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/reboot")) {
-        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    http.addHeader("X-Token", REBOOT_TOKEN);
-    http.addHeader("Content-Type", "application/json");
-    int code = http.POST("{}");
-    http.end();
-    if (code == HTTP_CODE_OK) {
+    binproto::HttpFrameSource& source = binproto::httpSource();
+    source.setPost(nullptr, 0, REBOOT_TOKEN);
+    ResultSink& sink = resultSink();
+    binproto::SectionLoader& loader = resultLoader();
+    binproto::TransportStatus st = loader.start(source, sink, "/api/v2/reboot", HTTP_TIMEOUT_MS);
+    source.clearPost();
+    while (st == binproto::TS_OK) st = loader.pump();
+    if (st == binproto::TS_END) {
         strlcpy(nw.err, "Сервер перезагружается. Связь вернётся через 1–2 минуты.", sizeof(nw.err));
         nw.info = true;
         return true;
     }
-    if (code == 403) strlcpy(nw.err, "Сервер отказал: проверьте REBOOT_TOKEN", sizeof(nw.err));
-    else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
-    else if (code < 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
-    else snprintf(nw.err, sizeof(nw.err), tr("Ошибка сервера: HTTP %d"), code);
+    nw.info = false;
+    if (st == binproto::TS_HTTP_STATUS) {
+        int code = source.httpStatus();
+        if (code == 403) strlcpy(nw.err, "Сервер отказал: проверьте REBOOT_TOKEN", sizeof(nw.err));
+        else if (code == 404) strlcpy(nw.err, "Сервер старый: обновите его", sizeof(nw.err));
+        else if (code <= 0) strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
+        else snprintf(nw.err, sizeof(nw.err), tr("Ошибка сервера: HTTP %d"), code);
+    } else if (st == binproto::TS_ARGUMENT) {
+        strlcpy(nw.err, "Неверный адрес", sizeof(nw.err));
+    } else if (st == binproto::TS_NETWORK || st == binproto::TS_TIMEOUT || st == binproto::TS_BUSY) {
+        strlcpy(nw.err, "Сервер недоступен", sizeof(nw.err));
+    } else {
+        strlcpy(nw.err, "Ошибка ответа сервера", sizeof(nw.err));
+    }
     return false;
 }
 
