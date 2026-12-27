@@ -39,6 +39,7 @@
 | ID | Задача | Файл | Итог |
 | --- | --- | --- | --- |
 | T-055 | Переключение часов на Raspberry Pi | [T-055](tasks/T-055-switch-clocks.md) | USB-прошивка 4.9.29-dev на RPi, LAN/бинарный API, память 70 292/81 920 и 956 649/1 044 464, отказы/откат, старые API VPS выключены |
+| T-058 | Удаление display_test и touch_cal | [T-058](tasks/T-058-remove-display-tools.md) | Удалены отладочные окружения display_test/touch_cal/dt_* и исходники; остались usb и ota; 5.1.1-dev |
 | T-057 | Контроль питания blackout | [T-057](tasks/T-057-blackout.md) | A0: наличие сети, время отключения, журнал восстановления; перенесено из `blackout` в 5.1.0-dev |
 | T-054 | Перевод функций часов на бинарные данные и удаление JSON | [T-054](tasks/T-054-firmware-binary.md) | Бинарные CLOCK/история/прогноз/цитата/факты/неделя/сеть/скорость/датчики; ArduinoJson удалён; RPi без `/api/v1`; `usb` RAM 74 456/81 920, Flash 958 437/1 044 464; `4.9.25-dev` |
 | T-052 | Полный API на Raspberry Pi и локальный доступ | [T-052](tasks/T-052-rpi-api.md) | RPi: `/api/v2`, данные, systemd/LAN/firewall, NTP, speedtest/Ookla; `4.9.13-dev` |
