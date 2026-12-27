@@ -252,12 +252,22 @@ TransportStatus StreamFrameReader::next(FrameInfo& out) {
 
 WiFiByteStream::WiFiByteStream() : client_(nullptr) {}
 
+WiFiByteStream::~WiFiByteStream() {
+  stop();
+  delete reinterpret_cast<WiFiClient*>(client_);
+  client_ = nullptr;
+}
+
 bool WiFiByteStream::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
   stop();
   if (!host || !*host) return false;
-  WiFiClient* client = new WiFiClient();
-  if (!client) return false;
-  client_ = client;
+  // Один WiFiClient на все запросы: без new/delete на каждый запрос меньше
+  // фрагментации heap.
+  if (!client_) {
+    client_ = new WiFiClient();
+    if (!client_) return false;
+  }
+  WiFiClient* client = reinterpret_cast<WiFiClient*>(client_);
   client->setTimeout(timeout_ms);
   if (!client->connect(host, port)) {
     stop();
@@ -288,8 +298,6 @@ void WiFiByteStream::stop() {
   if (client_) {
     WiFiClient* client = reinterpret_cast<WiFiClient*>(client_);
     client->stop();
-    delete client;
-    client_ = nullptr;
   }
 }
 

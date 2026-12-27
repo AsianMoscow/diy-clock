@@ -106,6 +106,7 @@ class StreamFrameReader {
 class WiFiByteStream : public BinaryByteStream {
    public:
     WiFiByteStream();
+    ~WiFiByteStream();
     bool connect(const char* host, uint16_t port, uint32_t timeout_ms);
     bool write_all(const uint8_t* data, size_t len, uint32_t timeout_ms);
     void stop();

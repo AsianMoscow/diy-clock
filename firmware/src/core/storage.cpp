@@ -44,4 +44,3 @@ void loadLossCache() {
     M.artillery = c.l[3];
     M.uav = c.l[4];
 }
-

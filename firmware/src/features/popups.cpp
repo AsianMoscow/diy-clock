@@ -102,13 +102,11 @@ void applyForecast(const binproto::ForecastPayload& p) {
 }  // namespace
 
 bool fetchForecast() {
-  fcd.ok = false;
-  fcd.err[0] = '\0';
   if (WiFi.status() != WL_CONNECTED) {
     strlcpy(fcd.err, "Нет Wi-Fi", sizeof(fcd.err));
     return false;
   }
-  if (!memAvailable(1024)) {
+  if (!memAvailable(512)) {
     strlcpy(fcd.err, "Мало памяти", sizeof(fcd.err));
     return false;
   }
@@ -184,6 +182,7 @@ void drawWeatherPopup() {
     fmtTemp(u, sizeof(u), fcd.tmax);
     snprintf(b, sizeof(b), "↓ %s   ↑ %s", t, u);
     txt(b, 106, 122, F_S, C_TEXT, C_CARD, TC_DATUM);
+    if (fcd.err[0]) txt(fcd.err, 106, 140, F_S, C_WARN, C_CARD, TC_DATUM);
 
     strlcpy(t, "—", sizeof(t));
     if (fcd.wind >= 0) fmtNum(t, sizeof(t), fcd.wind, 1);
@@ -349,9 +348,8 @@ void openPopup(PopKind k) {
         weekReady = fetchWeek();
     }
     if (k == POP_WEATHER) {
-        fcd.ok = false;
-        fcd.err[0] = '\0';
-        drawWeatherPopup();                 // рамка и «Загружаю…», пока идёт запрос
+        if (!fcd.ok) fcd.err[0] = '\0';
+        drawWeatherPopup();                 // старый прогноз или «Загружаю…», пока идёт запрос
         fetchForecast();
     }
     drawCurrent(true);
