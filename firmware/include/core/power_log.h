@@ -71,7 +71,7 @@ public:
     }
     // Несколько часов подряд за один проход по журналу: буфер часов заполняется нулями.
     void hours(uint32_t from, int count, uint32_t now, HourTotals* out) const {
-        memset(out, 0, sizeof(HourTotals) * count);
+        for (int i = 0; i < count; ++i) out[i] = HourTotals();
         const uint32_t limit = from + uint32_t(count) * 3600UL;
         uint32_t end = now;
         bool gap = false;
