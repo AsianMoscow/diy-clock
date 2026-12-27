@@ -15,21 +15,13 @@
 |---|---|
 | `pio run -e usb -t upload` | Основная прошивка по USB |
 | `pio run -e ota -t upload` | Основная прошивка по Wi-Fi (имя/адрес в `upload_port`: `ESP8266-Clock-Display.lan`) |
-| `pio run -e display_test -t upload` | Тест дисплея с основными настройками |
-| `pio run -e dt_rpi_10mhz -t upload` | Тест: RPi-интерфейс + ILI9486, 10 МГц |
-| `pio run -e dt_9486_10mhz -t upload` | Тест: ILI9486 без RPi-интерфейса |
-| `pio run -e dt_rpi_7796_10mhz -t upload` | Тест: RPi-интерфейс + ST7796 |
-| `pio run -e dt_9488_10mhz -t upload` | Тест: ILI9488 без RPi-интерфейса |
-| `pio run -e touch_cal -t upload` | Калибровка тача, строку из монитора -> `config.h` |
 
 Монитор: `pio device monitor` (74880 бод).
 
 Если касания путают верх и низ (или лево и право) — поправьте последнее число
 `TOUCH_CALIBRATION` в `config.h`: это флаги 1 — поменять оси, 2 — отразить X, 4 — отразить Y.
-Лучше всего один раз пройти `touch_cal` — он подберёт всё сам.
 
-Интерфейс в `firmware/src/ui/` и `firmware/src/features/` размечен под 480x320. Перед первой прошивкой выполните калибровку тача (`touch_cal`)
-и вставьте строку в `config.h`. Поправка температуры DHT22 — `INDOOR_TEMP_OFFSET` в `config.h`.
+Интерфейс в `firmware/src/ui/` и `firmware/src/features/` размечен под 480x320. Калибровка тача задаётся `TOUCH_CALIBRATION` в `config.h`. Поправка температуры DHT22 — `INDOOR_TEMP_OFFSET` в `config.h`.
 
 ## Плавная отрисовка (с 3.0)
 
@@ -111,6 +103,9 @@ python tools/make_fonts.py
 | G | — | общая земля | |
 
 Номера GPIO — те, что стоят в `platformio.ini` (`TFT_CS=15` и т.п.) и `config.h` (`DHT_PIN 5`, `BMP_CS_PIN 2`).
+В варианте blackout вход внешних 5 В через делитель подключён к A0 (RX/GPIO3 и
+батарейная шина не используются); подключение и обязательная проверка уровней —
+в [T-057](tasks/T-057-blackout.md) и [blackout.md](../blackout.md).
 Если D3, D4 или D8 при включении притянуты не туда, плата не загрузится — подтягивать их нельзя.
 
 ### Дисплей MHS-3.5"
