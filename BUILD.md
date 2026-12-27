@@ -4,6 +4,7 @@
 
 | Время | Ветка | Версия | Коммит | Итог | Режим | RAM | Flash | Примечание |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-27 04:46:40 | main | 5.2.3 | 07e7af997253 | успешно | сборка + OTA | [========= ]  86.3% (used 70704 bytes from 81920 bytes) | [========= ]  92.1% (used 962429 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/main/artifact |
 | 2026-12-27 04:29:30 | main | 5.0.0 | e848a5e28c0a | успешно | сборка + OTA | [========= ]  85.8% (used 70292 bytes from 81920 bytes) | [========= ]  91.6% (used 956657 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/main/artifact |
 | 2026-12-27 04:18:57 | main | 5.1.1 | 9a6dd79646d9 | успешно | сборка + OTA | [========= ]  86.0% (used 70416 bytes from 81920 bytes) | [========= ]  91.7% (used 957829 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/main/artifact |
 | 2026-12-27 02:33:35 | main | 5.0.0 | f01d5091ed16 | успешно | сборка + OTA | [========= ]  85.8% (used 70292 bytes from 81920 bytes) | [========= ]  91.6% (used 956657 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/main/artifact |
@@ -23,4 +24,3 @@
 | 2026-12-24 05:12:13 | main | 4.6.3 | 05e44b09f651 | ошибка | сборка + OTA | — | — | — |
 | 2026-12-24 05:11:55 | dev | 4.6.3-dev | 6933469f4917 | успешно | только сборка | [========  ]  80.6% (used 66032 bytes from 81920 bytes) | [========= ]  88.0% (used 919469 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
 | 2026-12-24 05:07:28 | dev | 4.6.2-dev | 79cf15e4e005 | успешно | только сборка | [========  ]  80.6% (used 66036 bytes from 81920 bytes) | [========= ]  88.0% (used 919473 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
-| 2026-12-23 03:39:05 | dev | 4.6.0-dev | 4a23e61d24b8 | успешно | только сборка | [========  ]  80.6% (used 66036 bytes from 81920 bytes) | [========= ]  88.0% (used 919473 bytes from 1044464 bytes) | артефакты: /var/lib/diy-clock/builds/dev/artifact |
