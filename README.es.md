@@ -69,16 +69,13 @@ elige con los botones `RU / EN / ES` en Ajustes y se guarda en la EEPROM; por
 defecto es el ruso. Las traducciones están en `firmware/tools/i18n.tsv` y
 `firmware/tools/make_i18n.py` genera la tabla PROGMEM.
 
-Bibliotecas: `TFT_eSPI`, `ArduinoJson`, la biblioteca de sensores DHT para ESPx,
-Adafruit BMP280 y una biblioteca de códigos QR. Los entornos de PlatformIO
-incluyen `usb`, `ota`, `display_test`, `touch_cal` y varias variantes de tiempos
-de pantalla/táctil (`dt_*`).
+Bibliotecas: `TFT_eSPI`, la biblioteca de sensores DHT para ESPx, Adafruit
+BMP280 y una biblioteca de códigos QR. Los entornos de PlatformIO son `usb` y `ota`.
 
 Frecuencia de trabajo: los sensores se leen cada 10 s, el resumen del reloj se
 consulta cada 60 s y el historial de sensores se envía cada 30 minutos. La zona
 horaria predeterminada es `MSK-3`; NTP usa primero el host del servidor y
-`pool.ntp.org` como alternativa. Tras el primer flasheo por USB, la calibración
-`TOUCH_CALIBRATION` se puede obtener con el entorno `touch_cal` y guardar en
+`pool.ntp.org` como alternativa. La calibración táctil se define con `TOUCH_CALIBRATION` en
 `firmware/include/config.h`.
 
 ### Servidor Python
@@ -177,15 +174,7 @@ Defina `WIFI_SSID`, `WIFI_PASS` y `SERVER_HOST` en `include/secrets.h`.
 actualice `SERVER_PORT` en [config.h](firmware/include/config.h). Nunca suba
 `secrets.h` ni `server.conf` al repositorio.
 
-Conecte la placa por USB y realice la primera calibración táctil desde `firmware/`:
-
-```sh
-pio run -e touch_cal -t upload
-pio device monitor
-```
-
-Toque las marcas en pantalla, copie `TOUCH_CALIBRATION` del monitor en
-`include/config.h`, cierre el monitor y flashee el firmware principal:
+Conecte la placa por USB y flashee el firmware:
 
 ```sh
 pio run -e usb -t upload

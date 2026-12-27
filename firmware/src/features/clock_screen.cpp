@@ -2,6 +2,10 @@
 #include "features/balance.h"
 #include "app/clock_actions.h"
 #include "features/notifications_screen.h"
+#include "core/power.h"
+
+static constexpr int POWER_X = ClockActions::powerX, POWER_Y = ClockActions::powerY,
+                     POWER_W = ClockActions::powerW, POWER_H = ClockActions::powerH;
 
 void drawTime(struct tm* t, bool full) {
     static int8_t digits[6];
@@ -142,7 +146,7 @@ void drawStatusBar() {
     if (holidayDbg == 0) snprintf(d, sizeof(d), "0/%d: %s", HDBG_COUNT - 1, decorName(0));
     else snprintf(d, sizeof(d), "%d/%d: %s", holidayDbg, HDBG_COUNT - 1, buf[0] ? buf : decorName(holidayDbg));
     strlcpy(buf, d, sizeof(buf));
-    const int x0 = DBG_BTN_X + DBG_BTN_W + 8, wMax = SET_BTN_X - 6 - x0;
+    const int x0 = POWER_X + POWER_W + 4, wMax = SET_BTN_X - 6 - x0;
     useFont(F_S);
     while (buf[0] && tft.textWidth(buf) > wMax) {          // длинное — обрезать, не заезжая на шестерёнку
         int l = strlen(buf) - 1;
@@ -151,7 +155,14 @@ void drawStatusBar() {
     }
     txt(buf, x0, FOOTER_Y, F_S, C_WARN, C_BG, TL_DATUM, wMax);
 #else
-    txt(buf, CX, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, 2 * (SET_BTN_X - 6 - CX));   // не заезжая на шестерёнку
+    const int x0 = POWER_X + POWER_W + 4, wMax = SET_BTN_X - 6 - x0;
+    useFont(F_S);
+    while (buf[0] && tft.textWidth(buf) > wMax) {
+        int l = strlen(buf) - 1;
+        while (l > 0 && (buf[l] & 0xC0) == 0x80) l--;
+        buf[l] = '\0';
+    }
+    txt(buf, x0 + wMax / 2, FOOTER_Y, F_S, C_WARN, C_BG, TC_DATUM, wMax);
 #endif
 }
 
@@ -184,39 +195,52 @@ void drawDateLine(struct tm* t) {
 
 void drawNetButton() {
     uint16_t c = netColor(linkOk ? netSum.level : NL_UNKNOWN);
-    int x = tmr.running ? ClockActions::globeX : NET_BTN_X;
-    int w = tmr.running ? ClockActions::globeW : NET_BTN_W;
+    int x = ClockActions::globeX(tmr.running);
+    int w = ClockActions::globeW(tmr.running);
     if (drawnAlready(x, NET_BTN_Y, c)) return;
     drawGlobe(x + w / 2, NET_BTN_Y + NET_BTN_H / 2, 12, c, C_CARD);
+}
+
+static void drawPower() {
+    const bool battery = Power::onBattery();
+    const unsigned long minutes = Power::outageMinutes();
+    const uint32_t key = !Power::known() ? 0 : battery ? 2 + minutes : 1;
+    if (drawnAlready(POWER_X, POWER_Y, key)) return;
+    panel(POWER_X, POWER_Y, POWER_W, POWER_H);
+    if (!Power::known()) return;
+    const int x = POWER_X + (battery ? 4 : 33), y = POWER_Y + 5;
+    const uint16_t color = battery ? TFT_YELLOW : C_GOOD;
+    tft.fillTriangle(x + 10, y, x + 3, y + 10, x + 9, y + 10, color);
+    tft.fillTriangle(x + 9, y + 7, x + 15, y + 7, x + 5, y + 19, color);
+    if (battery) {
+        char text[20];
+        snprintf(text, sizeof(text), "%02lu:%02lu", minutes / 60, minutes % 60);
+        txt(text, POWER_X + 52, POWER_Y + POWER_H / 2, F_S, C_TEXT, C_CARD, MC_DATUM);
+    }
 }
 
 static void drawCountdown() {
     using namespace ClockActions;
     long left = tmrLeft();
     int minutes = (left + 59) / 60;
-    int angle = tmr.setSec ? 360L * left / tmr.setSec : 0;
     uint16_t color = left <= 60 ? C_BAD : C_ACCENT;
-    constexpr int x = timerX + 15, y = 28;
-    if (!drawnAlready(x, y, angle * 2 + (left <= 60))) {
-        tft.drawWideLine(x - 3, y - 12, x + 3, y - 12, 2.5, C_TEXT, C_CARD);
-        tft.drawWideLine(x, y - 12, x, y - 9, 2, C_TEXT, C_CARD);
-        tft.drawWideLine(x + 6, y - 6, x + 8, y - 8, 2.5, C_TEXT, C_CARD);
-        tft.fillSmoothCircle(x, y, 10, C_TEXT, C_CARD);
-        tft.fillSmoothCircle(x, y, 8, C_CARD, C_TEXT);
-        if (angle == 360) tft.fillSmoothCircle(x, y, 6, color, C_CARD);
-        else if (angle) tft.drawArc(x, y, 6, 0, 180, (180 + angle) % 360, color, C_CARD);
-        float rad = angle * DEG_TO_RAD;
-        tft.drawWideLine(x, y, x + 6 * sinf(rad), y - 6 * cosf(rad), 2, C_TEXT, C_CARD);
-        tft.fillSmoothCircle(x, y, 2, C_TEXT, C_CARD);
-    }
-    if (!drawnAlready(timerX + 30, y, minutes)) {
+    if (!drawnAlready(timerX, NET_BTN_Y, hashMix(minutes, color))) {
         char text[8];
         snprintf(text, sizeof(text), "%02d:%02d", minutes / 60, minutes % 60);
-        txt(text, timerX + 54, 26, F_S, color, C_CARD, MC_DATUM);
+        panel(timerX, NET_BTN_Y, timerW, NET_BTN_H);
+        txt(text, timerX + timerW / 2, NET_BTN_Y + NET_BTN_H / 2, F_S, color, C_CARD, MC_DATUM);
     }
 }
 
 void drawClock(struct tm* t, bool full) {
+    static bool timerWasRunning = false;
+    if (tmr.running != timerWasRunning) {
+        timerWasRunning = tmr.running;
+        if (!full) {
+            drawCacheReset();
+            full = true;
+        }
+    }
     static Decor decorShown = DEC_NONE;          // праздник начался/кончился — перерисовать экран
     if (decorToday() != decorShown) {
         decorShown = decorToday();
@@ -233,12 +257,10 @@ void drawClock(struct tm* t, bool full) {
         drawChrome();
         panel(6, 8, 44, 36);
         drawQuoteIcon(QUOTE_ICON_X + 3, QUOTE_ICON_Y + 3, C_ACCENT, C_CARD);
-        if (tmr.running) {
-            panel(ClockActions::globeX, NET_BTN_Y, ClockActions::globeW, NET_BTN_H);
-            panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
-        } else panel(NET_BTN_X, NET_BTN_Y, NET_BTN_W, NET_BTN_H);
-        panel(tmr.running ? ClockActions::bellRunX : ClockActions::bellX, NET_BTN_Y,
-              ClockActions::bellW, NET_BTN_H);
+        panel(ClockActions::globeX(tmr.running), NET_BTN_Y, ClockActions::globeW(tmr.running), NET_BTN_H);
+        if (tmr.running) panel(ClockActions::timerX, NET_BTN_Y, ClockActions::timerW, NET_BTN_H);
+        panel(ClockActions::bellX(tmr.running), NET_BTN_Y,
+              ClockActions::bellW(tmr.running), NET_BTN_H);
         tft.fillSmoothRoundRect(SET_BTN_X, SET_BTN_Y, SET_BTN_W, SET_BTN_H, 10, C_CARD, C_BG);
         drawGear(SET_BTN_X + SET_BTN_W / 2, SET_BTN_Y + SET_BTN_H / 2, 10, C_TEXT2, C_CARD);
         for (int i = 0; i < 3; i++) {
@@ -255,6 +277,7 @@ void drawClock(struct tm* t, bool full) {
 
     drawTime(t, full);
     if (tmr.running) drawCountdown();
+    drawPower();
 
     static uint32_t baroVer = 0;
     static Forecast lastFc = FC_NOBARO;

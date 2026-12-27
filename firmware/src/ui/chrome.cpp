@@ -1,7 +1,7 @@
 #include "app/app.h"
 
 void drawBottomBar() {
-    if (current == S_GRAPH) return;                  // у графиков своя полоса «Назад»
+    if (current == S_GRAPH || current == S_POWER) return;
     drawMenuButton();
 }
 

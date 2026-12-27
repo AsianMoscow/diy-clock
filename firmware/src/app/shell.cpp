@@ -2,6 +2,7 @@
 #include "features/balance.h"
 #include "features/notifications_screen.h"
 #include "features/planets.h"
+#include "features/power_graph.h"
 
 uint32_t fullDraws = 0;       // сколько раз экран перерисовывался целиком (см. loop)
 
@@ -62,6 +63,7 @@ void drawCurrent(bool full) {
         case S_TIMER:    drawTimer(full); break;
         case S_CALC:     drawCalc(full); break;
         case S_GRAPH:    drawGraph(full); break;
+        case S_POWER:    PowerGraph::draw(full); break;
         case S_RATES:    drawRates(full); break;
         case S_MARKETS:  drawMarkets(full); break;
         case S_LOSSES:   drawLosses(full); break;

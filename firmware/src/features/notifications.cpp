@@ -105,7 +105,11 @@ static void drawList() {
             size_t l = strlen(meta);
             snprintf(meta + l, sizeof(meta) - l, tr(" · повтор ×%u"), (unsigned)n.repeats);
         }
-        if (n.dur) {
+        if (n.type == NT_POWER_UP || n.type == NT_POWER_BOOT_UP) {
+            size_t l = strlen(meta);
+            const char* fmt = n.type == NT_POWER_UP ? tr(" · без света %02lu:%02lu") : tr(" · с запуска %02lu:%02lu");
+            snprintf(meta + l, sizeof(meta) - l, fmt, (unsigned long)(n.dur / 3600), (unsigned long)(n.dur / 60 % 60));
+        } else if (n.dur) {
             char d[32];
             fmtDur(n.dur, d, sizeof(d));
             size_t l = strlen(meta);
@@ -190,11 +194,12 @@ void notificationsTouch(int x, int y) {
 
 void drawBellButton() {
     bool unread = notifyUnread();
-    int x = tmr.running ? ClockActions::bellRunX : ClockActions::bellX;
+    int x = ClockActions::bellX(tmr.running);
     if (drawnAlready(x, NET_BTN_Y, hashMix(0xBE11u, unread ? 1u : 0u))) return;
-    tft.fillRect(x - 1, NET_BTN_Y - 1, ClockActions::bellW + 2, NET_BTN_H + 2, C_BG);
-    panel(x, NET_BTN_Y, ClockActions::bellW, NET_BTN_H);
-    int cx = x + ClockActions::bellW / 2, cy = NET_BTN_Y + NET_BTN_H / 2;
+    int w = ClockActions::bellW(tmr.running);
+    tft.fillRect(x - 1, NET_BTN_Y - 1, w + 2, NET_BTN_H + 2, C_BG);
+    panel(x, NET_BTN_Y, w, NET_BTN_H);
+    int cx = x + w / 2, cy = NET_BTN_Y + NET_BTN_H / 2;
     drawBell(cx, cy, unread ? C_TEXT : C_DIM, C_CARD);
     if (unread) tft.fillSmoothCircle(cx + 10, cy - 10, 4, C_BAD, C_CARD);
 }
