@@ -1,4 +1,6 @@
 #include "app/app.h"
+
+#include <stdlib.h>
 #include "core/binary_loader.h"
 #include "core/binary_source.h"
 #include "core/diagnostics.h"
@@ -31,15 +33,15 @@ NetLevel netLevelFromCode(uint8_t code) {
 }
 
 struct StagedNetCheck {
-    char name[40] = "";
-    bool ok = false;
-    int ms = -1;
-    char err[32] = "";
+    char name[40];
+    bool ok;
+    int ms;
+    char err[32];
 };
 
 class NetSink : public binproto::SectionSink {
  public:
-    void reset() override { clear(); }
+    void reset() override { release(); clear(); }
 
     bool accept(const binproto::FrameInfo& frame) override {
         binproto::PayloadView view(frame.payload, frame.header.payload_len);
@@ -60,6 +62,7 @@ class NetSink : public binproto::SectionSink {
                 return false;
             }
             if (check.index != count_ || count_ >= NET_MAX) return false;
+            if (!checks_) return false;
             StagedNetCheck& dst = checks_[count_];
             copy_len_nul(dst.name, sizeof(dst.name), check.name, check.name_len);
             copy_len_nul(dst.err, sizeof(dst.err), check.err, check.err_len);
@@ -72,7 +75,7 @@ class NetSink : public binproto::SectionSink {
     }
 
     bool commit() override {
-        if (!has_info_) return false;
+        if (!has_info_ || (!checks_ && count_ > 0)) return false;
         nw.level = netLevelFromCode(info_.state);
         nw.okCnt = info_.ok;
         nw.age = info_.age;
@@ -93,16 +96,26 @@ class NetSink : public binproto::SectionSink {
         return true;
     }
 
-    void discard() override { clear(); }
+    void discard() override { release(); clear(false); }
+    ~NetSink() override { release(); }
     bool hasData() const override { return has_info_; }
 
  private:
-    void clear() {
+    void release() {
+        if (checks_) free(checks_);
+        checks_ = nullptr;
+    }
+
+    void clear(bool alloc_checks = true) {
         has_info_ = false;
         has_expected_ = false;
         expected_count_ = 0;
         count_ = 0;
         info_ = binproto::NetInfoPayload();
+        if (alloc_checks) {
+            checks_ = reinterpret_cast<StagedNetCheck*>(
+                malloc(sizeof(StagedNetCheck) * NET_MAX));
+        }
     }
 
     bool has_info_ = false;
@@ -110,7 +123,7 @@ class NetSink : public binproto::SectionSink {
     uint8_t expected_count_ = 0;
     uint8_t count_ = 0;
     binproto::NetInfoPayload info_;
-    StagedNetCheck checks_[NET_MAX];
+    StagedNetCheck* checks_ = nullptr;
 };
 
 class StatusSink : public binproto::SectionSink {
@@ -160,8 +173,7 @@ NetSink& netSink() {
 }
 
 binproto::SectionLoader& netLoader() {
-    static binproto::SectionLoader loader;
-    return loader;
+    return binproto::httpLoader();
 }
 
 StatusSink& statusSink() {
@@ -170,8 +182,7 @@ StatusSink& statusSink() {
 }
 
 binproto::SectionLoader& statusLoader() {
-    static binproto::SectionLoader loader;
-    return loader;
+    return binproto::httpLoader();
 }
 
 ResultSink& resultSink() {
@@ -180,8 +191,7 @@ ResultSink& resultSink() {
 }
 
 binproto::SectionLoader& resultLoader() {
-    static binproto::SectionLoader loader;
-    return loader;
+    return binproto::httpLoader();
 }
 
 void netTransportError(char* err, size_t errN, binproto::TransportStatus st, int httpCode) {

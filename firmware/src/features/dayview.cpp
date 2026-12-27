@@ -124,7 +124,7 @@ class DaySink : public binproto::SectionSink {
 };
 
 DaySink& daySink() { static DaySink sink; return sink; }
-binproto::SectionLoader& dayLoader() { static binproto::SectionLoader loader; return loader; }
+binproto::SectionLoader& dayLoader() { return binproto::httpLoader(); }
 
 bool dvFetch(int m, int d) {
   dv.err[0]='\0';

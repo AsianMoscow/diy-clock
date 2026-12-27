@@ -28,6 +28,8 @@ class HttpFrameSource : public FrameSource {
 };
 
 HttpFrameSource& httpSource();
+// Один загрузчик на все разделы: одновременно допускается только один запрос.
+SectionLoader& httpLoader();
 
 }  // namespace binproto
 

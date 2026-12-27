@@ -1,4 +1,6 @@
 #include "app/app.h"
+
+#include <stdlib.h>
 #include "core/binary_loader.h"
 #include "core/binary_source.h"
 #include "core/blob_data.h"
@@ -7,19 +9,28 @@
 
 QuoteState qs;
 
+constexpr size_t QUOTE_STAGE_TEXT = 912;
+constexpr size_t QUOTE_STAGE_AUTHOR = 80;
+
 class QuoteSink : public binproto::SectionSink {
  public:
   binproto::QuoteMetaPayload meta{};
   bool got_meta=false, got_blob=false;
   uint16_t next_offset=0, staged_len=0;
-  char staged_text[912]={};
-  char staged_author[80]={};
+  char* staged_text=nullptr;
+  char* staged_author=nullptr;
   char error[40]={};
 
   void reset() override {
+    release();
     got_meta=got_blob=false;
     next_offset=staged_len=0;
-    staged_text[0]=staged_author[0]=error[0]='\0';
+    char* buf=(char*)malloc(QUOTE_STAGE_TEXT + QUOTE_STAGE_AUTHOR);
+    staged_text=buf;
+    staged_author=buf ? buf + QUOTE_STAGE_TEXT : nullptr;
+    if (staged_text) staged_text[0]='\0';
+    if (staged_author) staged_author[0]='\0';
+    error[0]='\0';
   }
   bool fail(const char* msg) {
     if (!error[0]) strlcpy(error, msg, sizeof(error));
@@ -30,8 +41,9 @@ class QuoteSink : public binproto::SectionSink {
     if (!got_meta) {
       if (frame.header.type != binproto::FT_QUOTE_META) return fail("Ошибка ответа сервера");
       if (!binproto::parse_quote_meta(view, meta)) return fail("Ошибка ответа сервера");
+      if (!staged_author) return fail("Мало памяти");
       got_meta=true;
-      if (meta.author_len >= sizeof(staged_author)) return fail("Ошибка ответа сервера");
+      if (meta.author_len >= QUOTE_STAGE_AUTHOR) return fail("Ошибка ответа сервера");
       if (meta.author_len) memcpy(staged_author, meta.author, meta.author_len);
       staged_author[meta.author_len]='\0';
       return true;
@@ -43,6 +55,7 @@ class QuoteSink : public binproto::SectionSink {
     if (chunk.total != meta.text_len) return fail("Ошибка ответа сервера");
     if (!got_blob && chunk.offset != 0) return fail("Ошибка ответа сервера");
     if (chunk.offset != next_offset) return fail("Ошибка ответа сервера");
+    if (!staged_text) return fail("Мало памяти");
     got_blob=true;
     for (uint16_t i=0; i<chunk.length;) {
       uint8_t c=chunk.data[i];
@@ -51,7 +64,7 @@ class QuoteSink : public binproto::SectionSink {
       else if ((c & 0xF0)==0xE0) need=3;
       else if ((c & 0xF8)==0xF0) need=4;
       if (i+need > chunk.length) break;
-      if (staged_len+need < sizeof(staged_text)) {
+      if (staged_len+need < QUOTE_STAGE_TEXT) {
         memcpy(staged_text+staged_len, chunk.data+i, need);
         staged_len += need;
       }
@@ -67,6 +80,7 @@ class QuoteSink : public binproto::SectionSink {
     } else if (next_offset != 0) {
       return fail("Ошибка ответа сервера");
     }
+    if (!staged_text || !staged_author) return fail("Мало памяти");
     staged_text[staged_len]='\0';
     qs.count=(int)meta.count;
     qs.i=(int)meta.index;
@@ -75,12 +89,20 @@ class QuoteSink : public binproto::SectionSink {
     qs.err[0]='\0';
     return true;
   }
-  void discard() override { got_blob=false; next_offset=0; }
+  void discard() override { release(); got_blob=false; next_offset=0; }
+  ~QuoteSink() override { release(); }
   bool hasData() const override { return qs.text[0] != '\0' || qs.count > 0; }
+
+ private:
+  void release() {
+    if (staged_text) free(staged_text);
+    staged_text=nullptr;
+    staged_author=nullptr;
+  }
 };
 
 QuoteSink& quoteSink() { static QuoteSink sink; return sink; }
-binproto::SectionLoader& quoteLoader() { static binproto::SectionLoader loader; return loader; }
+binproto::SectionLoader& quoteLoader() { return binproto::httpLoader(); }
 
 bool fetchQuote(bool rnd, int idx) {
   if (WiFi.status()!=WL_CONNECTED) { strlcpy(qs.err,"Нет Wi-Fi",sizeof(qs.err)); return false; }

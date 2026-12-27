@@ -111,8 +111,7 @@ SpeedSink& speedSink() {
 }
 
 binproto::SectionLoader& speedLoader() {
-    static binproto::SectionLoader loader;
-    return loader;
+    return binproto::httpLoader();
 }
 
 OoklaSink& ooklaSink() {
@@ -121,8 +120,7 @@ OoklaSink& ooklaSink() {
 }
 
 binproto::SectionLoader& ooklaLoader() {
-    static binproto::SectionLoader loader;
-    return loader;
+    return binproto::httpLoader();
 }
 
 void speedTransportError(char* err, size_t errN, binproto::TransportStatus st, int httpCode) {

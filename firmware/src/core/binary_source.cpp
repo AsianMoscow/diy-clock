@@ -56,6 +56,11 @@ HttpFrameSource& httpSource() {
   return source;
 }
 
+SectionLoader& httpLoader() {
+  static SectionLoader loader;
+  return loader;
+}
+
 }  // namespace binproto
 
 #endif

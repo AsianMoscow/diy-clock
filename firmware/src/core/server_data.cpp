@@ -138,9 +138,9 @@ bool fetchData() {
     return false;
   }
 
-  static binproto::HttpFrameSource source;
+  binproto::HttpFrameSource& source = binproto::httpSource();
   static ClockSink sink;
-  static binproto::SectionLoader loader;
+  binproto::SectionLoader& loader = binproto::httpLoader();
 
   binproto::TransportStatus st =
       loader.start(source, sink, "/api/v2/clock", HTTP_TIMEOUT_MS);

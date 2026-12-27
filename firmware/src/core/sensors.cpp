@@ -205,8 +205,7 @@ SensorsResultSink& sensorsResultSink() {
 }
 
 binproto::SectionLoader& sensorsResultLoader() {
-    static binproto::SectionLoader loader;
-    return loader;
+    return binproto::httpLoader();
 }
 
 }  // namespace

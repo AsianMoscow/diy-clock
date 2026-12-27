@@ -43,8 +43,7 @@ ForecastSink& forecastSink() {
 }
 
 binproto::SectionLoader& forecastLoader() {
-  static binproto::SectionLoader loader;
-  return loader;
+  return binproto::httpLoader();
 }
 
 int16_t forecastInt(int16_t value) {
@@ -275,8 +274,7 @@ WeekSink& weekSink() {
   return sink;
 }
 binproto::SectionLoader& weekLoader() {
-  static binproto::SectionLoader loader;
-  return loader;
+  return binproto::httpLoader();
 }
 }  // namespace
 

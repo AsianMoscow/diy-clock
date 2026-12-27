@@ -1,4 +1,6 @@
 #include "app/app.h"
+
+#include <stdlib.h>
 #include "app/history_request.h"
 #include "core/binary_loader.h"
 #include "core/binary_source.h"
@@ -18,11 +20,16 @@ class HistorySink : public binproto::SectionSink {
   bool silent = false;
 
   void reset() override {
+    release();
     got_meta_ = false;
     next_index_ = 0;
     meta_ = binproto::HistoryMetaPayload();
     error[0] = '\0';
     silent = false;
+    int16_t* buf = reinterpret_cast<int16_t*>(
+        malloc(sizeof(int16_t) * 2 * HIST_POINTS));
+    staged_t_ = buf;
+    staged_p_ = buf ? buf + HIST_POINTS : nullptr;
   }
 
   bool accept(const binproto::FrameInfo& frame) override {
@@ -65,6 +72,10 @@ class HistorySink : public binproto::SectionSink {
       fail("Неверные данные");
       return false;
     }
+    if (!staged_t_ || !staged_p_) {
+      fail("Мало памяти");
+      return false;
+    }
     for (uint16_t i = 0; i < ph.count; ++i) {
       int16_t t = NO_VAL, p = NO_VAL;
       if (!binproto::history_points_i16(view, i, 0, t) ||
@@ -84,6 +95,10 @@ class HistorySink : public binproto::SectionSink {
       fail("Неверные данные");
       return false;
     }
+    if (!staged_t_ || !staged_p_) {
+      fail("Мало памяти");
+      return false;
+    }
     for (int i = 0; i < points; ++i) {
       hist24.t[i] = staged_t_[i];
       hist24.p[i] = staged_p_[i];
@@ -99,13 +114,22 @@ class HistorySink : public binproto::SectionSink {
   }
 
   void discard() override {
+    release();
     got_meta_ = false;
     next_index_ = 0;
   }
 
+  ~HistorySink() override { release(); }
+
   bool hasData() const override { return hist24.ok; }
 
  private:
+  void release() {
+    if (staged_t_) free(staged_t_);
+    staged_t_ = nullptr;
+    staged_p_ = nullptr;
+  }
+
   void fail(const char* msg, bool quiet = false) {
     strlcpy(error, msg, sizeof(error));
     silent = quiet;
@@ -114,8 +138,8 @@ class HistorySink : public binproto::SectionSink {
   bool got_meta_ = false;
   uint16_t next_index_ = 0;
   binproto::HistoryMetaPayload meta_;
-  int16_t staged_t_[HIST_POINTS];
-  int16_t staged_p_[HIST_POINTS];
+  int16_t* staged_t_ = nullptr;
+  int16_t* staged_p_ = nullptr;
 };
 
 HistorySink& historySink() {
@@ -124,8 +148,7 @@ HistorySink& historySink() {
 }
 
 binproto::SectionLoader& historyLoader() {
-  static binproto::SectionLoader loader;
-  return loader;
+  return binproto::httpLoader();
 }
 
 }  // namespace
