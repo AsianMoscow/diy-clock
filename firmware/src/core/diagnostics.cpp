@@ -4,17 +4,48 @@
 #include "core/diagnostics.h"
 #include "core/notifications.h"
 
-static HeapDiag hd = {};
+static HeapDiag hd = {0, 0xFFFFFFFFu, 0, 0xFFFFFFFFu, 0, 0, 0xFFFFFFFFu, 0, 0, "старт"};
+
+void diagPoint(const char* module, const char* operation) {
+    uint32_t heap = ESP.getFreeHeap();
+    uint32_t block = ESP.getMaxFreeBlockSize();
+    uint32_t frag = ESP.getHeapFragmentation();
+    uint32_t stack = ESP.getFreeContStack();
+    Serial.printf("[DIAG] id=%s op=%s heap=%u block=%u frag=%u%% stack=%u\n",
+                  module, operation, (unsigned)heap, (unsigned)block,
+                  (unsigned)frag, (unsigned)stack);
+}
+
+void diagStream(const char* module, const char* operation, uint32_t frames,
+                uint32_t bytes, uint32_t heap_before, uint32_t block_before) {
+  const uint32_t heap = ESP.getFreeHeap();
+  const uint32_t block = ESP.getMaxFreeBlockSize();
+  Serial.printf("[DIAG] id=%s op=%s frames=%u bytes=%u heap=%u delta=%ld block=%u block_delta=%ld frag=%u%% stack=%u\n",
+                module, operation, frames, bytes, heap,
+                (long)(heap - heap_before), block,
+                (long)(block - block_before), ESP.getHeapFragmentation(),
+                ESP.getFreeContStack());
+}
+
+DiagScope::DiagScope(const char* module, const char* operation)
+    : module_(module), operation_(operation), heap_(ESP.getFreeHeap()), started_(micros()) {
+    diagPoint(module_, operation_);
+}
+
+DiagScope::~DiagScope() {
+    uint32_t elapsed = micros() - started_;
+    uint32_t heap = ESP.getFreeHeap();
+    Serial.printf("[DIAG] id=%s op=%s done us=%u heap=%u delta=%ld block=%u frag=%u%% stack=%u\n",
+                  module_, operation_, (unsigned)elapsed, (unsigned)heap,
+                  (long)heap - (long)heap_, (unsigned)ESP.getMaxFreeBlockSize(),
+                  (unsigned)ESP.getHeapFragmentation(), (unsigned)ESP.getFreeContStack());
+}
 
 void diagBegin() {
     hd.minFree = 0xFFFFFFFFu;
     hd.minBlock = 0xFFFFFFFFu;
     hd.minStack = 0xFFFFFFFFu;
     hd.oomBlocked = 0;
-    hd.oomHeap = hd.oomBlock = 0;
-    hd.oomNeed = 0;
-    hd.oomOp = MO_NONE;
-    hd.oomReason = 0;
     hd.resetReason = ESP.getResetInfoPtr()->reason;
     hd.samples = 0;
     diagSample("старт");
@@ -41,47 +72,11 @@ void diagSample(const char* op) {
     }
 }
 
-void diagStage(const char* op) {
-    diagSample(op);
-    Serial.printf("[RAM] %s: свободно %u, блок %u, фрагм. %u%%, стек %u\n", op,
-                  (unsigned)hd.freeNow, (unsigned)hd.maxBlock, (unsigned)hd.frag,
-                  (unsigned)ESP.getFreeContStack());
-}
-
 const HeapDiag& diagNow() { return hd; }
 
-const char* memOpName(uint8_t op) {
-    switch (op) {
-        case MO_DATA: return "данные сервера";
-        case MO_HISTORY: return "история датчиков";
-        case MO_QUOTES: return "цитаты";
-        case MO_FORECAST: return "прогноз погоды";
-        case MO_WEEK: return "календарь природы";
-        case MO_NET: return "проверка сети";
-        case MO_SPEED: return "тест скорости";
-        case MO_DAYVIEW: return "карточка дня";
-        default: return "операция";
-    }
-}
-
-static uint8_t memFails[MO_COUNT];
-
-bool memAvailable(size_t bytes, MemOp op) {
-    const uint32_t f = ESP.getFreeHeap(), b = ESP.getMaxFreeBlockSize();
-    if (b > bytes && f > bytes + 2048) {
-        if (op < MO_COUNT) memFails[op] = 0;
-        return true;
-    }
+bool memAvailable(size_t bytes) {
+    if (ESP.getMaxFreeBlockSize() > bytes && ESP.getFreeHeap() > bytes + 2048) return true;
     hd.oomBlocked++;
-    hd.oomHeap = f;
-    hd.oomBlock = b;
-    hd.oomNeed = bytes;
-    hd.oomOp = op;
-    hd.oomReason = b <= bytes ? 2 : 1;
-    Serial.printf("RAM: отказ %s: нужно %u, heap %u, block %u, причина %u\n",
-                  memOpName(op), (unsigned)bytes, (unsigned)f, (unsigned)b,
-                  (unsigned)hd.oomReason);
-    // Кратковременная нехватка после запуска не должна сразу пугать уведомлением.
-    if (op < MO_COUNT && ++memFails[op] >= 3) notifyAdd(NT_MEMORY, 0, op);
+    notifyAdd(NT_MEMORY);
     return false;
 }

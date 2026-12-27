@@ -56,4 +56,13 @@ int main() {
         const auto r = reboot.range(from + i * 3600, from + (i + 1) * 3600, t + 5000);
         assert(hours[i].on == r.on && hours[i].off == r.off && hours[i].outages == r.outages);
     }
+    // Очистка журнала: старые интервалы исчезают, новая запись начинается с нуля.
+    reboot.clear();
+    assert(!reboot.since());
+    const auto cleared = reboot.range(t, t + 10000, t + 10000);
+    assert(!cleared.on && !cleared.off && !cleared.outages);
+    Log afterClear(mem);
+    afterClear.load();
+    assert(!afterClear.since() && afterClear.observe(t + 5000, false, true));
+    assert(afterClear.since() == t + 5000);
 }

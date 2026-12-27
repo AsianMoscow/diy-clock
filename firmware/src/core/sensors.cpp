@@ -1,6 +1,11 @@
 #include "app/app.h"
 #include "app/history_request.h"
+#include "core/binary_loader.h"
+#include "core/binary_source.h"
 #include "core/notifications.h"
+#include "core/diagnostics.h"
+#include "core/result_data.h"
+#include "core/sensors_data.h"
 
 static_assert(sizeof(PressureHistory) % 4 == 0, "RTC history size must be 4-byte aligned");
 static_assert(RTC_OFFSET * 4 + sizeof(PressureHistory) <= 512, "RTC history does not fit");
@@ -102,6 +107,7 @@ bool pressureTrend(float& d3h) {
 }
 
 void baroBegin() {
+    DiagScope diag("FW-02", "bmp-init");
 #if !BMP_USE_SPI
     Wire.begin(BMP_SDA_PIN, BMP_SCL_PIN);
 #endif
@@ -119,6 +125,7 @@ void baroBegin() {
 }
 
 void readBaro() {
+    DiagScope diag("FW-02", "bmp-read");
     if (!baro.present) return;
     float pa = bmp.readPressure();
     bool ok = !isnan(pa) && pa > 30000 && pa < 120000;
@@ -149,10 +156,12 @@ Forecast pressureForecast() {
 }
 
 void readIndoor() {
+    DiagScope diag("FW-02", "dht-read");
     TempAndHumidity th = dht.getTempAndHumidity();
     bool ok = dht.getStatus() == DHTesp::ERROR_NONE && !isnan(th.temperature) && !isnan(th.humidity);
-    // О сбоях DHT22 не уведомляем: на главном экране есть индикация, а частые сбои
-    // засоряли список уведомлений; ошибка остаётся в Serial.
+    static bool wasOk = true;
+    if (!ok && wasOk) notifyAdd(NT_DHT);
+    wasOk = ok;
     if (ok) {
         indoor.t = th.temperature + INDOOR_TEMP_OFFSET;
         indoor.h = th.humidity;
@@ -165,31 +174,72 @@ void readIndoor() {
     indoor.version++;
 }
 
+namespace {
+
+class SensorsResultSink : public binproto::SectionSink {
+ public:
+    void reset() override { received_ = false; ok_ = false; }
+    bool accept(const binproto::FrameInfo& frame) override {
+        if (frame.header.type != binproto::FT_RESULT || frame.header.seq != 0) return false;
+        binproto::ResultPayload payload;
+        if (!binproto::parse_result(
+                binproto::PayloadView(frame.payload, frame.header.payload_len), payload)) {
+            return false;
+        }
+        received_ = true;
+        ok_ = payload.code == binproto::EC_OK;
+        return true;
+    }
+    bool commit() override { return received_ && ok_; }
+    void discard() override { received_ = false; }
+    bool hasData() const override { return received_; }
+
+ private:
+    bool received_ = false;
+    bool ok_ = false;
+};
+
+SensorsResultSink& sensorsResultSink() {
+    static SensorsResultSink sink;
+    return sink;
+}
+
+binproto::SectionLoader& sensorsResultLoader() {
+    return binproto::httpLoader();
+}
+
+}  // namespace
+
 bool postSensors() {
-    if (WiFi.status() != WL_CONNECTED) return false;
-    char body[96], part[32];
-    body[0] = '\0';
+    binproto::SensorReading reading;
     if (indoorFresh()) {
-        snprintf(part, sizeof(part), "\"t\":%.2f,\"h\":%.1f", indoor.t, indoor.h);
-        strlcat(body, part, sizeof(body));
+        reading.has_t = reading.has_h = true;
+        reading.t = indoor.t;
+        reading.h = indoor.h;
     }
     if (baro.present && baro.ok) {
-        snprintf(part, sizeof(part), "%s\"p\":%.2f", body[0] ? "," : "", baro.hpa);
-        strlcat(body, part, sizeof(body));
+        reading.has_p = true;
+        reading.p = baro.hpa;
     }
-    if (!body[0]) return false;
-    char json[112];
-    snprintf(json, sizeof(json), "{%s}", body);
+    uint8_t frame[binproto::HEADER_SIZE + binproto::SENSORS_REQUEST_PAYLOAD_SIZE];
+    const size_t frame_len = binproto::build_sensors_request(reading, frame, sizeof(frame));
+    if (frame_len == 0) return false;
+    if (WiFi.status() != WL_CONNECTED) return false;
 
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/sensors")) return false;
-    http.setUserAgent("DIYClock/" FW_FULL);
-    http.addHeader("Content-Type", "application/json");
-    int code = http.POST(json);
-    http.end();
-    if (code != HTTP_CODE_OK) Serial.printf("sensors POST: %d\n", code);
-    return code == HTTP_CODE_OK;
+    binproto::HttpFrameSource& source = binproto::httpSource();
+    source.setPost(frame, frame_len, nullptr);
+    SensorsResultSink& sink = sensorsResultSink();
+    binproto::SectionLoader& loader = sensorsResultLoader();
+    binproto::TransportStatus st =
+        loader.start(source, sink, "/api/v2/sensors", HTTP_TIMEOUT_MS);
+    source.clearPost();
+    while (st == binproto::TS_OK) st = loader.pump();
+    if (st == binproto::TS_END) return true;
+    if (st == binproto::TS_HTTP_STATUS) {
+        Serial.printf("sensors POST: HTTP %d\n", source.httpStatus());
+    } else {
+        Serial.printf("sensors POST: %s\n", binproto::transport_status_name(st));
+    }
+    return false;
 }
 

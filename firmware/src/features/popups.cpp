@@ -1,6 +1,10 @@
 #include "app/app.h"
 #include "core/diagnostics.h"
 #include "core/notifications.h"
+#include "core/binary_loader.h"
+#include "core/binary_source.h"
+#include "core/forecast_data.h"
+#include "core/week_data.h"
 
 bool weekReady = false;
 
@@ -10,85 +14,134 @@ ForecastData fcd;
 
 PopKind pop = POP_NONE;
 
-int16_t jInt(JsonVariantConst v) { return v.isNull() ? NO_VAL : (int16_t)(v.as<int>()); }
 
-float jFloat(JsonVariantConst v) { return v.isNull() ? -1 : v.as<float>(); }
+namespace {
+
+class ForecastSink : public binproto::SectionSink {
+ public:
+  binproto::ForecastPayload payload;
+  bool received = false;
+
+  void reset() override { received = false; }
+
+  bool accept(const binproto::FrameInfo& frame) override {
+    if (frame.header.type != binproto::FT_FORECAST || frame.header.seq != 0)
+      return false;
+    binproto::PayloadView view(frame.payload, frame.header.payload_len);
+    received = binproto::parse_forecast(view, payload);
+    return received;
+  }
+
+  bool commit() override { return received; }
+  void discard() override { received = false; }
+  bool hasData() const override { return received; }
+};
+
+ForecastSink& forecastSink() {
+  static ForecastSink sink;
+  return sink;
+}
+
+binproto::SectionLoader& forecastLoader() {
+  return binproto::httpLoader();
+}
+
+int16_t forecastInt(int16_t value) {
+  return value == binproto::NO_VAL_I16 ? NO_VAL : value;
+}
+
+float forecastFloat(int16_t value) {
+  return value == binproto::NO_VAL_I16 ? -1.0f : (float)value / 10.0f;
+}
+
+WeatherIcon forecastIcon(uint8_t code) {
+  return code <= (uint8_t)W_STORM ? (WeatherIcon)code : W_UNKNOWN;
+}
+
+void forecastTime(uint16_t minutes, char* out, size_t size) {
+  if (minutes == binproto::NO_TIME_U16 || minutes >= 1440) {
+    out[0] = '\0';
+    return;
+  }
+  snprintf(out, size, "%02u:%02u", (unsigned)(minutes / 60), (unsigned)(minutes % 60));
+}
+
+void applyForecast(const binproto::ForecastPayload& p) {
+  fcd.temp = forecastInt(p.temp);
+  fcd.feels = forecastInt(p.feels);
+  fcd.hum = forecastInt(p.hum);
+  fcd.tmax = forecastInt(p.tmax);
+  fcd.tmin = forecastInt(p.tmin);
+  fcd.pop = forecastInt(p.pop);
+  fcd.press = forecastInt(p.press);
+  fcd.wind = forecastFloat(p.wind);
+  fcd.gust = forecastFloat(p.gust);
+  fcd.uv = forecastFloat(p.uv);
+  fcd.psum = forecastFloat(p.psum);
+  fcd.daylen = (long)p.daylen;
+  fcd.icon = forecastIcon(p.icon);
+  strlcpy(fcd.wdir, p.wdir, sizeof(fcd.wdir));
+  strlcpy(fcd.desc, p.desc, sizeof(fcd.desc));
+  forecastTime(p.rise, fcd.rise, sizeof(fcd.rise));
+  forecastTime(p.set, fcd.set, sizeof(fcd.set));
+  for (int i = 0; i < 8; i++) {
+    fcd.hours[i].h[0] = '\0';
+    fcd.hours[i].t = NO_VAL;
+    fcd.hours[i].p = NO_VAL;
+    fcd.hours[i].i = W_UNKNOWN;
+  }
+  fcd.nh = p.hours_count <= binproto::FORECAST_HOURS_MAX ? p.hours_count : 0;
+  for (int i = 0; i < fcd.nh; i++) {
+    forecastTime(p.hours[i].time, fcd.hours[i].h, sizeof(fcd.hours[i].h));
+    fcd.hours[i].t = forecastInt(p.hours[i].temp);
+    fcd.hours[i].p = forecastInt(p.hours[i].pop);
+    fcd.hours[i].i = forecastIcon(p.hours[i].icon);
+  }
+}
+
+}  // namespace
 
 bool fetchForecast() {
-    fcd.ok = false;
-    if (WiFi.status() != WL_CONNECTED) {
-        strlcpy(fcd.err, "Нет Wi-Fi", sizeof(fcd.err));
-        return false;
-    }
-    if (!memAvailable(4096, MO_FORECAST)) {
-        strlcpy(fcd.err, "Мало памяти", sizeof(fcd.err));
-        return false;
-    }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, "/api/v1/forecast")) {
-        strlcpy(fcd.err, "Неверный адрес", sizeof(fcd.err));
-        notifyAdd(NT_FORECAST);
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code = http.GET();
-    if (code != HTTP_CODE_OK) {
-        if (code == 404) strlcpy(fcd.err, "Обновите сервер", sizeof(fcd.err));
-        else if (code < 0) strlcpy(fcd.err, "Сервер недоступен", sizeof(fcd.err));
-        else snprintf(fcd.err, sizeof(fcd.err), tr("Ошибка сервера: HTTP %d"), code);
-        http.end();
-        notifyAdd(NT_FORECAST);
-        return false;
-    }
-    JsonDocument filter;
-    for (const char* k : {"temp", "feels", "hum", "tmax", "tmin", "pop", "press",
-                          "wind", "gust", "uv", "psum", "daylen", "icon", "desc",
-                          "wdir", "rise", "set"})
-        filter["data"][k] = true;
-    for (const char* k : {"h", "t", "p", "i"})
-        filter["data"]["hours"][0][k] = true;
-    JsonDocument doc;
-    DeserializationError e = deserializeJson(doc, http.getStream(),
-                                             DeserializationOption::Filter(filter));
-    http.end();
-    JsonVariantConst d = doc["data"];
-    if (e || d.isNull()) {
-        strlcpy(fcd.err, e ? "Ошибка ответа сервера" : "Прогноза пока нет", sizeof(fcd.err));
-        notifyAdd(NT_FORECAST);
-        return false;
-    }
-    fcd.temp = jInt(d["temp"]);
-    fcd.feels = jInt(d["feels"]);
-    fcd.hum = jInt(d["hum"]);
-    fcd.tmax = jInt(d["tmax"]);
-    fcd.tmin = jInt(d["tmin"]);
-    fcd.pop = jInt(d["pop"]);
-    fcd.press = jInt(d["press"]);
-    fcd.wind = jFloat(d["wind"]);
-    fcd.gust = jFloat(d["gust"]);
-    fcd.uv = jFloat(d["uv"]);
-    fcd.psum = jFloat(d["psum"]);
-    fcd.daylen = d["daylen"] | 0L;
-    fcd.icon = parseIcon(d["icon"] | "");
-    strlcpy(fcd.desc, d["desc"] | "", sizeof(fcd.desc));
-    strlcpy(fcd.wdir, d["wdir"] | "", sizeof(fcd.wdir));
-    strlcpy(fcd.rise, d["rise"] | "", sizeof(fcd.rise));
-    strlcpy(fcd.set, d["set"] | "", sizeof(fcd.set));
-    fcd.nh = 0;
-    for (JsonVariantConst h : d["hours"].as<JsonArrayConst>()) {
-        if (fcd.nh >= 8) break;
-        ForecastHour& o = fcd.hours[fcd.nh++];
-        strlcpy(o.h, h["h"] | "", sizeof(o.h));
-        o.t = jInt(h["t"]);
-        o.p = jInt(h["p"]);
-        o.i = parseIcon(h["i"] | "");
-    }
+  fcd.ok = false;
+  fcd.err[0] = '\0';
+  if (WiFi.status() != WL_CONNECTED) {
+    strlcpy(fcd.err, "Нет Wi-Fi", sizeof(fcd.err));
+    return false;
+  }
+  if (!memAvailable(1024)) {
+    strlcpy(fcd.err, "Мало памяти", sizeof(fcd.err));
+    return false;
+  }
+
+  binproto::HttpFrameSource& source = binproto::httpSource();
+  ForecastSink& sink = forecastSink();
+  binproto::SectionLoader& loader = forecastLoader();
+  binproto::TransportStatus st = loader.start(source, sink, "/api/v2/forecast", HTTP_TIMEOUT_MS);
+  while (st == binproto::TS_OK) st = loader.pump();
+  if (st == binproto::TS_END) {
+    applyForecast(sink.payload);
     fcd.err[0] = '\0';
     fcd.ok = true;
     return true;
+  }
+
+  if (st == binproto::TS_HTTP_STATUS) {
+    int code = source.httpStatus();
+    if (code == 404)
+      strlcpy(fcd.err, "Прогноза пока нет", sizeof(fcd.err));
+    else if (code > 0)
+      snprintf(fcd.err, sizeof(fcd.err), tr("Ошибка сервера: HTTP %d"), code);
+    else
+      strlcpy(fcd.err, "Сервер недоступен", sizeof(fcd.err));
+  } else if (st == binproto::TS_NETWORK || st == binproto::TS_TIMEOUT || st == binproto::TS_BUSY) {
+    strlcpy(fcd.err, "Сервер недоступен", sizeof(fcd.err));
+  } else if (st == binproto::TS_ARGUMENT) {
+    strlcpy(fcd.err, "Неверный адрес", sizeof(fcd.err));
+  } else {
+    strlcpy(fcd.err, "Ошибка ответа сервера", sizeof(fcd.err));
+  }
+  notifyAdd(NT_FORECAST);
+  return false;
 }
 
 void fmtTemp(char* out, size_t n, int16_t t) {
@@ -186,41 +239,56 @@ void drawWeatherPopup() {
     }
 }
 
-bool fetchWeek() {
-    if (WiFi.status() != WL_CONNECTED) return false;
-    if (!memAvailable(4096, MO_WEEK)) return false;
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    http.useHTTP10(true);
-    if (!http.begin(client, SERVER_HOST, WEEK_PORT, "/api/v1/week")) {
-        notifyAdd(NT_WEEK);
-        return false;
-    }
-    http.setUserAgent("DIYClock/" FW_FULL);
-    JsonDocument filter;
-    for (const char* k : {"date", "n", "t", "i"}) filter["days"][0][k] = true;
-    JsonDocument doc;
-    bool ok = http.GET() == HTTP_CODE_OK &&
-              !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
-    http.end();
-    JsonArrayConst rows = doc["days"].as<JsonArrayConst>();
-    if (!ok || rows.size() != 7) {
-        notifyAdd(NT_WEEK);
-        return false;
-    }
-    int i = 0;
-    for (JsonVariantConst row : rows) {
-        WeekDay& day = weekDays[i++];
-        const char* date = row["date"] | "";
-        if (strlen(date) != 10) return false;
-        snprintf(day.label, sizeof(day.label), "%.2s.%.2s", date + 8, date + 5);
-        day.count = row["n"] | -1;
-        if (day.count < 0 || day.count > 99999) day.count = -1;
-        day.temp = jInt(row["t"]);
-        day.icon = parseIcon(row["i"] | "");
+namespace {
+class WeekSink : public binproto::SectionSink {
+ public:
+  binproto::WeekPayload payload;
+  bool received = false;
+  void reset() override { received = false; }
+  bool accept(const binproto::FrameInfo& frame) override {
+    if (frame.header.type != binproto::FT_WEEK || frame.header.seq != 0) return false;
+    binproto::PayloadView view(frame.payload, frame.header.payload_len);
+    received = binproto::parse_week(view, payload);
+    return received;
+  }
+  bool commit() override {
+    if (!received) return false;
+    for (int i = 0; i < 7; ++i) {
+      const binproto::WeekRowPayload& row = payload.rows[i];
+      WeekDay& day = weekDays[i];
+      snprintf(day.label, sizeof(day.label), "%02u.%02u",
+               (unsigned)row.month, (unsigned)row.day);
+      int32_t count = row.count;
+      if (count < 0 || count > 99999) count = -1;
+      day.count = count;
+      day.temp = row.temp == binproto::NO_VAL_I16 ? NO_VAL : row.temp;
+      day.icon = row.icon <= (uint8_t)W_STORM ? (WeatherIcon)row.icon : W_UNKNOWN;
     }
     return true;
+  }
+  void discard() override { received = false; }
+  bool hasData() const override { return received; }
+};
+WeekSink& weekSink() {
+  static WeekSink sink;
+  return sink;
+}
+binproto::SectionLoader& weekLoader() {
+  return binproto::httpLoader();
+}
+}  // namespace
+
+bool fetchWeek() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!memAvailable(1024)) return false;
+  binproto::HttpFrameSource& source = binproto::httpSource();
+  binproto::SectionLoader& loader = weekLoader();
+  WeekSink& sink = weekSink();
+  binproto::TransportStatus st = loader.start(source, sink, "/api/v2/week", HTTP_TIMEOUT_MS);
+  while (st == binproto::TS_OK) st = loader.pump();
+  if (st == binproto::TS_END) return true;
+  notifyAdd(NT_WEEK);
+  return false;
 }
 
 void drawWeek(bool loading) {

@@ -2,21 +2,19 @@
 #include "core/notifications.h"
 
 static Notice items[NOTICE_MAX];
-static uint8_t reasons[NOTICE_MAX];
 static uint8_t count = 0;
 static uint32_t version = 0;
 
 void notifyBegin() {
     memset(items, 0, sizeof(items));
-    memset(reasons, 0, sizeof(reasons));
     count = 0;
     version++;
 }
 
-void notifyAdd(NoticeType type, uint32_t durSec, uint8_t reason) {
+void notifyAdd(NoticeType type, uint32_t durSec) {
     if (type == NT_NONE) return;
     uint32_t now = timeValid() ? (uint32_t)time(nullptr) : 0;
-    if (count && items[0].type == type && reasons[0] == reason) {
+    if (count && items[0].type == type) {
         if (items[0].repeats < 0xFFFF) items[0].repeats++;
         items[0].at = now;
         if (durSec) items[0].dur = durSec;
@@ -25,12 +23,8 @@ void notifyAdd(NoticeType type, uint32_t durSec, uint8_t reason) {
         return;
     }
     uint8_t n = count < NOTICE_MAX ? count : NOTICE_MAX - 1;
-    for (int i = n; i > 0; i--) {
-        items[i] = items[i - 1];
-        reasons[i] = reasons[i - 1];
-    }
+    for (int i = n; i > 0; i--) items[i] = items[i - 1];
     if (count < NOTICE_MAX) count++;
-    reasons[0] = reason;
     items[0].at = now;
     items[0].dur = durSec;
     items[0].repeats = 1;
@@ -50,7 +44,6 @@ void notifyMarkRead() {
 }
 
 uint8_t notifyCount() { return count; }
-uint8_t notifyReasonAt(uint8_t i) { return i < count ? reasons[i] : 0; }
 
 const Notice& notifyAt(uint8_t i) {
     if (i >= count) i = count ? count - 1 : 0;
@@ -133,7 +126,7 @@ void notifyLinkEvent(const LinkEvent& ev) {
             case LF_SERVER: notifyAdd(NT_SERVER); break;
             case LF_HTTP:   notifyAdd(NT_HTTP); break;
             case LF_JSON:   notifyAdd(NT_JSON); break;
-            case LF_MEMORY: break;   // причина уже показана в memAvailable()
+            case LF_MEMORY: notifyAdd(NT_MEMORY); break;
             default: break;
         }
     } else if (ev.kind == LE_UP) {

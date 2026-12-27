@@ -5,11 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum MemOp : uint8_t {
-    MO_NONE = 0, MO_DATA, MO_HISTORY, MO_QUOTES, MO_FORECAST, MO_WEEK,
-    MO_NET, MO_SPEED, MO_DAYVIEW, MO_COUNT
-};
-
 struct HeapDiag {
     uint32_t freeNow;
     uint32_t minFree;
@@ -19,16 +14,29 @@ struct HeapDiag {
     uint32_t samples;
     uint32_t minStack;
     uint32_t oomBlocked;
-    uint32_t oomHeap, oomBlock;   // последний отказ: общая память и непрерывный блок
-    size_t oomNeed;
-    uint8_t oomOp, oomReason;
     uint8_t resetReason;
     const char* lastOp;
 };
 
 void diagBegin();
 void diagSample(const char* op);
-void diagStage(const char* op);
 const HeapDiag& diagNow();
-bool memAvailable(size_t bytes, MemOp op = MO_NONE);
-const char* memOpName(uint8_t op);
+bool memAvailable(size_t bytes);
+
+// Снимки показывают только наблюдаемые точки, а не все кратковременные пики.
+void diagPoint(const char* module, const char* operation);
+void diagStream(const char* module, const char* operation, uint32_t frames,
+                uint32_t bytes, uint32_t heap_before, uint32_t block_before);
+
+class DiagScope {
+public:
+    DiagScope(const char* module, const char* operation);
+    ~DiagScope();
+    DiagScope(const DiagScope&) = delete;
+    DiagScope& operator=(const DiagScope&) = delete;
+private:
+    const char* module_;
+    const char* operation_;
+    uint32_t heap_;
+    uint32_t started_;
+};

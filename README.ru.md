@@ -66,15 +66,12 @@
 по умолчанию выбран русский. Переводы лежат в `firmware/tools/i18n.tsv`,
 генератор `firmware/tools/make_i18n.py` собирает из них таблицу PROGMEM.
 
-Библиотеки: `TFT_eSPI`, `ArduinoJson`, библиотека DHT для ESPx, Adafruit BMP280
-и библиотека QR-кодов. Окружения PlatformIO: `usb`, `ota`, `display_test`,
-`touch_cal` и варианты таймингов дисплея/тача (`dt_*`).
+Библиотеки: `TFT_eSPI`, библиотека DHT для ESPx, Adafruit BMP280
+и библиотека QR-кодов. Окружения PlatformIO: `usb` и `ota`.
 
 Порядок работы: датчики опрашиваются раз в 10 с, сводка часов запрашивается раз
 в 60 с, история датчиков отправляется раз в 30 минут. Часовой пояс по умолчанию
-`MSK-3`; NTP сначала использует хост сервера, затем `pool.ntp.org`. После первой
-USB-прошивки калибровку касания можно снять сборкой `touch_cal` и записать
-`TOUCH_CALIBRATION` в `firmware/include/config.h`.
+`MSK-3`; NTP сначала использует хост сервера, затем `pool.ntp.org`. Калибровка касания задаётся `TOUCH_CALIBRATION` в `firmware/include/config.h`.
 
 ### Python-сервер
 
@@ -171,15 +168,7 @@ cp -n include/secrets.example.h include/secrets.h
 Если меняли порт, обновите `SERVER_PORT` в [config.h](firmware/include/config.h).
 Не публикуйте `secrets.h` и `server.conf`.
 
-Подключите плату по USB. Для первой калибровки запустите в `firmware/`:
-
-```sh
-pio run -e touch_cal -t upload
-pio device monitor
-```
-
-Коснитесь меток на экране, перенесите значение `TOUCH_CALIBRATION` из монитора
-в `include/config.h` и закройте монитор. Затем загрузите основную прошивку:
+Подключите плату по USB и загрузите прошивку:
 
 ```sh
 pio run -e usb -t upload

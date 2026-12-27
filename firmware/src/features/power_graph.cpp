@@ -6,7 +6,15 @@ namespace PowerGraph {
 namespace {
 int tab, selected = -1;
 uint32_t lastMinute, lastEvent, firstHour;
+bool confirmReset;
+uint32_t confirmAt;
 constexpr int tabX = 180, pitch = 98;
+constexpr int resetX = 372, resetY = 286, resetW = 92, resetH = 28;
+
+void drawResetButton() {
+    calButton(resetX, resetY, resetW, resetH, confirmReset ? "Точно?" : "Сброс",
+              confirmReset ? C_BAD : C_BTN, confirmReset ? C_BG : C_TEXT, F_S);
+}
 constexpr int hours[] = {12, 24, 168};
 constexpr const char* labels[] = {"12 ч", "24 ч", "Неделя"};
 
@@ -112,7 +120,12 @@ void chart(uint32_t now, int hour) {
 
 void open() { selected = -1; }
 
+bool resetHit(int x, int y) {
+    return x >= resetX && x < resetX + resetW && y >= resetY && y < resetY + resetH;
+}
+
 int hit(int x, int y) {
+    if (resetHit(x, y)) return 201;
     if (y >= 280) return 200;
     if (y < 50 && x >= tabX && x < tabX + 3 * pitch) return (x - tabX) / pitch;
     if (tab == 2) {
@@ -124,6 +137,10 @@ int hit(int x, int y) {
 }
 
 void draw(bool full) {
+    if (confirmReset && millis() - confirmAt >= 3000) {
+        confirmReset = false;
+        if (!full) drawResetButton();
+    }
     const time_t stamp = time(nullptr);
     const uint32_t now = stamp, event = PowerLog::since();
     if (!full && lastMinute == now / 60 && event == lastEvent) return;
@@ -146,6 +163,7 @@ void draw(bool full) {
         txt("← Назад", 16, 300, F_S, C_ACCENT, C_BG, ML_DATUM);
         tft.fillRoundRect(267, 294, 12, 12, 3, C_LINE);
         txt("Нет данных", 287, 300, F_S, C_TEXT2, C_BG, ML_DATUM);
+        drawResetButton();
     }
     if (full || moved || newHour) chart(now, t.tm_hour);
     else {
@@ -159,6 +177,24 @@ void draw(bool full) {
 
 void tap(int x, int y) {
     const int key = hit(x, y);
+    if (key == 201) {
+        if (confirmReset && millis() - confirmAt < 3000) {
+            PowerLog::clear();
+            confirmReset = false;
+            selected = -1;
+            lastMinute = lastEvent = firstHour = 0;
+            draw(true);
+        } else {
+            confirmReset = true;
+            confirmAt = millis();
+            drawResetButton();
+        }
+        return;
+    }
+    if (confirmReset) {
+        confirmReset = false;
+        drawResetButton();
+    }
     if (key >= 0 && key < 3) {
         tab = key;
         selected = -1;

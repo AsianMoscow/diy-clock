@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 AsianMoscow
 # OTA-обновление часов с VPS (запускается таймером systemd на RPi ota-relay раз в минуту).
-# Спрашивает у VPS последнюю опубликованную сборку; если SHA изменился — скачивает firmware.bin и
+# Спрашивает у VPS последнюю сборку из dev; если SHA изменился — скачивает firmware.bin и
 # espota.py, шьёт часы по OTA и запоминает SHA. Повторно тот же SHA не шьёт.
 set -e
 

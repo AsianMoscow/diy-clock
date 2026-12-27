@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "features/planets.h"
 #include "features/planet_art.h"
+#include "core/diagnostics.h"
 
 namespace Planets {
 namespace {
@@ -201,6 +202,7 @@ void leave() {
 
 void draw(bool full) {
     if (full) {
+        DiagScope diag("FW-08", "planets-full");
         tft.fillScreen(space);
         footer();
         if (selected >= 0) return card(selected);
@@ -212,12 +214,26 @@ void draw(bool full) {
     }
     uint32_t now = millis();
     if (now-lastFrame < (intro ? 40u : 80u)) return;
+    if (selected >= 0 && !intro) return;
     lastFrame = now;
+    uint32_t budget = intro ? 40000u : 80000u;
+    uint32_t start = micros();
     if (selected < 0) map(false);
     else if (intro) {
         float k = min(1.f,(now-started)/280.f);
         region(12,50,192,144,67-lroundf(33*(1-k)*(1-k)));
         intro = k < 1;
+    }
+    static uint32_t frames = 0, maxUs = 0, totalUs = 0, slow = 0;
+    uint32_t elapsed = micros() - start;
+    ++frames;
+    totalUs += elapsed;
+    if (elapsed > maxUs) maxUs = elapsed;
+    if (elapsed > budget) ++slow;
+    if (frames >= 40) {
+        Serial.printf("[DIAG] id=FW-08 op=planets-frames n=%u avg_us=%u max_us=%u over_budget=%u\n",
+                      (unsigned)frames, (unsigned)(totalUs / frames), (unsigned)maxUs, (unsigned)slow);
+        frames = maxUs = totalUs = slow = 0;
     }
 }
 

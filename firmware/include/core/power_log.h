@@ -53,6 +53,10 @@ public:
         store.put(base, header);
         return true;
     }
+    void clear() {
+        header = {magic, 0, 0};
+        store.put(base, header);
+    }
     uint32_t since() const { return header.count ? start(read(0)) : 0; }
     // Интервалы полуоткрытые. Начало отключения учитывается ровно в одном часе.
     Totals range(uint32_t from, uint32_t to, uint32_t now) const {
@@ -71,7 +75,7 @@ public:
     }
     // Несколько часов подряд за один проход по журналу: буфер часов заполняется нулями.
     void hours(uint32_t from, int count, uint32_t now, HourTotals* out) const {
-        memset(out, 0, sizeof(HourTotals) * count);
+        for (int i = 0; i < count; ++i) out[i] = HourTotals();
         const uint32_t limit = from + uint32_t(count) * 3600UL;
         uint32_t end = now;
         bool gap = false;
@@ -99,6 +103,7 @@ public:
 };
 
 void tick();
+void clear();
 uint32_t since();
 Totals range(uint32_t from, uint32_t to, uint32_t now);
 bool hours(uint32_t from, int count, uint32_t now, HourTotals* out);

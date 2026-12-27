@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 AsianMoscow
 # Сборка прошивки на VPS: deploy/build-firmware.sh <dev|main>.
-# dev и main — сборка, артефакты в /var/lib/diy-clock/builds/<ветка>/artifact
-# и атомарная публикация в /var/lib/diy-clock/firmware/ для автоматической OTA.
+# dev  — только сборка и артефакты в /var/lib/diy-clock/builds/dev/artifact.
+# main — сборка и публикация в /var/lib/diy-clock/firmware/ для автоматической OTA.
 # Результат каждой сборки дописывается в BUILD.md ветки dev (служебный коммит [skip build]).
 set -eu
 
@@ -59,7 +59,8 @@ report() {
     flash=$(grep -E '^Flash:' "$BUILD_LOG" 2>/dev/null | tail -n 1 | sed 's/^[^:]*: *//' || true)
     [ -n "$ram" ] || ram="—"
     [ -n "$flash" ] || flash="—"
-    mode="сборка + OTA"
+    mode="только сборка"
+    [ "$BRANCH" = "main" ] && mode="сборка + OTA"
     [ "$rc" -eq 0 ] && status="успешно" || status="ошибка"
     git -C "$REPO" worktree prune
     if [ ! -e "$REPORT_WT/.git" ]; then
@@ -121,26 +122,30 @@ fi
 ESPOTA=$(find "$ESPOTA_DIR" -maxdepth 2 -name espota.py | head -n 1)
 [ -n "$ESPOTA" ] || { report 1 "espota.py не найден"; say "ОШИБКА: espota.py не найден"; exit 1; }
 
-# Артефакты ветки и публикация в OTA-каталог (последняя успешная сборка dev или main).
+# Dev-сборка остаётся отдельным артефактом; OTA-каталог обновляет только main.
 cp "$WT/firmware/.pio/build/usb/firmware.bin" "$ART/firmware.bin.tmp"
 cp "$ESPOTA" "$ART/espota.py.tmp"
-printf '%s\n' "$VER_FULL" >"$ART/version.tmp"
+printf '%s\n' "$VER" >"$ART/version.tmp"
 printf '%s\n' "$SHA" >"$ART/sha.tmp"
 mv "$ART/firmware.bin.tmp" "$ART/firmware.bin"
 mv "$ART/espota.py.tmp" "$ART/espota.py"
 mv "$ART/version.tmp" "$ART/version"
 mv "$ART/sha.tmp" "$ART/sha"
 
-mkdir -p "$OUT"
-cp "$ART/firmware.bin" "$OUT/firmware.bin.tmp"
-cp "$ART/espota.py" "$OUT/espota.py.tmp"
-cp "$ART/version" "$OUT/version.tmp"
-cp "$ART/sha" "$OUT/sha.tmp"
-mv "$OUT/firmware.bin.tmp" "$OUT/firmware.bin"
-mv "$OUT/espota.py.tmp" "$OUT/espota.py"
-mv "$OUT/version.tmp" "$OUT/version"
-mv "$OUT/sha.tmp" "$OUT/sha"
-say ">> $BRANCH опубликован для OTA: $VER_FULL ($SHA_SHORT)"
+if [ "$BRANCH" = "main" ]; then
+    mkdir -p "$OUT"
+    cp "$ART/firmware.bin" "$OUT/firmware.bin.tmp"
+    cp "$ART/espota.py" "$OUT/espota.py.tmp"
+    cp "$ART/version" "$OUT/version.tmp"
+    cp "$ART/sha" "$OUT/sha.tmp"
+    mv "$OUT/firmware.bin.tmp" "$OUT/firmware.bin"
+    mv "$OUT/espota.py.tmp" "$OUT/espota.py"
+    mv "$OUT/version.tmp" "$OUT/version"
+    mv "$OUT/sha.tmp" "$OUT/sha"
+    say ">> main опубликован для OTA: $VER ($SHA_SHORT)"
+else
+    say ">> dev собран без OTA: $VER_FULL ($SHA_SHORT), артефакты в $ART"
+fi
 
 report 0 "артефакты: $ART"
 say ">> готово: $BRANCH $VER_FULL ($SHA)"

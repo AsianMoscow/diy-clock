@@ -1,6 +1,9 @@
 #include "app/app.h"
+#include "core/binary_loader.h"
+#include "core/binary_source.h"
 #include "core/diagnostics.h"
 #include "core/notifications.h"
+#include "core/speed_data.h"
 
 uint8_t speedTab = 0;             // 0 — «Быстрый», 1 — «Speedtest»
 
@@ -12,62 +15,181 @@ GaugeAnim ga;
 
 GaugeGeo geo = GEO_FAST;
 
-bool speedHttp(const char* path, bool start, char* err, size_t errN, JsonDocument& doc,
-               bool ookla) {
+namespace {
+
+void copy_len_nul(char* dst, size_t cap, const char* src, size_t len) {
+    size_t i = 0;
+    if (src != nullptr) {
+        while (i + 1 < cap && i < len && src[i] != '\0') {
+            dst[i] = src[i];
+            ++i;
+        }
+    }
+    if (cap > 0) dst[i] = '\0';
+}
+
+class SpeedSink : public binproto::SectionSink {
+ public:
+    void reset() override { received_ = false; err_[0] = '\0'; }
+    bool accept(const binproto::FrameInfo& frame) override {
+        if (frame.header.type != binproto::FT_SPEED || frame.header.seq != 0) return false;
+        if (!binproto::parse_speed(
+                binproto::PayloadView(frame.payload, frame.header.payload_len), payload_)) {
+            return false;
+        }
+        copy_len_nul(err_, sizeof(err_), payload_.err, payload_.err_len);
+        received_ = true;
+        return true;
+    }
+    bool commit() override {
+        if (!received_) return false;
+        sp.running = payload_.running;
+        sp.done = payload_.done;
+        sp.cur = payload_.cur == binproto::NO_VALUE_I32 ? 0.0f : payload_.cur / 10.0f;
+        sp.avg = payload_.avg == binproto::NO_VALUE_I32 ? 0.0f : payload_.avg / 10.0f;
+        sp.mb = payload_.mb == binproto::NO_VALUE_I32 ? 0.0f : payload_.mb / 10.0f;
+        sp.sec = payload_.sec == binproto::NO_VALUE_I32 ? 0.0f : payload_.sec / 10.0f;
+        strlcpy(sp.err, err_, sizeof(sp.err));
+        return true;
+    }
+    void discard() override { received_ = false; }
+    bool hasData() const override { return received_; }
+
+ private:
+    bool received_ = false;
+    binproto::SpeedPayload payload_;
+    char err_[80] = "";
+};
+
+class OoklaSink : public binproto::SectionSink {
+ public:
+    void reset() override {
+        received_ = false;
+        server_[0] = isp_[0] = err_[0] = '\0';
+    }
+    bool accept(const binproto::FrameInfo& frame) override {
+        if (frame.header.type != binproto::FT_OOKLA || frame.header.seq != 0) return false;
+        if (!binproto::parse_ookla(
+                binproto::PayloadView(frame.payload, frame.header.payload_len), payload_)) {
+            return false;
+        }
+        copy_len_nul(server_, sizeof(server_), payload_.server, payload_.server_len);
+        copy_len_nul(isp_, sizeof(isp_), payload_.isp, payload_.isp_len);
+        copy_len_nul(err_, sizeof(err_), payload_.err, payload_.err_len);
+        received_ = true;
+        return true;
+    }
+    bool commit() override {
+        if (!received_) return false;
+        ookla.running = payload_.running;
+        ookla.done = payload_.done;
+        strlcpy(ookla.phase, binproto::ookla_phase_name(payload_.phase), sizeof(ookla.phase));
+        ookla.ping = payload_.ping == binproto::NO_VALUE_I32 ? -1.0f : payload_.ping / 10.0f;
+        ookla.jitter = payload_.jitter == binproto::NO_VALUE_I32 ? -1.0f : payload_.jitter / 10.0f;
+        ookla.dl = payload_.dl == binproto::NO_VALUE_I32 ? -1.0f : payload_.dl / 10.0f;
+        ookla.ul = payload_.ul == binproto::NO_VALUE_I32 ? -1.0f : payload_.ul / 10.0f;
+        ookla.loss = payload_.loss == binproto::NO_VALUE_I32 ? -1.0f : payload_.loss / 10.0f;
+        strlcpy(ookla.server, server_, sizeof(ookla.server));
+        strlcpy(ookla.isp, isp_, sizeof(ookla.isp));
+        strlcpy(ookla.err, err_, sizeof(ookla.err));
+        return true;
+    }
+    void discard() override { received_ = false; }
+    bool hasData() const override { return received_; }
+
+ private:
+    bool received_ = false;
+    binproto::OoklaPayload payload_;
+    char server_[64] = "";
+    char isp_[48] = "";
+    char err_[80] = "";
+};
+
+SpeedSink& speedSink() {
+    static SpeedSink sink;
+    return sink;
+}
+
+binproto::SectionLoader& speedLoader() {
+    return binproto::httpLoader();
+}
+
+OoklaSink& ooklaSink() {
+    static OoklaSink sink;
+    return sink;
+}
+
+binproto::SectionLoader& ooklaLoader() {
+    return binproto::httpLoader();
+}
+
+void speedTransportError(char* err, size_t errN, binproto::TransportStatus st, int httpCode) {
+    if (st == binproto::TS_HTTP_STATUS) {
+        if (httpCode == 404 || httpCode == 405)
+            strlcpy(err, "Сервер старый: обновите его", errN);
+        else if (httpCode > 0)
+            snprintf(err, errN, tr("Ошибка сервера: HTTP %d"), httpCode);
+        else
+            strlcpy(err, "Сервер недоступен", errN);
+    } else if (st == binproto::TS_ARGUMENT) {
+        strlcpy(err, "Неверный адрес", errN);
+    } else if (st == binproto::TS_NETWORK || st == binproto::TS_TIMEOUT || st == binproto::TS_BUSY) {
+        strlcpy(err, "Сервер недоступен", errN);
+    } else {
+        strlcpy(err, "Ошибка ответа сервера", errN);
+    }
+}
+
+bool fetchSpeedFrame(bool start, char* err, size_t errN) {
     if (WiFi.status() != WL_CONNECTED) {
         strlcpy(err, "Нет Wi-Fi", errN);
         return false;
     }
-    if (!memAvailable(3072, MO_SPEED)) {
+    if (!memAvailable(1024)) {
         strlcpy(err, "Мало памяти", errN);
         return false;
     }
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(SPEED_HTTP_MS);
-    client.setTimeout(SPEED_HTTP_MS);
-    http.useHTTP10(true);
-    http.setReuse(false);
-    if (!http.begin(client, SERVER_HOST, SERVER_PORT, path)) {
-        strlcpy(err, "Неверный адрес", errN);
-        return false;
-    }
-    service();
-    http.setUserAgent("DIYClock/" FW_FULL);
-    int code;
-    if (start) {
-        http.addHeader("Content-Type", "application/json");
-        code = http.POST((uint8_t*)"{}", 2);
-    } else {
-        code = http.GET();
-    }
-    if (code != HTTP_CODE_OK) {
-        if (code == 404 || code == 405) strlcpy(err, "Сервер старый: обновите его", errN);
-        else if (code < 0) strlcpy(err, "Сервер недоступен", errN);
-        else snprintf(err, errN, tr("Ошибка сервера: HTTP %d"), code);
-        http.end();
-        return false;
-    }
-    JsonDocument filter;
-    if (ookla) {
-        for (const char* k : {"running", "done", "phase", "ping", "jitter", "dl", "ul",
-                              "loss", "server", "isp", "err"})
-            filter[k] = true;
-    } else {
-        for (const char* k : {"running", "done", "cur", "avg", "mb", "sec", "err"})
-            filter[k] = true;
-    }
-    DeserializationError e = deserializeJson(doc, http.getStream(),
-                                             DeserializationOption::Filter(filter));
-    http.end();
-    return !e;
+    binproto::HttpFrameSource& source = binproto::httpSource();
+    if (start) source.setPost(nullptr, 0, nullptr);
+    binproto::SectionLoader& loader = speedLoader();
+    binproto::TransportStatus st =
+        loader.start(source, speedSink(), "/api/v2/speed", SPEED_HTTP_MS);
+    source.clearPost();
+    while (st == binproto::TS_OK) st = loader.pump();
+    if (st == binproto::TS_END) return true;
+    speedTransportError(err, errN, st,
+                        st == binproto::TS_HTTP_STATUS ? source.httpStatus() : 0);
+    return false;
 }
+
+bool fetchOoklaFrame(bool start, char* err, size_t errN) {
+    if (WiFi.status() != WL_CONNECTED) {
+        strlcpy(err, "Нет Wi-Fi", errN);
+        return false;
+    }
+    if (!memAvailable(1024)) {
+        strlcpy(err, "Мало памяти", errN);
+        return false;
+    }
+    binproto::HttpFrameSource& source = binproto::httpSource();
+    if (start) source.setPost(nullptr, 0, nullptr);
+    binproto::SectionLoader& loader = ooklaLoader();
+    binproto::TransportStatus st =
+        loader.start(source, ooklaSink(), "/api/v2/ookla", SPEED_HTTP_MS);
+    source.clearPost();
+    while (st == binproto::TS_OK) st = loader.pump();
+    if (st == binproto::TS_END) return true;
+    speedTransportError(err, errN, st,
+                        st == binproto::TS_HTTP_STATUS ? source.httpStatus() : 0);
+    return false;
+}
+
+}  // namespace
 
 bool speedRequest(bool start) {
     static int fails = 0;
-    JsonDocument doc;
     char err[80];
-    if (!speedHttp("/api/v1/speed", start, err, sizeof(err), doc, false)) {
+    if (!fetchSpeedFrame(start, err, sizeof(err))) {
         if (!start && ++fails < SPEED_MAX_FAILS) return false;
         fails = 0;
         strlcpy(sp.err, err, sizeof(sp.err));
@@ -77,21 +199,13 @@ bool speedRequest(bool start) {
         return false;
     }
     fails = 0;
-    sp.running = doc["running"] | false;
-    sp.done = doc["done"] | false;
-    sp.cur = doc["cur"] | 0.0f;
-    sp.avg = doc["avg"] | 0.0f;
-    sp.mb = doc["mb"] | 0.0f;
-    sp.sec = doc["sec"] | 0.0f;
-    strlcpy(sp.err, doc["err"] | "", sizeof(sp.err));
     return true;
 }
 
 bool ooklaRequest(bool start) {
     static int fails = 0;
-    JsonDocument doc;
     char err[80];
-    if (!speedHttp("/api/v1/ookla", start, err, sizeof(err), doc, true)) {
+    if (!fetchOoklaFrame(start, err, sizeof(err))) {
         if (!start && ++fails < SPEED_MAX_FAILS) return false;
         fails = 0;
         strlcpy(ookla.err, err, sizeof(ookla.err));
@@ -101,17 +215,6 @@ bool ooklaRequest(bool start) {
         return false;
     }
     fails = 0;
-    ookla.running = doc["running"] | false;
-    ookla.done = doc["done"] | false;
-    strlcpy(ookla.phase, doc["phase"] | "", sizeof(ookla.phase));
-    ookla.ping = doc["ping"].isNull() ? -1.0f : doc["ping"].as<float>();
-    ookla.jitter = doc["jitter"].isNull() ? -1.0f : doc["jitter"].as<float>();
-    ookla.dl = doc["dl"].isNull() ? -1.0f : doc["dl"].as<float>();
-    ookla.ul = doc["ul"].isNull() ? -1.0f : doc["ul"].as<float>();
-    ookla.loss = doc["loss"].isNull() ? -1.0f : doc["loss"].as<float>();
-    strlcpy(ookla.server, doc["server"] | "", sizeof(ookla.server));
-    strlcpy(ookla.isp, doc["isp"] | "", sizeof(ookla.isp));
-    strlcpy(ookla.err, doc["err"] | "", sizeof(ookla.err));
     return true;
 }
 

@@ -11,7 +11,6 @@
 
 // --- Сервер ---
 #define SERVER_PORT  8080
-#define API_PATH     "/api/v1/clock"
 
 // --- Время ---
 #define TZ_INFO      "MSK-3"
@@ -64,7 +63,6 @@ constexpr float ALTITUDE_M = 30.0f;              // высота над уров
 
 // --- Баланс ---
 constexpr float DAILY_CHARGE_RUB = 29.35f;       // списание каждый день около полуночи
-constexpr uint16_t WEEK_PORT = 8098;             // отдельная служба недельных сводок
 constexpr int BALANCE_WARN_DAYS = 7;             // жёлтый, если хватит на столько дней или меньше
 constexpr int BALANCE_BAD_DAYS  = 3;             // красный
 // Страница входа в кабинет провайдера для QR-кода «Пополнить» на часах.
@@ -79,7 +77,7 @@ constexpr char BILL_PAY_URL[] = "https://bill.annex.pro/login/?next=/";
 #define SEG_COLOR   0x182536   // цвет цифр HH:MM в теме «Графит» (RGB)
 #define CLOCK_ANIM  1          // 1 — плавное появление, 0 — мгновенно
 
-// --- Калибровка тача: замените строкой из env:touch_cal ---
+// --- Калибровка тача ---
 // Последнее число — флаги ориентации: 1 — поменять оси X/Y, 2 — отразить X, 4 — отразить Y.
 // Если касания путают верх и низ — прибавьте или вычтите 4 (7 <-> 3), лево и право — 2.
 #define TOUCH_CALIBRATION { 450, 3400, 350, 3400, 3 }

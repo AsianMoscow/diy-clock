@@ -4,15 +4,12 @@
 #include "core/link_health.h"
 #include "core/notifications.h"
 #include "core/power.h"
-#include "app/history_request.h"
 #include "features/net_check.h"
 #include "features/notifications_screen.h"
 
 void appSetup() {
     Serial.begin(74880);
     Serial.printf("\nDIY Clock %s (git %s, %s)\n", FW_FULL, FW_GIT, FW_DATE);
-    diagBegin();
-    diagStage("старт");
     Power::begin();
 
 #if BMP_USE_SPI
@@ -22,40 +19,41 @@ void appSetup() {
     tft.init();
     tft.setRotation(1);
     tft.setTouch(touchCal);
-    diagStage("дисплей");
     loadTheme();          // тема из EEPROM
     loadLanguage();       // язык интерфейса из EEPROM
     loadLossCache();      // последние потери — сразу, не дожидаясь сервера
-    diagStage("EEPROM и настройки");
+    diagBegin();
     notifyBegin();
     inetStateBegin();
     logoBegin();
     baroBegin();
 
-    dht.setup(DHT_PIN, DHTesp::DHT22);
-    diagStage("датчики");
+    {
+        DiagScope diag("FW-02", "dht-init");
+        dht.setup(DHT_PIN, DHTesp::DHT22);
+    }
 
     logoStage(0, "Подключение к Wi-Fi…");
-    WiFi.mode(WIFI_STA);
-    WiFi.persistent(false);
-    WiFi.setSleepMode(WIFI_NONE_SLEEP);   // без засыпания радио: приглашение OTA не теряется
-    WiFi.setAutoReconnect(true);
-    WiFi.hostname(OTA_HOSTNAME);
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
-    waitWhile([] { return WiFi.status() != WL_CONNECTED; }, 20000UL);
-    diagStage("Wi-Fi");
+    {
+        DiagScope diag("FW-03", "wifi-init");
+        WiFi.mode(WIFI_STA);
+        WiFi.persistent(false);
+        WiFi.setSleepMode(WIFI_NONE_SLEEP);   // без засыпания радио: приглашение OTA не теряется
+        WiFi.setAutoReconnect(true);
+        WiFi.hostname(OTA_HOSTNAME);
+        WiFi.begin(WIFI_SSID, WIFI_PASS);
+        waitWhile([] { return WiFi.status() != WL_CONNECTED; }, 20000UL);
+    }
 
     configTime(TZ_INFO, NTP_PRIMARY, NTP_FALLBACK);
     logoStage(1, WiFi.status() == WL_CONNECTED ? "Синхронизация времени…" : "Нет Wi-Fi, ждём время…");
     waitWhile([] { return !timeValid(); }, 15000UL);
-    diagStage("время");
 
     logoStage(2, "Загружаю данные…");
     readIndoor();
     readBaro();
     linkHealthBegin();
     bool ok = fetchData();
-    diagStage("данные сервера");
     linkOk = linkHealthOk();
     if (ok) lastSuccess = millis();
     lastFetchAttempt = millis();
@@ -67,7 +65,6 @@ void appSetup() {
         logoFinish();
         current = homeScreen();
         drawCurrent(true);
-        diagStage("главный экран");
     }
 }
 
@@ -103,37 +100,9 @@ void appLoop() {
     static bool postDue = true;
     if (!dv.open && timeValid() && WiFi.status() == WL_CONNECTED &&
         (postDue || millis() - lastPost >= nextPostDelay)) {
-        const bool firstPost = postDue;
         postDue = false;
         lastPost = millis();
         nextPostDelay = postSensors() ? SENSORS_POST_MS : SENSORS_RETRY_MS;
-        if (firstPost) diagStage("первые показания датчиков");
-        netDone = true;
-    }
-
-    // История датчиков больше не задерживает первый экран: грузим в фоне по одному запросу.
-    static bool bootHistory = true;
-    static bool historyAttempted = false;
-    static uint8_t historyFails = 0;
-    static uint32_t historyRetryAt = 0;
-    if (bootHistory && historyMatches(HISTORY_DAY_HOURS, HISTORY_DAY_POINTS))
-        bootHistory = false;
-    if (!netDone && bootHistory && timeValid() && !logo.shown && !dv.open &&
-        WiFi.status() == WL_CONNECTED && (int32_t)(millis() - historyRetryAt) >= 0) {
-        if (!historyAttempted) diagStage("до фоновой истории");
-        historyAttempted = true;
-        const bool ok = fetchHistory();
-        diagStage("фоновая история датчиков");
-        if (ok) {
-            bootHistory = false;
-            historyFails = 0;
-        } else {
-            static const uint16_t retry[] = {2000, 5000, 15000, 60000};
-            const uint8_t idx = historyFails < 4 ? historyFails : 3;
-            if (historyFails < 255) ++historyFails;
-            historyRetryAt = millis() + retry[idx];
-            Serial.printf("History: %s, повтор через %u мс\n", hist24.err, retry[idx]);
-        }
         netDone = true;
     }
 
